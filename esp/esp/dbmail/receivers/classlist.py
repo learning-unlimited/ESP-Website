@@ -1,4 +1,5 @@
 from __future__ import absolute_import
+import logging
 from esp.dbmail.base import BaseHandler
 from esp.users.models import ESPUser
 from esp.program.models import ClassSubject
@@ -7,6 +8,8 @@ from django.core.mail import send_mail
 from django.template.loader import render_to_string
 from django.conf import settings
 from django.contrib.sites.models import Site
+
+logger = logging.getLogger(__name__)
 
 class ClassList(BaseHandler):
 
@@ -84,19 +87,34 @@ class ClassList(BaseHandler):
                 'subject_prefix': "[%s]" % (cls.parent_program.niceName(),),
             }, errors='log')
             if created:
-                send_mail("[ESP] Activated class mailing list: %s@%s" % (list_name, Site.objects.get_current().domain),
-                          render_to_string("mailman/new_list_intro_teachers.txt",
-                                           { 'classname': str(cls),
-                                             'mod_password': set_list_moderator_password(list_name, errors='log') }),
-                          settings.DEFAULT_EMAIL_ADDRESSES['default'], ["%s-teachers@%s" % (cls.emailcode(), Site.objects.get_current().domain), ])
+                # Like the Mailman steps, a failure here is logged and the
+                # setup goes on: raising would leave the list, which now
+                # exists, without its members, and the setup is never retried.
+                # The password stays out of this frame's local variables, and
+                # the failure is logged without its traceback, whose frames
+                # hold the message: Bugsink gets every frame's locals.
+                try:
+                    send_mail("[ESP] Activated class mailing list: %s@%s" % (list_name, Site.objects.get_current().domain),
+                              render_to_string("mailman/new_list_intro_teachers.txt",
+                                               { 'classname': str(cls),
+                                                 'mod_password': set_list_moderator_password(list_name, errors='log') }),
+                              settings.DEFAULT_EMAIL_ADDRESSES['default'], ["%s-teachers@%s" % (cls.emailcode(), Site.objects.get_current().domain), ])
+                except Exception as e:
+                    logger.error("Could not send the activation notice for %s, so the "
+                                 "class's teachers don't have its new moderator password "
+                                 "(reset it and send them one): %s: %s",
+                                 list_name, type(e).__name__, e)
         else:
-            # A new Mailman list holds non-member posts until this runs. Posts
-            # can arrive in that window, e.g. the activation notice and
-            # moderation requests from the students list when someone emails
-            # both lists at once. They are released once the members are
-            # added, below.
+            # The list accepts non-member posts, but only from the end of the
+            # setup (below): a post it accepts goes out at once to the
+            # members it has then, so one arriving before the members are
+            # added would go to nobody. Until then a new Mailman list holds
+            # non-member posts, e.g. the activation notice and moderation
+            # requests from the students list when someone emails both lists
+            # at once, and they are released at the end.
+            # default_member_moderation applies as members are added, so it
+            # must be set before that.
             apply_list_settings(list_name, listfile='lists/class_mailman.config', data={
-                'generic_nonmember_action': 0,
                 'default_member_moderation': False,
                 'acceptable_aliases': "%s.*-(students|class)-.*@%s" % (cls.emailcode(), Site.objects.get_current().domain),
                 'subject_prefix': "[%s]" % (cls.parent_program.niceName(),),
@@ -112,12 +130,12 @@ class ClassList(BaseHandler):
         add_list_members(list_name, members, errors='log')
 
         if user_type == "teachers":
-            # Release posts held only for being from a non-member, as if the
-            # setting above had been there all along. This must come after
-            # the members are added: an approved post goes out at once to the
-            # list's members as they are then, so releasing it earlier
-            # delivers it to nobody.
-            apply_list_settings(list_name, {}, release_nonmember_holds=True, errors='log')
+            # Now that every member is in: accept non-member posts, and
+            # release those held only for being from a non-member, as if the
+            # setting had been there all along. One config_list run, under
+            # the list lock, so no post falls between the two.
+            apply_list_settings(list_name, {'generic_nonmember_action': 0},
+                                release_nonmember_holds=True, errors='log')
 
         self.recipients = ["%s@%s" % (list_name, Site.objects.get_current().domain)]
 

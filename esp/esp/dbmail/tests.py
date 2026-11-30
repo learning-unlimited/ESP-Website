@@ -67,17 +67,20 @@ class ClassMailingListCreationTest(TestCase):
     of the calls, not Mailman itself.
 
     The activation notice for a new students list goes to the class's
-    teachers list. A brand-new Mailman list holds non-member posts until the
-    teachers handler applies its settings, so if both lists are created at
-    once the notice would be held for moderation. The teachers handler fixes
-    this by releasing such held posts once the list is set up and its members
-    are added: a released post goes only to the members the list has at that
-    moment. """
+    teachers list, which may be being created at the same moment (someone
+    emailed both lists at once). A post a list accepts or releases goes only
+    to the members it has at that moment, so the teachers list must not take
+    the notice before its members are added. A brand-new Mailman list holds
+    non-member posts, so the teachers handler keeps it that way until the
+    members are in, then accepts non-member posts and releases the held ones
+    in one step. (Accepting them earlier lost s16710's notice on 2026-11-22;
+    releasing them earlier lost x16679's on 11-23.) """
 
     MAILMAN_FUNCS = ['create_list', 'apply_list_settings', 'add_list_members',
                      'set_list_moderator_password', 'send_mail']
 
-    def run_handler(self, handler_name, user_type, apply_result=0, create_result=None, students=()):
+    def run_handler(self, handler_name, user_type, apply_result=0, create_result=None, students=(),
+                    send_mail_error=None):
         """ Run SectionList or ClassList for class 'S123' (section 1) and
         return a mock recording every Mailman call in order. """
         from esp.dbmail.receivers import classlist, sectionlist
@@ -102,6 +105,8 @@ class ClassMailingListCreationTest(TestCase):
         else:
             calls.apply_list_settings.return_value = apply_result
         calls.set_list_moderator_password.return_value = 'modpass'
+        if send_mail_error is not None:
+            calls.send_mail.side_effect = send_mail_error
         patches = [mock.patch.object(module, name, getattr(calls, name))
                    for name in self.MAILMAN_FUNCS]
         patches.append(mock.patch.object(module.ClassSubject.objects, 'get',
@@ -163,9 +168,9 @@ class ClassMailingListCreationTest(TestCase):
                 calls.send_mail.assert_called_once()
 
     def test_teachers_list_settings_right_after_config_file(self):
-        """ The teachers list accepts non-member posts, set in the same
-        Mailman call (config_list run) that applies the config file, right
-        after the list is created. """
+        """ The teachers list's settings are applied in the same Mailman
+        call (config_list run) as the config file, right after the list is
+        created, except for accepting non-member posts (see the next test). """
         for handler_name in ['SectionList', 'ClassList']:
             with self.subTest(handler=handler_name):
                 calls = self.run_handler(handler_name, 'teachers')
@@ -179,15 +184,17 @@ class ClassMailingListCreationTest(TestCase):
                 # which ClassList creates.
                 self.assertEqual(list_name, {'SectionList': 'S123s1-teachers',
                                              'ClassList': 'S123-teachers'}[handler_name])
-                self.assertEqual(applied['generic_nonmember_action'], 0)
+                self.assertNotIn('generic_nonmember_action', applied)
+                # Applies to members as they are added, so it comes first.
                 self.assertIs(applied['default_member_moderation'], False)
                 self.assertEqual(applied['subject_prefix'], '[Splash 2026]')
                 calls.send_mail.assert_not_called()
 
-    def test_teachers_list_releases_holds_after_members_added(self):
-        """ Held non-member posts are released only after every member is
-        added, since a released post goes to the members the list has at
-        that moment. """
+    def test_teachers_list_accepts_nonmembers_after_members_added(self):
+        """ Only after every member is added does the teachers list accept
+        non-member posts and release the held ones, in one call, since a post
+        accepted or released goes to the members the list has at that
+        moment. """
         for handler_name in ['SectionList', 'ClassList']:
             with self.subTest(handler=handler_name):
                 with override_settings(DEFAULT_EMAIL_ADDRESSES=dict(
@@ -199,13 +206,37 @@ class ClassMailingListCreationTest(TestCase):
                 self.assertEqual(names[-1], 'apply_list_settings')
                 self.assertEqual(calls.apply_list_settings.call_args_list[-1],
                                  mock.call(calls.apply_list_settings.call_args_list[0][0][0],
-                                           {}, release_nonmember_holds=True, errors='log'))
+                                           {'generic_nonmember_action': 0},
+                                           release_nonmember_holds=True, errors='log'))
                 # Every member in one add_members run, before the release.
                 self.assertEqual(names.count('add_list_members'), 1)
                 self.assertLess(names.index('add_list_members'), len(names) - 1)
                 added = calls.add_list_members.call_args[0][1]
                 self.assertIn('archive@example.com', added)
                 self.assertIn('director@example.com', added)
+
+    def test_notice_failure_logged_and_setup_goes_on(self):
+        """ If the activation notice can't be sent, the failure is logged and
+        the members are still added: the list exists now, so the setup would
+        never be retried. The log message carries no traceback, whose frames
+        hold the notice and its password (Bugsink gets every frame's local
+        variables). """
+        from esp.dbmail.receivers import classlist, sectionlist
+        for handler_name, module in [('SectionList', sectionlist), ('ClassList', classlist)]:
+            with self.subTest(handler=handler_name):
+                with mock.patch.object(module, 'logger') as logger:
+                    calls = self.run_handler(handler_name, 'students', students=['s@example.com'],
+                                             send_mail_error=OSError('Connection refused'))
+                calls.send_mail.assert_called_once()
+                calls.add_list_members.assert_called_once()
+                self.assertIn('s@example.com', calls.add_list_members.call_args[0][1])
+                logger.error.assert_called_once()
+                args, kwargs = logger.error.call_args
+                self.assertNotIn('exc_info', kwargs)
+                message = args[0] % args[1:]
+                self.assertNotIn('modpass', message)
+                self.assertIn('S123', message.upper())
+                self.assertIn('Connection refused', message)
 
     def test_notice_when_password_not_set(self):
         """ If setting the moderator password failed, the notice says so
@@ -256,8 +287,9 @@ class ClassMailingListCreationTest(TestCase):
 
     def test_class_config_file_leaves_nonmember_action_alone(self):
         """ The receivers apply lists/class_mailman.config. If it set
-        generic_nonmember_action, it could undo the teachers list's setting
-        when both lists are being created at once. """
+        generic_nonmember_action, a new teachers list could accept
+        non-member posts before its members are added, and send them to
+        nobody. """
         import os
         path = os.path.join(settings.PROJECT_ROOT, 'lists/class_mailman.config')
         config = {}
