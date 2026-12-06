@@ -754,6 +754,27 @@ $j(document).ready(function() {
     };
 
     // ──────────────────────────────────────────────────────────────
+    // Registration Preview
+    // ──────────────────────────────────────────────────────────────
+    (function initPreviewInput() {
+        var $input = $j('#previewAtInput');
+        if ($input.length && !$input.val()) {
+            var now = new Date();
+            now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+            $input.val(now.toISOString().slice(0, 16));
+        }
+    })();
+
+    window.previewRegistration = function(role) {
+        var atVal = $j('#previewAtInput').val();
+        var url = '/manage/' + programUrlBase + '/start_testing/' + encodeURIComponent(role) + '?preview=1';
+        if (atVal) {
+            url += '&at=' + encodeURIComponent(atVal);
+        }
+        window.location.href = url;
+    };
+
+    // ──────────────────────────────────────────────────────────────
     // Init
     // ──────────────────────────────────────────────────────────────
     updateLegend('student');

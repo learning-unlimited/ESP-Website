@@ -118,11 +118,38 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
     padding: 10px 16px;
     border-bottom: 1px solid var(--brand-border);
     background-color: #fff;
     flex-shrink: 0;
     z-index: 20;
+}
+
+.tl-preview-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.tl-preview-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #475569;
+    margin: 0;
+}
+
+.tl-preview-input {
+    width: auto;
+    padding: 5px 10px;
+    font-size: 12px;
+}
+
+.tl-preview-btn {
+    padding: 6px 12px;
+    font-size: 12px;
 }
 
 .tl-legend-items {

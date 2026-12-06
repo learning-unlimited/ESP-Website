@@ -56,8 +56,32 @@ from django.template.loader import get_template
 from django.template import TemplateDoesNotExist
 
 from django.core.exceptions import ImproperlyConfigured
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from esp.middleware import ESPError
 from esp.middleware.threadlocalrequest import get_current_request
+
+
+def get_testing_preview_datetime(program=None, request=None):
+    """Return the preview datetime stored in the testing_mode session, if active."""
+    if request is None:
+        request = get_current_request()
+    if request is None or not hasattr(request, 'session'):
+        return None
+    testing = request.session.get('testing_mode')
+    if not isinstance(testing, dict):
+        return None
+    preview_at = testing.get('preview_at')
+    if not preview_at:
+        return None
+    if program is not None and testing.get('program_url') and testing.get('program_url') != program.getUrlBase():
+        return None
+    dt = parse_datetime(preview_at)
+    if dt is None:
+        return None
+    if timezone.is_aware(dt):
+        dt = timezone.make_naive(dt, timezone.get_current_timezone())
+    return dt
 
 def _login_redirect(request):
     return HttpResponseRedirect(
@@ -276,7 +300,10 @@ class ProgramModuleObj(ExpirableModel):
             if scrmi.force_show_required_modules:
                 if not_logged_in(request):
                     return _login_redirect(request)
+                preview_dt = get_testing_preview_datetime(prog, request)
                 for m in moduleobj.findRequiredModules():
+                    if preview_dt is not None and not m.is_valid(when=preview_dt):
+                        continue
                     m.request = request
                     if request.user.updateOnsite(request) and not isinstance(m, (StudentRegProfileModule, TeacherRegProfileModule)):
                         continue
@@ -376,7 +403,8 @@ class ProgramModuleObj(ExpirableModel):
 
         if not canView:
             deadline = {'learn':'Student', 'teach':'Teacher'}[self.module.module_type]+extension
-            canView = Permission.user_has_perm(user, deadline, program=self.program)
+            preview_dt = get_testing_preview_datetime(self.program)
+            canView = Permission.user_has_perm(user, deadline, program=self.program, when=preview_dt)
 
         return canView
 
@@ -844,12 +872,14 @@ def _checkDeadline_helper(method, extension, moduleObj, request, tl, *args, **kw
         request.mod_required = moduleObj.isRequired()
         request.tl = tl
         if not canView:
+            preview_dt = get_testing_preview_datetime(program, request)
             canView = Permission.user_has_perm(user,
                                                perm_name,
-                                               program=program)
+                                               program=program,
+                                               when=preview_dt)
             #   For now, allow an exception if the user is of the wrong type
             #   This is because we are used to UserBits having a null user affecting everyone, regardless of user type.
-            if not canView and Permission.valid_objects().filter(permission_type=perm_name, program=program, user__isnull=True).exists():
+            if not canView and Permission.valid_objects(when=preview_dt).filter(permission_type=perm_name, program=program, user__isnull=True).exists():
                 canView = True
 
             #   Give administrators additional information

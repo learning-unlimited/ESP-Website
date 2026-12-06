@@ -75,6 +75,14 @@
             <div class="tl-legend-item" id="legendTeacherScheduled" style="display:none;"><div class="tl-legend-color" style="background-color: #f5f3ff; border: 1px solid #e9d5ff;"></div><span>Teacher Scheduled</span></div>
             <div class="tl-legend-item"><div class="tl-legend-color" style="background-color: #10b981;"></div> Always On</div>
         </div>
+        {% if has_admin_testing %}
+        <div class="tl-preview-controls">
+            <label for="previewAtInput" class="tl-preview-label">Preview registration at:</label>
+            <input type="datetime-local" id="previewAtInput" class="tl-input tl-preview-input" aria-label="Preview registration date and time">
+            <button type="button" id="btnPreviewStudent" class="tl-btn tl-btn-secondary tl-preview-btn" onclick="previewRegistration('student')">Preview Student</button>
+            <button type="button" id="btnPreviewTeacher" class="tl-btn tl-btn-secondary tl-preview-btn" onclick="previewRegistration('teacher')">Preview Teacher</button>
+        </div>
+        {% endif %}
     </div>
 
     <!-- Workspace -->

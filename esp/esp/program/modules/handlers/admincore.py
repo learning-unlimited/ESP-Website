@@ -884,6 +884,7 @@ class AdminCore(ProgramModuleObj, CoreModule):
         context['one'] = one
         context['two'] = two
         context['program'] = prog
+        context['has_admin_testing'] = prog.hasModule('AdminTestingModule')
 
         return render_to_response(self.baseDir()+'modules.html', request, context)
 
