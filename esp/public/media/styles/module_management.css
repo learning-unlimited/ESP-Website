@@ -132,6 +132,7 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+    margin: 0;
 }
 
 .tl-preview-label {

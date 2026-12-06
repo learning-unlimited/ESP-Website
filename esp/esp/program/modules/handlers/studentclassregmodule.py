@@ -47,7 +47,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.vary import vary_on_cookie
 from django.utils.safestring import mark_safe
 
-from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, meets_any_deadline, aux_call, meets_cap, no_auth, list_extensions, render_deadline_for_tl
+from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, meets_any_deadline, aux_call, meets_cap, no_auth, list_extensions, render_deadline_for_tl, get_testing_preview_datetime
 from esp.program.modules.admin_search import AdminSearchEntry, SEARCH_CATEGORY_CLASSES
 
 from esp.program.controllers.studentclassregmodule import RegistrationTypeController as RTC
@@ -273,8 +273,8 @@ class StudentClassRegModule(ProgramModuleObj):
             return self.deadline_met(extension) or \
                    super().deadline_met('/Classes/Lottery')
 
-    def _catalog_deadline_closed(self, prog):
-        """Return True if a Student/Catalog deadline exists and is currently closed."""
+    def _catalog_deadline_closed(self, prog, when=None):
+        """Return True if a Student/Catalog deadline exists and is closed at `when`."""
         deadlines = list(Permission.objects.filter(
             permission_type='Student/Catalog',
             program=prog,
@@ -284,7 +284,7 @@ class StudentClassRegModule(ProgramModuleObj):
         if not deadlines:
             return False
         # If any deadline is valid, the catalog is open.
-        return not any(deadline.is_valid() for deadline in deadlines)
+        return not any(deadline.is_valid(when=when) for deadline in deadlines)
 
     def _may_view_closed_catalog(self, request):
         """Return True if this user may see the catalog while it is closed."""
@@ -293,11 +293,11 @@ class StudentClassRegModule(ProgramModuleObj):
         return request.user.isAdmin(self.program)
 
     @staticmethod
-    def _catalog_cache_control(closed):
+    def _catalog_cache_control(closed, preview=False):
         """Return the Cache-Control header for a catalog response."""
-        # A closed catalog is only ever served to an admin, so it must not be
-        # stored in a shared cache and handed to students afterwards.
-        if closed:
+        # A closed or preview-dependent catalog must not be stored in a shared
+        # cache and handed to students afterwards.
+        if closed or preview:
             return 'no-store'
         return 'public, max-age=%d' % CATALOG_CACHE_MAX_AGE
 
@@ -408,7 +408,8 @@ class StudentClassRegModule(ProgramModuleObj):
         context['prog'] = self.program
         context['one'] = one
         context['two'] = two
-        context['reg_open'] = bool(Permission.user_has_perm(request.user, {'learn':'Student','teach':'Teacher'}[tl]+"/Classes", prog))
+        preview_dt = get_testing_preview_datetime(prog, request)
+        context['reg_open'] = bool(Permission.user_has_perm(request.user, {'learn':'Student','teach':'Teacher'}[tl]+"/Classes", prog, when=preview_dt))
 
         schedule_str = render_to_string('users/student_schedule_inline.html', context)
 
@@ -808,7 +809,8 @@ class StudentClassRegModule(ProgramModuleObj):
     def catalog_json(self, request, tl, one, two, module, extra, prog, timeslot=None):
         """ Return the program class catalog """
         # If a Student/Catalog deadline exists and is closed, return a non-cacheable error.
-        closed = self._catalog_deadline_closed(prog)
+        preview_dt = get_testing_preview_datetime(prog, request)
+        closed = self._catalog_deadline_closed(prog, when=preview_dt)
         if closed and not self._may_view_closed_catalog(request):
             response = HttpResponse(json.dumps({'error': 'Catalog is closed'}),
                                     content_type='application/json', status=403)
@@ -818,7 +820,7 @@ class StudentClassRegModule(ProgramModuleObj):
         classes = ClassSubject.objects.catalog(self.program)
 
         resp = HttpResponse(content_type='application/json')
-        resp['Cache-Control'] = self._catalog_cache_control(closed)
+        resp['Cache-Control'] = self._catalog_cache_control(closed, preview=preview_dt is not None)
 
         json.dump(list(classes), resp, default=json_encode)
 
@@ -851,21 +853,23 @@ class StudentClassRegModule(ProgramModuleObj):
     @no_auth
     @disable_csrf_cookie_update
     def catalog(self, request, tl, one, two, module, extra, prog, timeslot=None):
-        closed = self._catalog_deadline_closed(prog)
+        preview_dt = get_testing_preview_datetime(prog, request)
+        closed = self._catalog_deadline_closed(prog, when=preview_dt)
         if closed and not self._may_view_closed_catalog(request):
             response = render_deadline_for_tl('learn', request,
                     {'extension': list_extensions('learn', ['/Catalog']), 'moduleObj': self})
             response['Cache-Control'] = 'no-store'
             return response
         response = self.catalog_render(request, tl, one, two, module, extra, prog, timeslot)
-        response['Cache-Control'] = self._catalog_cache_control(closed)
+        response['Cache-Control'] = self._catalog_cache_control(closed, preview=preview_dt is not None)
         return response
 
     @aux_call
     @no_auth
     @disable_csrf_cookie_update
     def catalog_pdf(self, request, tl, one, two, module, extra, prog):
-        closed = self._catalog_deadline_closed(prog)
+        preview_dt = get_testing_preview_datetime(prog, request)
+        closed = self._catalog_deadline_closed(prog, when=preview_dt)
         if closed and not self._may_view_closed_catalog(request):
             response = render_deadline_for_tl('learn', request,
                     {'extension': list_extensions('learn', ['/Catalog']), 'moduleObj': self})
@@ -877,7 +881,7 @@ class StudentClassRegModule(ProgramModuleObj):
             if isinstance(module, ProgramPrintables):
                 #   Use it to generate a PDF catalog with the default settings
                 response = module.coursecatalog(request, tl, one, two, module, extra, prog)
-                response['Cache-Control'] = self._catalog_cache_control(closed)
+                response['Cache-Control'] = self._catalog_cache_control(closed, preview=preview_dt is not None)
                 return response
         raise ESPError('Unable to generate a PDF catalog because the ProgramPrintables module is not installed for this program.', log=False)
 

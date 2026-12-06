@@ -150,7 +150,10 @@ class AdminTestingModule(ProgramModuleObj):
         preview_mode = bool(at_str) or request.GET.get('preview') == '1'
         at_dt = None
         if at_str:
-            at_dt = parse_datetime(at_str)
+            try:
+                at_dt = parse_datetime(at_str)
+            except ValueError:
+                at_dt = None
             if at_dt is None:
                 raise ESPError('Invalid preview date/time "%s".' % at_str, log=False)
             if timezone.is_aware(at_dt):
@@ -171,6 +174,7 @@ class AdminTestingModule(ProgramModuleObj):
         testing_data = {
             'admin_user_id': admin_user_id,
             'program_url': prog.getUrlBase(),
+            'program_name': prog.niceName(),
             'role': role,
         }
         if at_dt is not None:
