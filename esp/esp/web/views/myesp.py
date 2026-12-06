@@ -109,7 +109,10 @@ def myesp_stop_testing(request):
     except ESPUser.DoesNotExist:
         return HttpResponseRedirect('/')
 
-    response = HttpResponseRedirect('/manage/%s/admin_testing/' % program_url)
+    return_url = testing.get('return_url')
+    if not return_url or not return_url.startswith('/manage/'):
+        return_url = '/manage/%s/admin_testing/' % program_url
+    response = HttpResponseRedirect(return_url)
     response.delete_cookie('esp_testing_role')
     return response
 

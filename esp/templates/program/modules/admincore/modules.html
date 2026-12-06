@@ -75,6 +75,15 @@
             <div class="tl-legend-item" id="legendTeacherScheduled" style="display:none;"><div class="tl-legend-color" style="background-color: #f5f3ff; border: 1px solid #e9d5ff;"></div><span>Teacher Scheduled</span></div>
             <div class="tl-legend-item"><div class="tl-legend-color" style="background-color: #10b981;"></div> Always On</div>
         </div>
+        {% if has_admin_testing %}
+        <form class="tl-preview-controls" method="get" action="/manage/{{ program.getUrlBase }}/start_testing/student">
+            <input type="hidden" name="preview" value="1">
+            <label for="previewAtInput" class="tl-preview-label">Preview registration at:</label>
+            <input type="datetime-local" id="previewAtInput" name="at" class="tl-input tl-preview-input" value="{{ preview_default_at }}" aria-label="Preview registration date and time">
+            <button type="submit" id="btnPreviewStudent" formaction="/manage/{{ program.getUrlBase }}/start_testing/student" class="tl-btn tl-btn-secondary tl-preview-btn">Preview Student</button>
+            <button type="submit" id="btnPreviewTeacher" formaction="/manage/{{ program.getUrlBase }}/start_testing/teacher" class="tl-btn tl-btn-secondary tl-preview-btn">Preview Teacher</button>
+        </form>
+        {% endif %}
     </div>
 
     <!-- Workspace -->

@@ -138,11 +138,26 @@ class AdminTestingModule(ProgramModuleObj):
         stop_testing view can restore the admin session.
         """
         from django.contrib.auth import login, logout
+        from django.utils import timezone
+        from django.utils.dateparse import parse_datetime
 
         role_map = {'student': 'Student', 'teacher': 'Teacher'}
         role = role_map.get(extra)
         if role is None:
             raise ESPError('Unknown testing role "%s".' % extra, log=False)
+
+        at_str = request.GET.get('at', '').strip()
+        preview_mode = bool(at_str) or request.GET.get('preview') == '1'
+        at_dt = None
+        if at_str:
+            try:
+                at_dt = parse_datetime(at_str)
+            except ValueError:
+                at_dt = None
+            if at_dt is None:
+                raise ESPError('Invalid preview date/time "%s".' % at_str, log=False)
+            if timezone.is_aware(at_dt):
+                at_dt = timezone.make_naive(at_dt, timezone.get_current_timezone())
 
         test_user = self._get_or_create_test_user(role)
         admin_user_id = request.user.pk
@@ -156,15 +171,29 @@ class AdminTestingModule(ProgramModuleObj):
         login(request, test_user)
 
         # Store enough info to restore the admin session later.
-        request.session['testing_mode'] = {
+        testing_data = {
             'admin_user_id': admin_user_id,
             'program_url': prog.getUrlBase(),
+            'program_name': prog.niceName(),
             'role': role,
         }
+        if at_dt is not None:
+            testing_data['preview_at'] = at_dt.isoformat()
+            testing_data['preview_at_display'] = at_dt.strftime('%Y-%m-%d %H:%M')
+        if preview_mode:
+            testing_data['return_url'] = '/manage/%s/modules/' % prog.getUrlBase()
+        request.session['testing_mode'] = testing_data
 
         logger.info('Admin "%s" started testing as %s (pk=%d) for program %s',
                     admin_name, role, test_user.pk, prog)
-        response = HttpResponseRedirect('/')
+        if preview_mode:
+            if role == 'Student':
+                redirect_url = '/learn/%s/studentreg' % prog.getUrlBase()
+            else:
+                redirect_url = '/teach/%s/teacherreg' % prog.getUrlBase()
+        else:
+            redirect_url = '/'
+        response = HttpResponseRedirect(redirect_url)
         response.set_cookie('esp_testing_role', role, path='/')
         return response
 

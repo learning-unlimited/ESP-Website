@@ -884,6 +884,11 @@ class AdminCore(ProgramModuleObj, CoreModule):
         context['one'] = one
         context['two'] = two
         context['program'] = prog
+        context['has_admin_testing'] = prog.hasModule('AdminTestingModule')
+        now_site = timezone.now()
+        if timezone.is_aware(now_site):
+            now_site = timezone.localtime(now_site)
+        context['preview_default_at'] = now_site.strftime('%Y-%m-%dT%H:%M')
 
         return render_to_response(self.baseDir()+'modules.html', request, context)
 

@@ -4,7 +4,7 @@ Status banners shown above page content. Included by esp/templates/main.html and
 {% if request.COOKIES.esp_testing_role %}
 <div class="alert alert-warning text-center">
   <strong>Testing Mode ({{ request.COOKIES.esp_testing_role }})</strong> &mdash;
-  You are logged in as a test account.
+  You are logged in as a test account{% if request.session.testing_mode.preview_at_display %}{% if not request.program or request.program.getUrlBase == request.session.testing_mode.program_url %} (previewing {% if request.session.testing_mode.program_name %}{{ request.session.testing_mode.program_name }} {% endif %}as of {{ request.session.testing_mode.preview_at_display }}){% endif %}{% endif %}.
   <a href="{% url 'myesp_stop_testing' %}" class="alert-link">Stop Testing &mdash; Return to Admin</a>
 </div>
 {% endif %}
