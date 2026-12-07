@@ -363,7 +363,7 @@ div .error {
 
   /*  The fixed-width message boxes fill the column instead. */
   div .emailwarning,
-  div .note, .info, .warning, .error,
+  .warning, .error,
   .helpbox {
     width: auto;
   }
