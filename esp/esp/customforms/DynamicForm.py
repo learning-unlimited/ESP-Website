@@ -824,7 +824,9 @@ class FormHandler:
             'perms': self.form.perms,
             'success_message': self.form.success_message,
             'success_url': self.form.success_url,
-            'pages': self._getFormMetadata(self.form)
+            #   Read uncached: a respondent can re-cache old fields while a save is still committing,
+            #   and the builder must not miss (and so later delete) a question that was just added
+            'pages': self._getFormMetadata(self.form, use_cache=False)
         }
         # Identify if this form has been linked to a registration module
         if self.form.link_type == 'Program' and self.form.link_id != -1:

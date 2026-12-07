@@ -572,6 +572,26 @@ class FormBuilderViewTest(TestCase):
         #   Served as JSON, so user-written titles can't be rendered as HTML
         self.assertEqual(response['Content-Type'], 'application/json')
 
+    def test_metadata_ignores_stale_cached_questions(self):
+        """The builder reads questions uncached, so one a respondent's stale cache entry lacks still loads."""
+        page = Page.objects.create(form=self.teacher_form, seq=0)
+        section = Section.objects.create(page=page, title='Section', seq=0)
+        Field.objects.create(form=self.teacher_form, section=section, field_type='textField',
+                             seq=0, label='Old question', required=False)
+        #   A respondent's view caches the form's questions...
+        FormHandler(form=self.teacher_form, request=None)._getFormMetadata(self.teacher_form)
+        #   ...and a question then appears without invalidating that entry (bulk_create sends no signals)
+        Field.objects.bulk_create([Field(form=self.teacher_form, section=section, field_type='textField',
+                                         seq=1, label='New question', required=False)])
+        cached = FormHandler(form=self.teacher_form, request=None)._getFormMetadata(self.teacher_form)
+        self.assertNotIn('New question', json.dumps(cached))
+
+        self.client.login(username='builder_teacher', password='password')
+        response = self._get_metadata(self.teacher_form.id)
+        self.assertEqual(response.status_code, 200)
+        labels = [f['label'] for p in json.loads(response.content)['pages'] for sec in p for f in sec]
+        self.assertEqual(labels, ['Old question', 'New question'])
+
     def test_metadata_denied_for_other_users_form(self):
         """A teacher can't load (and so can't edit or copy) another user's form."""
         self.client.login(username='builder_teacher', password='password')
