@@ -39,6 +39,8 @@ DECORATOR_ROLES = {
     'LoginRequiredMixin': LOGGED_IN,
     'staff_member_required': ['admin'],
     'anonymous_only': ['anonymous'],
+    # customforms: teachers, admins and morphed users
+    'form_builder_required': ['teacher', 'admin'],
 }
 # usercheck_usetl picks the role from the URL's first segment
 TL_ROLES = {

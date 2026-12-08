@@ -36,6 +36,9 @@ class ExpectedRolesTest(SimpleTestCase):
     def test_method_decorator_is_unwrapped(self):
         self.assertEqual(inv.expected_roles(['method_decorator(login_required)'])[0], inv.LOGGED_IN)
 
+    def test_form_builder_required(self):
+        self.assertEqual(inv.expected_roles(['form_builder_required']), (['teacher', 'admin'], ''))
+
     def test_custom_check_has_no_roles(self):
         roles, note = inv.expected_roles(['user_passes_test(test_func)'])
         self.assertIsNone(roles)
