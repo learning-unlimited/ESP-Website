@@ -1970,6 +1970,20 @@ class SeedDummyDataTest(TestCase):
 
         self.assertEqual(count_before, count_after, 'Second run should not create duplicate programs')
 
+    def test_seed_dummy_data_opens_deadlines(self):
+        """Seeded programs get open deadlines, so registration pages can be used."""
+        program = Program.objects.get(url='SplashDev/2026')
+        student = ESPUser.objects.get(username='student1')
+        teacher = ESPUser.objects.get(username='teacher1')
+        self.assertTrue(Permission.user_has_perm(student, 'Student/Classes', program))
+        self.assertTrue(Permission.user_has_perm(teacher, 'Teacher/Classes/Create', program))
+        self.assertTrue(Permission.null_user_has_perm('Volunteer/Signup', program))
+
+        count_before = Permission.objects.filter(program=program).count()
+        call_command('seed_dummy_data', verbosity=0)
+        self.assertEqual(Permission.objects.filter(program=program).count(), count_before,
+                         'Second run should not duplicate deadlines')
+
     def test_seed_dummy_data_flush_recreates_data(self):
         """Running with --flush clears and re-seeds; programs exist afterward."""
         self.assertTrue(Program.objects.filter(url='SplashDev/2026').exists())

@@ -47,6 +47,7 @@ from esp.program.modules.base import ProgramModuleObj
 from esp.cal.models import Event, EventType
 from esp.resources.models import Resource, ResourceType, ResourceAssignment
 from esp.accounting.controllers import GlobalAccountingController
+from esp.program.setup import prepare_program, create_deadlines
 from esp.users.models import (
     ESPUser, StudentInfo, TeacherInfo, GuardianInfo,
     ContactInfo, UserAvailability, K12School, Record, RecordType,
@@ -442,8 +443,22 @@ class Command(BaseCommand):
                     )
                 )
 
+            self._create_deadlines(program, modules_qs)
             programs.append(program)
         return programs
+
+    def _create_deadlines(self, program, modules_qs):
+        """Open the deadlines the program creation form would set, for a year from now."""
+        # Skip programs that already have role-wide deadlines, so re-runs don't duplicate them
+        if ESPPermission.deadlines().filter(program=program, user__isnull=True).exists():
+            return
+        start = timezone.now()
+        end = start + timedelta(days=365)
+        perms, _ = prepare_program(program, dict(
+            student_reg_start=start, student_reg_end=end,
+            teacher_reg_start=start, teacher_reg_end=end,
+            program_modules=list(modules_qs)))
+        create_deadlines(program, perms)
 
     # ── timeslots ─────────────────────────────────────────────────────────────
 
