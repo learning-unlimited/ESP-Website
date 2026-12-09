@@ -4,7 +4,7 @@ from urllib.parse import urlencode
 from django.core import mail
 
 from esp.program.class_status import ClassStatus
-from esp.program.models import ClassSection, ClassSubject
+from esp.program.models import ClassSection, ClassSubject, Program
 from esp.program.modules.forms.management import ClassCancellationForm
 from esp.program.tests import ProgramFrameworkTest
 from esp.users.models import ESPUser
@@ -307,6 +307,41 @@ class ClassStateTransitionTest(ProgramFrameworkTest):
         self.assertFalse(ClassSubject.objects.filter(pk=cls_id).exists())
         self.assertFalse(ClassSection.objects.filter(parent_class_id=cls_id).exists())
 
+    def _deletesection_url(self, sec_id=None):
+        url = f'{self.manage_url}deletesection/{self.cls.id}'
+        return url if sec_id is None else f'{url}?sec_id={sec_id}'
+
+    def test_deletesection_confirm_deletes_section(self):
+        """Confirming the delete removes the section and goes back to manageclass."""
+        sec = self.cls.sections.first()
+        response = self.client.post(self._deletesection_url(sec.id), {'sure': 'True'})
+        self.assertRedirects(
+            response,
+            f'{self.manage_url}manageclass/{self.cls.id}',
+            fetch_redirect_response=False,
+        )
+        self.assertFalse(ClassSection.objects.filter(pk=sec.id).exists())
+
+    def test_deletesection_cancel_keeps_section(self):
+        """Cancel goes back to manageclass instead of a 404, and deletes nothing."""
+        sec = self.cls.sections.first()
+        response = self.client.post(self._deletesection_url(sec.id), {'sure': 'False'})
+        self.assertRedirects(
+            response,
+            f'{self.manage_url}manageclass/{self.cls.id}',
+            fetch_redirect_response=False,
+        )
+        self.assertTrue(ClassSection.objects.filter(pk=sec.id).exists())
+
+    def test_deletesection_missing_sec_id_shows_error(self):
+        """Confirming without sec_id shows the error page instead of a KeyError."""
+        section_count = ClassSection.objects.filter(parent_class=self.cls).count()
+        response = self.client.post(self._deletesection_url(), {'sure': 'True'})
+        self.assertTemplateUsed(response, 'error.html')
+        self.assertContains(response, 'Unable to delete a section', status_code=500)
+        self.assertEqual(
+            ClassSection.objects.filter(parent_class=self.cls).count(), section_count)
+
 
 class SectionManagementTest(ProgramFrameworkTest):
     """Tests for SectionManageForm validation and manageclass modify_sec action."""
@@ -421,3 +456,128 @@ class ClassAvailabilityConflictTest(ProgramFrameworkTest):
             self.assertIn(key, response.context)
         self.assertEqual(response.context['class'], self.cls)
         self.assertEqual(response.context['program'], self.program)
+
+
+class CrossProgramAdminClassTest(ProgramFrameworkTest):
+    """An admin of one program must not be able to change another program's classes (#4799)."""
+
+    def setUp(self):
+        super().setUp()
+        self.admin = self.admins[0]
+        self.client.login(username=self.admin.username, password='password')
+        self.cls = self.program.classes()[0]
+        self.manage_url = self.program.get_manage_url()
+        self.other_sec = self._create_other_program_section()
+        self.other_cls = self.other_sec.parent_class
+
+    def _create_other_program_section(self):
+        """A second program with one accepted class and section."""
+        other_prog = Program.objects.create(
+            url='TestProgram/OtherAdminClass',
+            name='TestProgram Other AdminClass',
+            grade_min=7,
+            grade_max=12,
+            director_email='info@test.learningu.org',
+            program_size_max=3000,
+        )
+        other_prog.program_modules.set(self.program.program_modules.all())
+        other_prog.class_categories.set(self.program.class_categories.all())
+        other_class = ClassSubject.objects.create(
+            title='Other Program Class',
+            category=self.program.class_categories.first(),
+            grade_min=7,
+            grade_max=12,
+            parent_program=other_prog,
+            class_size_max=30,
+            class_info='Class of another program for cross-program checks',
+        )
+        other_class.makeTeacher(self.teachers[0])
+        other_class.accept()
+        if not other_class.get_sections().exists():
+            other_class.add_section(duration=50 / 60.0)
+        return other_class.get_sections()[0]
+
+    def test_reviewclass_ignores_class_of_another_program(self):
+        """reviewClass with a class id from another program leaves that class alone."""
+        url = f'{self.manage_url}reviewClass'
+        status_before = self.other_cls.status
+        unknown = self.client.post(url, {'class_id': 999999, 'review_status': 'REJECT'})
+        response = self.client.post(url, {'class_id': self.other_cls.id, 'review_status': 'REJECT'})
+        self.other_cls.refresh_from_db()
+        self.assertEqual(self.other_cls.status, status_before)
+        self.assertEqual(response.status_code, unknown.status_code)
+
+    def test_reviewclass_still_works_for_own_program(self):
+        """Control: reviewClass still changes a class of the current program."""
+        url = f'{self.manage_url}reviewClass'
+        response = self.client.post(url, {'class_id': self.cls.id, 'review_status': 'REJECT'})
+        self.assertEqual(response.status_code, 200)
+        self.cls.refresh_from_db()
+        self.assertLess(self.cls.status, 0)
+
+    def _deletesection_url(self, sec_id):
+        return f'{self.manage_url}deletesection/{self.cls.id}?sec_id={sec_id}'
+
+    def test_deletesection_post_ignores_section_of_another_program(self):
+        """Confirming a delete with a section id from another program deletes nothing."""
+        unknown = self.client.post(self._deletesection_url(999999), {'sure': 'True'})
+        response = self.client.post(self._deletesection_url(self.other_sec.id), {'sure': 'True'})
+        self.assertTrue(ClassSection.objects.filter(pk=self.other_sec.id).exists())
+        self.assertEqual(response.status_code, unknown.status_code)
+
+    def test_deletesection_get_hides_section_of_another_program(self):
+        """The confirmation page does not show a section of another program."""
+        unknown = self.client.get(self._deletesection_url(999999))
+        response = self.client.get(self._deletesection_url(self.other_sec.id))
+        self.assertEqual(response.status_code, unknown.status_code)
+        self.assertTrue(ClassSection.objects.filter(pk=self.other_sec.id).exists())
+
+    def test_modify_sec_ignores_section_of_another_program(self):
+        """modify_sec with a secid from another program leaves that section alone."""
+        # Same setup as the valid modify_sec test: the class needs a scheduled section.
+        sec = self.cls.sections.first()
+        timeslot = self.program.getTimeSlots().first()
+        sec.meeting_times.clear()
+        sec.meeting_times.add(timeslot)
+
+        original_capacity = self.other_sec.max_class_capacity
+        prefix = f'sec{sec.index()}'
+        post_data = {
+            f'{prefix}-secid': self.other_sec.id,
+            f'{prefix}-status': ClassStatus.ACCEPTED,
+            f'{prefix}-reg_status': '',
+            f'{prefix}-times': [timeslot.id],
+            f'{prefix}-room': [],
+            f'{prefix}-resources': [],
+            f'{prefix}-class_size': 45,
+        }
+        url = f'{self.manage_url}manageclass/{self.cls.id}?action=modify_sec'
+        response = self.client.post(url, post_data)
+
+        self.other_sec.refresh_from_db()
+        self.assertEqual(self.other_sec.max_class_capacity, original_capacity)
+        self.assertEqual(response.status_code, 404)
+
+
+class MissingClassIdTest(ProgramFrameworkTest):
+    """Class management views opened without a class ID show an error page instead of crashing."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.login(username=self.admins[0].username, password='password')
+        self.manage_url = self.program.get_manage_url()
+
+    def test_views_without_class_id_show_error(self):
+        statuses = {cls.id: cls.status for cls in self.program.classes()}
+        for view in ['addsection', 'manageclass', 'approveclass', 'rejectclass', 'proposeclass',
+                     'classavailability']:
+            with self.subTest(view=view):
+                response = self.client.get(f'{self.manage_url}{view}')
+                self.assertTemplateUsed(response, 'error.html')
+                self.assertContains(response, 'No class was specified.', status_code=500)
+        self.assertEqual({cls.id: cls.status for cls in self.program.classes()}, statuses)
+
+    def test_non_numeric_class_id_shows_error(self):
+        response = self.client.get(f'{self.manage_url}manageclass/abc')
+        self.assertTemplateUsed(response, 'error.html')
+        self.assertContains(response, 'Invalid class ID abc.', status_code=500)

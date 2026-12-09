@@ -1,0 +1,257 @@
+/* Layout for program/modules/module_base.html (the student and teacher
+   registration main pages and step pages).  Only spacing and sizing
+   here; colours come from the compiled theme so dark themes still work. */
+
+.reg-hero {
+    border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+    margin-bottom: 1.5rem;
+    padding-bottom: 1rem;
+}
+
+.reg-hero h1 {
+    line-height: 1.2;
+    margin: 0 0 0.5rem;
+    text-align: center;
+}
+
+.reg-hero p:last-child {
+    margin-bottom: 0;
+}
+
+/* Steps checklist and other requirements sit in a narrow left column beside the
+   registration content; they stack on top when the theme's content area is
+   too narrow for both, so this queries the page width rather than the viewport.
+   62rem leaves the content about 40rem beside the 20rem checklist column. */
+.reg-page {
+    container-type: inline-size;
+}
+
+@container (min-width: 62rem) {
+    .reg-columns {
+        align-items: flex-start;
+        display: flex;
+        gap: 1.5rem;
+    }
+
+    .reg-checklist-col {
+        flex: 0 0 20rem;
+        max-height: calc(100vh - var(--reg-sticky-top, 1rem)
+                         - var(--reg-sticky-bottom, 1rem));
+        overflow-y: auto;
+        position: sticky;
+        top: var(--reg-sticky-top, 1rem);
+    }
+
+    .reg-main-col {
+        flex: 1 1 auto;
+        /* Stops wide module tables from stretching the flex item. */
+        min-width: 0;
+    }
+
+    /* Beside the content there is room for the whole list, so it stays open. */
+    .reg-checklist-toggle {
+        display: none;
+    }
+
+    .reg-checklist-steps.collapse:not(.show) {
+        display: block;
+    }
+
+    .reg-checklist-toggle:first-child + .reg-checklist-steps {
+        border-top: 0;
+    }
+}
+
+/* In a theme's own sidebar (theme setting checklist_in_sidebar), the list sits
+   below the theme's navigation and sticks once that scrolls away. */
+.reg-in-theme-sidebar {
+    margin-top: 1rem;
+    max-height: calc(100vh - var(--reg-sticky-top, 1rem)
+                     - var(--reg-sticky-bottom, 1rem));
+    overflow-y: auto;
+    position: sticky;
+    top: var(--reg-sticky-top, 1rem);
+}
+
+/* Bootstrap's md breakpoint, where bigpicture's sidebar column stops stacking. */
+@media (min-width: 768px) {
+    .reg-in-theme-sidebar .reg-checklist-toggle {
+        display: none;
+    }
+
+    .reg-in-theme-sidebar .reg-checklist-steps.collapse:not(.show) {
+        display: block;
+    }
+
+    .reg-in-theme-sidebar .reg-checklist-toggle:first-child + .reg-checklist-steps {
+        border-top: 0;
+    }
+}
+
+.reg-in-theme-sidebar .reg-checklist .table th {
+    font-size: 0.95rem;
+}
+
+.reg-in-theme-sidebar .reg-checklist .table td {
+    font-size: 0.85rem;
+}
+
+.reg-panel {
+    margin-bottom: 1.5rem;
+}
+
+/* Progress summary at the top of the checklist card; it counts required steps
+   and other registration requirements. */
+.reg-progress {
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.75rem 1rem;
+}
+
+.reg-progress-label {
+    display: flex;
+    font-variant-numeric: tabular-nums;
+    gap: 0.5rem;
+    justify-content: space-between;
+}
+
+.reg-progress .progress {
+    height: 0.5rem;
+}
+
+.reg-next {
+    font-size: 0.9em;
+    margin: 0;
+}
+
+/* Where the card is stacked above the content, the list starts collapsed
+   behind this toggle; Bootstrap's collapse keeps aria-expanded current. */
+.reg-checklist-toggle {
+    background: none;
+    border: 0;
+    border-top: 1px solid var(--bs-border-color, #dee2e6);
+    color: var(--bs-link-color, #0d6efd);
+    padding: 0.5rem 1rem;
+    text-align: left;
+    width: 100%;
+}
+
+.reg-checklist-toggle[aria-expanded="true"] .reg-toggle-show,
+.reg-checklist-toggle[aria-expanded="false"] .reg-toggle-hide {
+    display: none;
+}
+
+.reg-checklist-steps {
+    border-top: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+.reg-checklist > :first-child {
+    border-top: 0;
+}
+
+.reg-checklist .card-body {
+    padding: 0;
+}
+
+.reg-checklist .table > * > tr > :first-child {
+    padding-left: 1rem;
+}
+
+.reg-checklist .table > * > tr > :last-child {
+    padding-right: 1rem;
+}
+
+.reg-checklist .qsd_header,
+.reg-checklist .qsd_view_visible {
+    padding-left: 1rem;
+    padding-right: 1rem;
+}
+
+.reg-panel .table {
+    margin-bottom: 0;
+}
+
+/* The card's own border closes the last row, and render_qsd.html follows each
+   inline QSD with a bare <br> that would leave an empty band in the card. */
+.reg-checklist .table tr:last-child > * {
+    border-bottom-width: 0;
+}
+
+.reg-checklist .card-body > br,
+.reg-records > br {
+    display: none;
+}
+
+/* The requirements table shares the checklist card, so it gets a rule instead
+   of a second card border, directly below the steps table. */
+.reg-records {
+    border-top: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+/* Keep both tables compact enough to fit without an inner scrollbar. */
+.reg-checklist .table td,
+.reg-checklist .table th {
+    padding: 0.3rem 0.4rem;
+}
+
+.reg-checklist .table th {
+    background-color: var(--bs-secondary-bg, #ecf0f1);
+    font-size: 1.1rem;
+}
+
+/* checkboxes.html appends "(not required)", a required_label, and "(below)" as
+   bare <i> elements inside the link cell, which wraps every long step onto
+   three lines.  Give them their own muted line; the done/not-done icons are
+   <i class="bi ..."> and so are excluded. */
+.reg-checklist .table td i:not([class]) {
+    display: block;
+    font-size: 0.85em;
+    opacity: 0.75;
+}
+
+.reg-checklist .row {
+    margin-left: 0;
+    margin-right: 0;
+}
+
+.reg-checklist .row > [class*="col-"] {
+    flex: 0 0 100%;
+    margin-left: 0;
+    max-width: 100%;
+    padding-left: 0;
+    padding-right: 0;
+}
+
+.reg-checklist .table {
+    width: 100%;
+}
+
+.reg-module-block {
+    border-top: 1px solid var(--bs-border-color, #dee2e6);
+    margin-top: 1.5rem;
+    padding-top: 1.5rem;
+    scroll-margin-top: 1rem;
+}
+
+.reg-module-block:first-child {
+    border-top: 0;
+    margin-top: 0;
+    padding-top: 0;
+}
+
+@media (max-width: 767.98px) {
+    #main .reg-hero h1 {
+        font-size: 1.75rem;
+    }
+
+}
+
+/* Calculate sticky offsets for the checklist if the page has a fixed navbar. */
+body.has-fixed-navbar,
+body:has(.navbar.fixed-top) {
+    --reg-sticky-top: 5.5rem;
+}
+
+body:has(.navbar.fixed-bottom) {
+    --reg-sticky-bottom: 5.5rem;
+}

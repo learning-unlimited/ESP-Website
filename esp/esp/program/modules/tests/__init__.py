@@ -77,7 +77,7 @@ from esp.program.modules.tests.test_class_creation import (
     ClassCreationControllerUnitTest,
 )
 from esp.program.modules.tests.resolve_user import ResolveUserTest
-from esp.program.modules.tests.module_progress import RegistrationProgressTagTest, RequiredModuleProgressIntegrationTest
+from esp.program.modules.tests.module_progress import RegistrationChecklistTagTest, RequiredModuleProgressIntegrationTest, TeacherChecklistLayoutIntegrationTest, ChecklistProgressTest
 from esp.program.modules.tests.test_enrolled_split import EnrolledSplitViewTest
 from esp.program.modules.tests.test_accountingmodule import AccountingModuleTest
 from esp.program.modules.tests.lotteryfrontendmodule import LotteryFrontendModuleTest
@@ -110,3 +110,5 @@ from esp.program.modules.tests.studentjunctionappmodule import StudentJunctionAp
 
 from esp.program.modules.tests.test_donationmodule import DonationFormTest, DonationModuleTest
 from esp.program.modules.tests.test_draft_creation import MakeAClassDraftTest
+from esp.program.modules.tests.test_customform_assets import CustomFormAssetsTest
+from esp.program.modules.tests.test_customform_reopen import CustomFormReopenTest
