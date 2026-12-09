@@ -596,7 +596,9 @@ class ClassSection(models.Model):
                               studentclassregmoduleinfo multiplier is applied
                               (None when no classroom is assigned)
 
-        _get_capacity() is cached, so these only matter on a cache miss.
+        Readers go through get_capacity(), which bypasses the capacity cache
+        whenever this stash is set, so these are used on every read rather
+        than only on a cache miss.
         """
         sections = list(sections)
         section_ids = [s.id for s in sections]
@@ -629,9 +631,10 @@ class ClassSection(models.Model):
     #   prefetch_capacity_data() stashes these for the life of one request.
     #   catalog_cached pickles whole sections and has no dependency on
     #   resources, so a stash that survived into it would outlive the room data
-    #   it was read from: a room change evicts _get_capacity(), which would
-    #   then recompute from the stale stash and cache the wrong answer.  A
-    #   section unpickled without them just queries, as it did before.
+    #   it was read from, and every reader of that cached section would be
+    #   answered from room data that may be hours old.  get_capacity() keeps
+    #   such a value out of the capacity cache, but it would still be the
+    #   answer; a section unpickled without them just queries, as before.
     #   _events is deliberately not in this list -- it is worth keeping on the
     #   warm path, which is why catalog_cached depends on cal.Event.
     _PREFETCH_ONLY_ATTRS = ('_num_classrooms', '_raw_room_capacity')
@@ -721,6 +724,8 @@ class ClassSection(models.Model):
         if getattr(self, '_num_classrooms', None) is not None:
             #   Preloaded in bulk by prefetch_capacity_data(); _get_room_capacity()
             #   reads its preloaded value too, so the queryset is never needed.
+            #   Readers come through get_capacity(), which keeps an answer
+            #   derived from the stash out of this cache.
             rooms = None
             num_rooms = self._num_classrooms
         else:
@@ -806,7 +811,22 @@ class ClassSection(models.Model):
                                 lambda subj, csr: ClassSection._capacity_key_sets_for_subject(subj))
 
 
-    capacity = property(_get_capacity)
+    def get_capacity(self, ignore_changes=False):
+        """capacity, reading prefetch_capacity_data()'s stash when it is set.
+
+        The stash is a snapshot taken earlier in the request, so a value
+        derived from it must not reach the shared cache: a room reassignment
+        that commits after the prefetch evicts _get_capacity(), and storing
+        the older value afterwards would hand it back to every later reader.
+        Computing from the stash costs no queries, so bypassing the cache
+        here is not slower than reading it.
+        """
+        if getattr(self, '_num_classrooms', None) is not None:
+            return self._get_capacity(ignore_changes=ignore_changes,
+                                      use_cache=False)
+        return self._get_capacity(ignore_changes=ignore_changes)
+
+    capacity = property(get_capacity)
 
     def title(self):
         return self.parent_class.title
@@ -1571,10 +1591,10 @@ class ClassSection(models.Model):
         # Mode 3: Base "fullness" on enrollment numbers
         else:
             num_students = self.num_students()
-        if (self.num_students() == self._get_capacity(ignore_changes) == 0):
+        if (self.num_students() == self.get_capacity(ignore_changes) == 0):
             return False
         else:
-            return (num_students >= self._get_capacity(ignore_changes))
+            return (num_students >= self.get_capacity(ignore_changes))
 
     def isFullWebapp(self, ignore_changes=False):
         return self.isFull(ignore_changes = ignore_changes, webapp = True)

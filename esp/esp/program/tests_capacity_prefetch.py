@@ -124,6 +124,46 @@ class CapacityPrefetchTest(ProgramFrameworkTest):
             "preload should issue one resource query for %d sections, got %d"
             % (len(sections), len(resource_queries)))
 
+    def test_prefetched_capacity_is_not_written_to_the_cache(self):
+        """A prefetched section answers from a snapshot taken earlier in the
+        request.  argcache stores a value with the token values read at store
+        time, so caching that answer after a room change had already evicted
+        the entry would hand the pre-change number to every later reader.
+        """
+        section = next((s for s in self.program.sections()
+                        if s.max_class_capacity is None and s.classrooms()),
+                       None)
+        self.assertIsNotNone(
+            section, "fixture has no section whose capacity a room decides")
+
+        room = section.classrooms()[0]
+        before = section._get_capacity(use_cache=False)
+
+        #   Stands in for a request that prefetched before the room changed.
+        prefetched = {s.id: s for s in
+                      ClassSection.prefetch_capacity_data(
+                          self.program.sections())}[section.id]
+
+        room.num_students = 1
+        room.save()
+
+        after = ClassSection.objects.get(pk=section.pk)._get_capacity(
+            use_cache=False)
+        self.assertNotEqual(
+            before, after,
+            "the room change left this section's capacity alone, so the test "
+            "would pass without exercising the cache")
+
+        #   The prefetched read may be stale; what it must not do is store
+        #   that stale answer for everyone else.
+        self.assertEqual(prefetched.capacity, before,
+                         "prefetched read stopped using the preloaded data")
+
+        fresh = ClassSection.objects.get(pk=section.pk)
+        self.assertEqual(
+            fresh.capacity, after,
+            "the prefetched read cached a capacity from pre-change room data")
+
     def test_preloaded_capacity_issues_no_resource_queries(self):
         sections = ClassSection.prefetch_catalog_data(self.program.sections())
         with CaptureQueriesContext(connection) as ctx:
