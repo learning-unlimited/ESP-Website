@@ -1,13 +1,22 @@
 
 // The class description popup lives in the page as #class-desc-modal
+var class_desc_opener = null;
 function class_desc_modal(){
-    return bootstrap.Modal.getOrCreateInstance(document.getElementById('class-desc-modal'));
+    var el = document.getElementById('class-desc-modal');
+    if (!bootstrap.Modal.getInstance(el)) {
+        // show() doesn't restore focus on close, so return it to the "More info" link
+        el.addEventListener('hidden.bs.modal', function(){
+            if (class_desc_opener && document.contains(class_desc_opener)) { class_desc_opener.focus(); }
+        });
+    }
+    return bootstrap.Modal.getOrCreateInstance(el);
 }
 
 // Dictionary to keep track of classes' extra info as and when we load them
 var class_info = {};
 // Initial popup that tells the user we're loading the class data
 loading_class_desc = function(){
+    class_desc_opener = document.activeElement;
     $j('#class-desc-modal-title').text('Loading');
     $j('#class-desc-modal .modal-body').html('Loading class info...');
     class_desc_modal().show();

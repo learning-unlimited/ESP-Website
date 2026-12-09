@@ -1,4 +1,5 @@
 var CSRF_ALERT_MESSAGE = 'It appears your session has become disconnected. Please make sure cookies are enabled and try again.';
+var csrfAlertOpener = null;
 
 //  Build the modal on first use; pages without Bootstrap (onsite webapps,
 //  Django admin) fall back to a plain alert.
@@ -23,7 +24,12 @@ function showCsrfAlert()
             '</div></div></div>');
         $modal.find('.modal-body').text(CSRF_ALERT_MESSAGE);
         el = $modal.appendTo('body')[0];
+        //  show() doesn't restore focus on close, so return it to the opener.
+        el.addEventListener('hidden.bs.modal', function() {
+            if (csrfAlertOpener && document.contains(csrfAlertOpener)) { csrfAlertOpener.focus(); }
+        });
     }
+    if (!el.classList.contains('show')) { csrfAlertOpener = document.activeElement; }
     bootstrap.Modal.getOrCreateInstance(el).show();
 }
 

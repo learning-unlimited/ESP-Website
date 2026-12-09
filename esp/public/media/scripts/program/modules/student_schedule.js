@@ -11,6 +11,12 @@
 //  server-rendered copy of this schedule.
 function setup_remove_confirmation()
 {
+    //  A replaced fragment can drop an open modal but leave its backdrop.
+    if (!$j(".modal.show").length) {
+        $j(".modal-backdrop").remove();
+        $j("body").removeClass("modal-open").css({overflow: "", paddingRight: ""});
+    }
+
     //  When clicking any remove link, handle the event here rather than immediately removing the class.
     //  Display a warning modal, and give the user an option to confirm the removal or cancel it.
     $j("a.remove").click(function(eventObject) {
@@ -28,6 +34,10 @@ function setup_remove_confirmation()
             bootstrap.Modal.getOrCreateInstance($modal[0]).hide();
             window.location.replace($a_remove_tag.attr("href"));
         });
+        //  show() doesn't restore focus on close, so return it to the remove link.
+        $modal[0].addEventListener("hidden.bs.modal", function() {
+            if (document.contains($a_remove_tag[0])) { $a_remove_tag.trigger("focus"); }
+        }, {once: true});
         bootstrap.Modal.getOrCreateInstance($modal[0]).show();
     });
 }

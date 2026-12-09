@@ -35,6 +35,10 @@ $j(function() {
             bootstrap.Modal.getOrCreateInstance($modal[0]).hide();
             window.location.replace($a_remove_tag.attr("href"));
         });
+        //  show() doesn't restore focus on close, so return it to the remove link.
+        $modal[0].addEventListener("hidden.bs.modal", function() {
+            if (document.contains($a_remove_tag[0])) { $a_remove_tag.trigger("focus"); }
+        }, {once: true});
         bootstrap.Modal.getOrCreateInstance($modal[0]).show();
     });
 });
