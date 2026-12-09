@@ -484,7 +484,9 @@ class Command(BaseCommand):
     def _create_accounting(self, program):
         """Set up the accounts and admission line item the program creation form would."""
         pac = ProgramAccountingController(program)
-        pac.setup_accounts()
+        # setup_accounts() matches on description too, so an edited account would clash on name
+        if pac.default_program_account() is None:
+            pac.setup_accounts()
         # Skip programs that already have one, so re-runs don't undo a changed cost
         if pac.default_admission_lineitemtype() is None:
             pac.setup_lineitemtypes(0)

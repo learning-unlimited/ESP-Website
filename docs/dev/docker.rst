@@ -167,7 +167,7 @@ This creates:
 - **Students:** Enrolled in 2–3 classes each, with profiles and guardian info
 - **Volunteers:** Four volunteer shifts per program, each with sign-ups.
   Re-running the seeder removes requests seeded for class timeslots, which the
-  sign-up page does not show.
+  sign-up page leaves out when it groups shifts.
 - **Pages:** QSD content for learn/teach/volunteer flows and printables
 - **Surveys:** A student survey and a teacher survey per program, each with a
   rating and a long-answer question, plus sample responses

@@ -2041,7 +2041,10 @@ class SeedDummyDataTest(TestCase):
         self.assertTrue(Account.objects.filter(program=program).exists())
         self.assertIsNotNone(ProgramAccountingController(program).default_admission_lineitemtype())
 
+        Account.objects.filter(program=program).update(description='Edited')
         call_command('seed_dummy_data', verbosity=0)
+        self.assertEqual(Account.objects.filter(program=program).count(), 1,
+                         'Second run should keep the edited account')
         self.assertEqual(LineItemType.objects.filter(program=program, text='Program admission').count(), 1,
                          'Second run should not add another admission line item')
 
