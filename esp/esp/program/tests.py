@@ -1984,6 +1984,15 @@ class SeedDummyDataTest(TestCase):
         self.assertEqual(Permission.objects.filter(program=program).count(), count_before,
                          'Second run should not duplicate deadlines')
 
+    def test_seed_dummy_data_teacher_pages_open(self):
+        """Seeded teachers can open the open class form and the teacher survey."""
+        self.assertTrue(self.client.login(username='teacher1', password='password'))
+        response = self.client.get('/teach/SplashDev/2026/makeopenclass')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('Teacher Registration Closed', response.content.decode())
+        self.assertContains(self.client.get('/teach/SplashDev/2026/survey'), 'General Program Survey')
+        self.assertContains(self.client.get('/teach/SplashDev/2026/survey?general'), 'Overall rating')
+
     def test_seed_dummy_data_flush_recreates_data(self):
         """Running with --flush clears and re-seeds; programs exist afterward."""
         self.assertTrue(Program.objects.filter(url='SplashDev/2026').exists())

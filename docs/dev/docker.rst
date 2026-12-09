@@ -155,14 +155,15 @@ This creates:
   resources
 - **Deadlines:** The student, teacher and volunteer deadlines the program
   creation form sets, open for a year from when they are created. Re-running the
-  seeder adds them to a seeded program that has none.
+  seeder adds them to a seeded program that has none. Open class registration
+  is turned on.
 - **Users:** admin, teacher1–5, student1–15, volunteer1–3 (all password: ``password``)
 - **Teachers:** With availabilities, classes, and room assignments across both programs
 - **Students:** Enrolled in 2–3 classes each, with profiles and guardian info
 - **Volunteers:** With sign-ups for program timeslots
 - **Pages:** QSD content for learn/teach/volunteer flows and printables
-- **Surveys:** A student survey per program with a rating and a long-answer
-  question, plus sample responses
+- **Surveys:** A student survey and a teacher survey per program, each with a
+  rating and a long-answer question, plus sample responses
 
 **Options:**
 
