@@ -238,6 +238,10 @@ Scenarios so far cover user accounts and login, and program initial setup.
    stays cancelled. The survey scenarios add "Release check" surveys to Splash
    Dev and Spark Dev and fill them in as teacher1 and student1; these, and the
    record of having filled them in, are removed once all the runs are done.
+   The custom form scenarios do the same with two "Release check" forms
+   linked to Splash Dev's teacher and student custom form modules, which are
+   turned on only while a scenario needs them; teacher1's major and daytime
+   phone, which the teacher form changes, are put back.
 
 4. Open ``/tmp/screens/report.html``. Each scenario is marked *Failed* (a
    check failed or the scenario stopped with an error, shown with its
