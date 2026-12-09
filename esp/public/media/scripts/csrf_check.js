@@ -1,19 +1,32 @@
 var CSRF_ALERT_MESSAGE = 'It appears your session has become disconnected. Please make sure cookies are enabled and try again.';
 
-//  Show the "session disconnected" warning.  Most pages inherit the modal from
-//  elements/html, but a few (the onsite webapps and the Django admin) are built
-//  on their own skeletons without Bootstrap, so fall back to a plain alert there.
+//  Show the "session disconnected" warning.  The modal is built here on first
+//  use so every page that loads Bootstrap gets it without its own copy of the
+//  markup; pages built on their own skeletons without Bootstrap (the onsite
+//  webapps and the Django admin) fall back to a plain alert.
 function showCsrfAlert()
 {
-    var el = document.getElementById('csrf-alert-modal');
-    if (el && window.bootstrap)
-    {
-        bootstrap.Modal.getOrCreateInstance(el).show();
-    }
-    else
+    if (!window.bootstrap)
     {
         alert(CSRF_ALERT_MESSAGE);
+        return;
     }
+    var el = document.getElementById('csrf-alert-modal');
+    if (!el)
+    {
+        var $modal = $j('<div class="modal fade" id="csrf-alert-modal" tabindex="-1" aria-labelledby="csrf-alert-modal-title" aria-hidden="true">' +
+            '<div class="modal-dialog"><div class="modal-content">' +
+            '<div class="modal-header">' +
+            '<h5 class="modal-title" id="csrf-alert-modal-title">Oops!</h5>' +
+            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>' +
+            '</div>' +
+            '<div class="modal-body"></div>' +
+            '<div class="modal-footer"><button type="button" class="btn btn-primary" data-bs-dismiss="modal">OK</button></div>' +
+            '</div></div></div>');
+        $modal.find('.modal-body').text(CSRF_ALERT_MESSAGE);
+        el = $modal.appendTo('body')[0];
+    }
+    bootstrap.Modal.getOrCreateInstance(el).show();
 }
 
 function strip_tags(str)
