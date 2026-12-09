@@ -298,13 +298,16 @@ $j(document).ready(function() {
 
     if(edit_form != -1){
         $j("#base_form").val(edit_form).trigger("change");
-        //Start with no pages, so a failed load can't be saved over the original form
-        $j('div.form_preview').remove();
-        createFromBase();
+        var loaded = createFromBase();
         $j("#create_text").text("Modifying existing form:");
         $j("#base_form").prop('disabled', true);
         $j("#create_from_base").hide();
-        $j("#id_modify").prop('checked', true).trigger("change");
+        if(loaded){
+            $j("#id_modify").prop('checked', true).trigger("change");
+        } else {
+            //Saving without the original fields would delete them, so block it until a reload
+            $j("#submit").prop('disabled', true);
+        }
     }
 });
 
@@ -1779,6 +1782,7 @@ var createFromBase=function(){
 	$j('div.preview_area').append($currPage);
 	$j.data($currPage[0], 'data', {'parent_id':-1});*/
 
+	var loaded=false;
 	var base_form_id=$j('#base_form').val();
 	if(base_form_id!="-1"){
 		$j.ajax({
@@ -1792,6 +1796,7 @@ var createFromBase=function(){
 				//Clearing previous fields only once the copy has loaded, so a failure keeps them
 				$j('div.form_preview').remove();
 				rebuild(metadata);
+				loaded=true;
 			},
             error: function(error) {
                 var message = (error.responseJSON && error.responseJSON.message) || "Could not load that form. Please try again.";
@@ -1810,6 +1815,8 @@ var createFromBase=function(){
 		$j('#id_anonymous').prop('checked', false);
 		updateLinkedCategories();
 	}
+	//The request is synchronous, so this reports whether the form loaded
+	return loaded;
 };
 
 var rebuild=function(metadata) {
