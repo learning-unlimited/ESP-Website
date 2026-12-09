@@ -9,7 +9,7 @@ $j(function() {
     $j(document).on("click", ".dropdown-item-parent", function() {
         var submenu = $j(this).next(".dropdown-menu");
         $j(this).closest(".multi-level").find(".dropdown-submenu > .dropdown-menu.show").not(submenu).removeClass("show");
-        submenu.toggleClass("show");
+        submenu.addClass("show");
     });
     $j(document).on("hidden.bs.dropdown", "#student_links", function() {
         $j(this).find(".dropdown-submenu > .dropdown-menu.show").removeClass("show");

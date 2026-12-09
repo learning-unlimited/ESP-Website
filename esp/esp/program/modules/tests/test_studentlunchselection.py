@@ -349,9 +349,11 @@ class StudentLunchSelectionTest(ProgramFrameworkTest):
         self.lunch_section.preregister_student(self.student)
         self.require_lunch(enforce=True)
 
-        self.decline_lunch()
+        response = self.decline_lunch()
         self.assertTrue(self.lunch_registration_exists(),
                         'Enforced constraint should have prevented the lunch period being dropped')
+        # The refusal is shown once, in the error style
+        self.assertEqual(response.content.decode().count('alert alert-danger">You need to'), 1)
 
     def test_declining_lunch_allowed_when_constraint_only_warns(self):
         self.lunch_section.preregister_student(self.student)

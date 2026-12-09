@@ -2142,3 +2142,14 @@ class UserViewTeacherBioLinkTest(TestCase):
         response = self.client.get('/manage/userview', {'username': teacher.username})
         self.assertContains(response, reverse('teacher_bio', kwargs={'tl': 'teach', 'username': teacher.username}))
         self.assertNotContains(response, reverse('teacher_bio', kwargs={'tl': 'teach', 'username': admin.username}))
+
+    def test_page_renders_for_username_with_slash(self):
+        # Bulk-created accounts skip username validation, so a `/` can reach the template
+        user_role_setup()
+        admin = ESPUser.objects.create_user(username='bio_link_admin', password='password')
+        admin.makeAdmin()
+        teacher = ESPUser.objects.create_user(username='teach/er1', password='password')
+        teacher.makeRole('Teacher')
+        self.assertTrue(self.client.login(username='bio_link_admin', password='password'))
+        response = self.client.get('/manage/userview', {'username': teacher.username})
+        self.assertContains(response, '/teach/teachers/teach/er1/bio.html')

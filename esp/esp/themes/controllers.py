@@ -120,6 +120,15 @@ _BOOTSWATCH_DIST = os.path.join(
     _THEME_EDITOR_DIR, 'node_modules', 'bootswatch', 'dist'
 ).replace('\\', '/')
 
+# Strings first so a `/*` or `//` inside one is kept; `://` is a URL, not a comment
+_SCSS_COMMENT_RE = re.compile(r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|/\*.*?\*/|(?<!:)//[^\n]*', re.DOTALL)
+
+
+def _strip_scss_comments(scss_data):
+    """Remove /* */ and // comments from SCSS source, leaving quoted strings intact."""
+    return _SCSS_COMMENT_RE.sub(lambda m: m.group(1) or '', scss_data)
+
+
 def _sanitize_scss_value(variable_name, value):
     """Return value if it is safe to embed in a SCSS declaration; log and return None otherwise.
 
@@ -324,8 +333,7 @@ class ThemeController(object):
             with open(safe_filename) as f:
                 scss_data = f.read()
             # Skip comments, which can quote `$name: value;` examples
-            scss_data = re.sub(r'/\*.*?\*/', '', scss_data, flags=re.DOTALL)
-            scss_data = re.sub(r'^[ \t]*//.*$', '', scss_data, flags=re.MULTILINE)
+            scss_data = _strip_scss_comments(scss_data)
             for item in re.findall(r'\$([a-zA-Z0-9_-]+):\s*(.*?);', scss_data):
                 local_results[item[0]] = item[1]
             if flat:

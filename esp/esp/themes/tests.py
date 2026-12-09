@@ -798,6 +798,12 @@ class FindScssVariablesCommentsTest(TestCase):
         variables = ThemeController().find_scss_variables('barebones', flat=True)
         self.assertNotIn('x', variables)
 
+    def test_block_comment_start_inside_line_comment_is_ignored(self):
+        from esp.themes.controllers import _strip_scss_comments
+        scss = '// see /* note\n$brand: #123456;\n/* $fake: 1; */\n$url: url(http://a/b.png);\n$q: "a//b /* c";\n'
+        variables = dict(re.findall(r'\$([a-zA-Z0-9_-]+):\s*(.*?);', _strip_scss_comments(scss)))
+        self.assertEqual(variables, {'brand': '#123456', 'url': 'url(http://a/b.png)', 'q': '"a//b /* c"'})
+
 
 class SanitizeScssValueTest(TestCase):
     """Tests for _sanitize_scss_value injection guard."""
