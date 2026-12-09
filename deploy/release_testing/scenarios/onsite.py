@@ -250,7 +250,7 @@ def teacher_checkin(run):
     teacher = sec.parent_class.get_teachers()[0]
     # Check-in buttons only work on the day of the timeslot
     with onsite_rows(), new_rows_removed(Resource, ResourceType), timeslots_today(*sec.get_meeting_times()):
-        projector = ResourceType.get_or_create('Release check projector', program=program())
+        projector = ResourceType.objects.create(name='Release check projector', program=program())
         for ts in sec.get_meeting_times():
             Resource.objects.create(name='Release check projector 1', res_type=projector, event=ts)
         run.login_as('admin')

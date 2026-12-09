@@ -8,7 +8,7 @@ Splash Dev program and the rest set it up, so run the module as a whole.
 import time
 from datetime import timedelta
 
-from scenarios import scenario
+from scenarios import cleanup, scenario
 
 TEMPLATE_URL = 'SplashDev/2026'
 STAMP = time.strftime('%H%M%S')
@@ -21,6 +21,15 @@ DATETIME = '%m/%d/%Y %H:%M'
 def program(url):
     from esp.program.models import Program
     return Program.objects.get(url=url)
+
+
+@cleanup
+def remove_template_additions():
+    """Take the resource type and floating resource added to the template program back off it."""
+    from esp.resources.models import Resource, ResourceType
+    old = program(TEMPLATE_URL)
+    Resource.objects.filter(name='Release check cart', event__program=old).delete()
+    ResourceType.objects.filter(name='Release check projector', program=old).delete()
 
 
 def new_program(run):
