@@ -128,6 +128,8 @@ Bug Fixes
 - The registration receipt boxes on the program settings page show the receipt text, instead of a Python value like ``b'<h2>Thank you!</h2>...'``. Saving the section without changing it no longer stores that value as the receipt.
 - "Go to teacher bio" on the user view page links to the bio of the teacher being viewed, instead of the bio of the admin viewing the page.
 - Page elements that start hidden and are shown by the page's scripts appear again. These include the colour key on the availability pages, a removed optional variable in the theme editor's "Add a variable" list, the "Create from previous form" controls and error messages on the custom form builder, the download legend on custom form results, the nametag options, the donation note on the extra costs page, the "Rendered" panel on survey import, and the check-in messages on the missing teachers page.
+- On the custom form builder, "Create from previous form" keeps the form being built if the copy fails, and shows an error message. A copy now also clears "Anonymous Form" when the copied form isn't anonymous.
+- On the nametag options page, a title edited under "Other" is kept when switching to "Blank".
 - The theme editor no longer lists ``name`` and ``x`` as theme variables. They came from examples in SCSS comments; comments are now skipped when looking for variables.
 - On the teacher registration page, clicking "Class" or "Section N" in the "Student list options" menu opens its submenu, so the submenus can be used on touch screens.
 - The selected tab on the communications panel and other user list pages (such as "Basic list") is readable again in the fruitsalad theme, which had coloured its text the same as the tab.

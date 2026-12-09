@@ -1770,8 +1770,6 @@ var onChangeBase=function(){
 }
 
 var createFromBase=function(){
-	//Clearing previous fields, if any
-	$j('div.form_preview').remove();
 	/*$currPage=$j('<div class="form_preview"></div>');
 	$currSection=$j('<div class="section"></div>');
 	$currPage.append($j('<div class="outline"></div>').append($currSection));
@@ -1788,15 +1786,20 @@ var createFromBase=function(){
 			async:false,
 			success: function(metadata) {
                 $j("#create_from_base_error").empty().hide();
+				//Clearing previous fields only once the copy has loaded, so a failure keeps them
+				$j('div.form_preview').remove();
 				rebuild(metadata);
 			},
             error: function(error) {
-                $j("#create_from_base_error").html(error.responseJSON.message).show();
+                var message = (error.responseJSON && error.responseJSON.message) || "Could not load that form. Please try again.";
+                $j("#create_from_base_error").text(message).show();
             }
 		});
 		// $j('#id_modify_wrapper').show();
 	}
 	else {
+		//Clearing previous fields, if any
+		$j('div.form_preview').remove();
 		$j('#id_modify_wrapper').hide();
 		$j('#id_modify').prop('checked', false);
 		$j('#input_form_title').val('').trigger("change");
@@ -1814,8 +1817,7 @@ var rebuild=function(metadata) {
 	$j('#input_form_description').val(metadata['desc']).trigger("change");
 	//console.log(metadata);
 	//Setting other form options
-	if(metadata['anonymous'])
-		$j('#id_anonymous').prop('checked', true);
+	$j('#id_anonymous').prop('checked', !!metadata['anonymous']);
 	updateLinkedCategories();
 	//Setting fkey-only links
 	$j('#links_id_main').val(metadata['link_type']);

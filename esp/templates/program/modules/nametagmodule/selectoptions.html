@@ -155,9 +155,10 @@ To have good quality IDs:<br />
         if (option == "other") {
             $j('#group').prop('disabled', function (i, v) { return !v; });
             $j('#title_wrapper').toggle();
-            // Autofill the title with the selected group name when switching to "other"
+            // Autofill the title with the selected group name when switching to "other";
+            // the synthetic change for leaving "other" keeps any edited title
             var selectedGroupName = $j('#group option:selected').text().trim();
-            if (selectedGroupName) {
+            if (selectedGroupName && e.hasOwnProperty('originalEvent')) {
                 $j('#blanktitle').val(selectedGroupName);
             }
         } else if (option == "aul") {
