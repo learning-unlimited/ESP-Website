@@ -1,0 +1,109 @@
+"""Helpers for scenarios that turn program modules on, set tags, add rows or move timeslots, and put things back."""
+
+from contextlib import contextmanager
+
+from scenarios.program_management import flush_cache
+
+
+@contextmanager
+def modules_enabled(prog, *handlers):
+    """Turn on the program modules with these handler names while the block runs."""
+    from esp.program.models import ProgramModule
+    added = []
+    for handler in handlers:
+        module = ProgramModule.objects.get(handler=handler)
+        if not prog.program_modules.filter(id=module.id).exists():
+            prog.program_modules.add(module)
+            added.append(module)
+    flush_cache()
+    try:
+        yield
+    finally:
+        for module in added:
+            prog.program_modules.remove(module)
+        flush_cache()
+
+
+@contextmanager
+def tags_set(values, target=None):
+    """Set tags (global, or on a program) while the block runs; a value of None unsets one."""
+    from django.contrib.contenttypes.models import ContentType
+    from esp.tagdict.models import Tag
+    rows = Tag.objects.filter(key__in=values)
+    if target is None:
+        rows = rows.filter(content_type__isnull=True)
+    else:
+        rows = rows.filter(content_type=ContentType.objects.get_for_model(target), object_id=target.id)
+    before = dict(rows.values_list('key', 'value'))
+    try:
+        for key, value in values.items():
+            if value is None:
+                Tag.unSetTag(key, target=target)
+            else:
+                Tag.setTag(key, target=target, value=value)
+        flush_cache()
+        yield
+    finally:
+        for key in values:
+            if key in before:
+                Tag.setTag(key, target=target, value=before[key])
+            else:
+                Tag.unSetTag(key, target=target)
+        flush_cache()
+
+
+@contextmanager
+def new_rows_removed(*models):
+    """Delete rows of these models that were added while the block ran."""
+    from django.db.models import Max
+    marks = [(model, model.objects.aggregate(m=Max('id'))['m'] or 0) for model in models]
+    try:
+        yield
+    finally:
+        # Newest first, so rows that point at others go before them
+        for model, mark in reversed(marks):
+            model.objects.filter(id__gt=mark).delete()
+        flush_cache()
+
+
+@contextmanager
+def program_accounting(prog, cost=20):
+    """Give the program accounts and line items (the seed has none) while the block runs."""
+    from esp.accounting.controllers import ProgramAccountingController
+    from esp.accounting.models import LineItemType, Transfer
+    pac = ProgramAccountingController(prog)
+    created = pac.default_admission_lineitemtype() is None
+    if created:
+        pac.setup_accounts()
+        pac.setup_lineitemtypes(cost)
+    flush_cache()
+    try:
+        yield
+    finally:
+        if created:
+            # Payments point at the charges they paid, which blocks deleting them
+            Transfer.objects.filter(pk__in=pac.all_transfers()).update(paid_in=None)
+            pac.clear_all_data()
+            # clear_all_data leaves the refund item the onsite pages create
+            LineItemType.objects.filter(program=prog).delete()
+        flush_cache()
+
+
+@contextmanager
+def timeslots_today(*events):
+    """Move these timeslots to today, keeping their times of day, while the block runs."""
+    import datetime
+    before = [(e, e.start, e.end) for e in events]
+    for event in events:
+        shift = datetime.date.today() - event.start.date()
+        event.start += shift
+        event.end += shift
+        event.save()
+    flush_cache()
+    try:
+        yield
+    finally:
+        for event, start, end in before:
+            event.start, event.end = start, end
+            event.save()
+        flush_cache()

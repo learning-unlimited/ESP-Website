@@ -244,7 +244,13 @@ Scenarios so far cover user accounts and login, and program initial setup.
    phone, which the teacher form changes, are put back. The theme scenarios
    switch themes, change the theme settings, upload logos and recompile the
    stylesheet; each one copies the theme tags and the theme files under
-   ``MEDIA_ROOT`` first and puts them back when it ends.
+   ``MEDIA_ROOT`` first and puts them back when it ends. The onsite
+   scenarios check students and teachers in and out, change enrollments,
+   check out a test projector and add a template override; the records,
+   registrations and other rows they add are deleted when each one ends.
+   While they run, Splash Dev briefly gets accounts and line items (the seed
+   has none, and "Paid?" needs them), and one section's timeslots move to
+   today so the teacher check-in buttons work; both are undone afterwards.
 
 4. Open ``/tmp/screens/report.html``. Each scenario is marked *Failed* (a
    check failed or the scenario stopped with an error, shown with its
