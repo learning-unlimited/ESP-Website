@@ -53,6 +53,10 @@ figcaption{font-size:14px;margin-top:6px}
 figcaption code{color:var(--soft);font-size:13px;overflow-wrap:anywhere}
 .nav{display:flex;gap:8px;margin-top:6px}
 .nav button{font:inherit;font-size:14px;padding:6px 14px;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:4px;cursor:pointer}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 12px;border-bottom:1px solid var(--rule)}
+.tabs button{font:inherit;font-size:14px;font-weight:600;padding:6px 14px;border:1px solid transparent;border-bottom:none;background:transparent;color:var(--soft);border-radius:4px 4px 0 0;cursor:pointer;margin-bottom:-1px}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);border-color:var(--rule)}
+.tabs button:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
 details pre{overflow-x:auto;font-size:13px;background:var(--bg);padding:10px}
 """
 
@@ -63,6 +67,24 @@ for (const g of document.querySelectorAll('.shots')) {
   g.querySelector('.prev').addEventListener('click', () => step(-1));
   g.querySelector('.next').addEventListener('click', () => step(1));
   strip.addEventListener('keydown', e => { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
+}
+for (const list of document.querySelectorAll('.tabs')) {
+  const tabs = [...list.querySelectorAll('[role=tab]')];
+  const pick = t => {
+    for (const o of tabs) {
+      const on = o === t;
+      o.setAttribute('aria-selected', on);
+      o.tabIndex = on ? 0 : -1;
+      document.getElementById(o.getAttribute('aria-controls')).hidden = !on;
+    }
+    t.focus();
+  };
+  list.addEventListener('click', e => { const t = e.target.closest('[role=tab]'); if (t) pick(t); });
+  list.addEventListener('keydown', e => {
+    const i = tabs.indexOf(document.activeElement);
+    if (e.key === 'ArrowRight') pick(tabs[(i + 1) % tabs.length]);
+    if (e.key === 'ArrowLeft') pick(tabs[(i - 1 + tabs.length) % tabs.length]);
+  });
 }
 }"""
 
@@ -78,9 +100,13 @@ def line_status(line, results):
     return 'review' if found else 'manual'
 
 
-def card(r):
-    theme = f' <span class="theme">{esc(r["theme"])} theme</span>' if r.get('theme') else ''
-    out = [f'<div class="card" id="{esc(r["id"])}"><h3>{esc(r["title"])}{theme}</h3>']
+def card(r, tabbed=False):
+    """One scenario run; in a theme tabset the title and box come from the tabset."""
+    if tabbed:
+        out = [f'<div class="panel" id="{esc(r["id"])}" role="tabpanel" aria-labelledby="tab-{esc(r["id"])}">']
+    else:
+        theme = f' <span class="theme">{esc(r["theme"])} theme</span>' if r.get('theme') else ''
+        out = [f'<div class="card" id="{esc(r["id"])}"><h3>{esc(r["title"])}{theme}</h3>']
     if r['error']:
         out.append(f'<p class="bad">Stopped: {esc(r["error"])}</p>')
     if r['checks']:
@@ -102,6 +128,20 @@ def card(r):
         out.append(f'<details><summary>Traceback</summary><pre>{esc(r["traceback"])}</pre></details>')
     out.append('</div>')
     return ''.join(out)
+
+
+def theme_tabs(runs):
+    """A themed scenario's runs as one box with a tab per theme, opening on a failed one if any."""
+    runs = sorted(runs, key=lambda r: r['theme'] or '')
+    shown = next((r for r in runs if r['status'] == 'failed'), runs[0])
+    tabs = ''.join(
+        f'<button type="button" role="tab" id="tab-{esc(r["id"])}" aria-controls="{esc(r["id"])}" '
+        f'aria-selected="{"true" if r is shown else "false"}" tabindex="{0 if r is shown else -1}">{esc(r["theme"])}'
+        + (' <span class="bad">✗</span>' if r['status'] == 'failed' else '') + '</button>' for r in runs)
+    panels = ''.join(card(r, tabbed=True).replace('role="tabpanel"', 'role="tabpanel" hidden', 1)
+                     if r is not shown else card(r, tabbed=True) for r in runs)
+    return (f'<div class="card"><h3>{esc(runs[0]["title"])}</h3>'
+            f'<div class="tabs" role="tablist" aria-label="Theme">{tabs}</div>{panels}</div>')
 
 
 def write_report(data, path):
@@ -136,8 +176,11 @@ def write_report(data, path):
         weight = ';font-weight:700' if l['depth'] == 0 else ''
         body.append(f'<div class="line" id="{l["id"]}" style="padding-left:{pad}px{weight}">'
                     f'<span class="chip s-{st}">{STATUS_TEXT[st]}</span><span>{esc(l["text"])}</span></div>')
+        by_scenario = {}
         for r in first_line.get(l['id'], []):
-            body.append(card(r))
+            by_scenario.setdefault(r.get('scenario', r['id']), []).append(r)
+        for runs in by_scenario.values():
+            body.append(theme_tabs(runs) if len(runs) > 1 else card(runs[0]))
 
     code = f' · code {esc(data["code"])}' if data.get('code') else ''
     page = f"""<title>Release Screenshots</title>
@@ -148,7 +191,7 @@ def write_report(data, path):
 <style>{CSS}</style>
 <div class="band"><div class="wrap">
 <h1>Release screenshots</h1>
-<p class="meta">Run {esc(data['generated_at'])} against {esc(data['base_url'])}{code}. Each covered line has the run's screenshots and checks, once per theme for pages each theme draws differently; grey lines still need a person.</p>
+<p class="meta">Run {esc(data['generated_at'])} against {esc(data['base_url'])}{code}. Each covered line has the run's screenshots and checks, with a tab per theme for pages each theme draws differently; grey lines still need a person.</p>
 <div class="tally"><div><b>{counts['review']}</b><span>lines to review</span></div><div><b>{counts['failed']}</b><span>failed</span></div><div><b>{counts['manual']}</b><span>still by hand</span></div><div><b>{len(results)}</b><span>scenario runs</span></div></div>
 <div class="key"><span><i class="s-review"></i>Screenshots to review</span><span><i class="s-failed"></i>A check failed or the scenario stopped</span><span><i class="s-manual"></i>Not covered: check by hand</span></div>
 <div class="map">{cells}</div>

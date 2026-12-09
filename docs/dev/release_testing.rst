@@ -226,7 +226,8 @@ Scenarios so far cover user accounts and login, and program initial setup.
    one scenario; ``--list`` lists the runs. Results of partial runs are merged
    into the existing report. Pages each theme draws differently (login and
    account pages so far) run once on each theme in ``--themes`` (default
-   ``bigpicture,droplets,fruitsalad``); everything else runs on ``--theme``
+   ``bigpicture,droplets,fruitsalad``), shown in the report with a tab per
+   theme; everything else runs on ``--theme``
    (default ``fruitsalad``), which the site is left on afterwards. Loading a
    theme replaces the site's current one, so this too needs a disposable copy.
    The program setup scenarios build on each other (they all use the program
