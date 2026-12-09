@@ -2893,3 +2893,54 @@ class ProgramCreationFormValidationTest(TestCase):
         errors = self.form_errors()
         for field_name in ('program_type', 'term', 'term_friendly'):
             self.assertNotIn(field_name, errors)
+
+
+class NewProgramTemplateCopyTest(TestCase):
+    """Creating a program from a template copies the template's settings."""
+
+    def setUp(self):
+        from esp.program.modules.program_settings import ClassRegModuleInfo, StudentClassRegModuleInfo
+        self.template = make_program(program_type='TemplateSource', instance_name='2222_Summer')
+        self.template.getModules()
+        ClassRegModuleInfo.objects.filter(program=self.template).update(class_max_size=37)
+        StudentClassRegModuleInfo.objects.filter(program=self.template).update(priority_limit=5)
+        Tag.setTag('studentschedule_show_empty_blocks', target=self.template, value='True')
+        make_user('Administrator', username='template_admin')
+        self.assertTrue(self.client.login(username='template_admin', password='password'))
+        self.url = '/manage/newprogram/?template_prog=%d' % self.template.id
+
+    def form_action(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        match = re.search(r'<form action="([^"]*)" method="post">', response.content.decode())
+        self.assertIsNotNone(match, 'Program creation form not found')
+        return match.group(1).replace('&amp;', '&')
+
+    def test_form_keeps_template_choice(self):
+        self.assertIn('template_prog=%d' % self.template.id, self.form_action())
+
+    def test_submit_copies_template_settings(self):
+        from esp.program.modules.program_settings import ClassRegModuleInfo, StudentClassRegModuleInfo
+        response = self.client.post(self.form_action(), {
+            'term': '2223_Summer',
+            'term_friendly': 'Summer 2223',
+            'grade_min': '7',
+            'grade_max': '12',
+            'director_email': 'info@test.learningu.org',
+            'program_size_max': '3000',
+            'program_type': 'TemplateCopy',
+            'program_modules': [m.id for m in self.template.program_modules.all()],
+            'class_categories': [c.id for c in self.template.class_categories.all()],
+            'teacher_reg_start': '2000-01-01 00:00:00',
+            'teacher_reg_end': '3001-01-01 00:00:00',
+            'student_reg_start': '2000-01-01 00:00:00',
+            'student_reg_end': '3001-01-01 00:00:00',
+            'publish_start': '2000-01-01 00:00:00',
+            'publish_end': '3001-01-01 00:00:00',
+            'base_cost': '0',
+        })
+        self.assertEqual(response.status_code, 302)
+        new_prog = Program.objects.get(url='TemplateCopy/2223_Summer')
+        self.assertEqual(ClassRegModuleInfo.objects.get(program=new_prog).class_max_size, 37)
+        self.assertEqual(StudentClassRegModuleInfo.objects.get(program=new_prog).priority_limit, 5)
+        self.assertTrue(Tag.getBooleanTag('studentschedule_show_empty_blocks', program=new_prog))
