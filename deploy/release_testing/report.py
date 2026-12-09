@@ -54,6 +54,7 @@ figcaption code{color:var(--soft);font-size:13px;overflow-wrap:anywhere}
 .nav{display:flex;gap:8px;margin-top:6px}
 .nav button{font:inherit;font-size:14px;padding:6px 14px;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:4px;cursor:pointer}
 .tabs{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 12px;border-bottom:1px solid var(--rule)}
+.card>.tabs:first-child{margin-top:0}
 .tabs button{font:inherit;font-size:14px;font-weight:600;padding:6px 14px;border:1px solid transparent;border-bottom:none;background:transparent;color:var(--soft);border-radius:4px 4px 0 0;cursor:pointer;margin-bottom:-1px}
 .tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);border-color:var(--rule)}
 .tabs button:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
@@ -100,13 +101,19 @@ def line_status(line, results):
     return 'review' if found else 'manual'
 
 
-def card(r, tabbed=False):
+def heading(title, line_text, extra=''):
+    """The card's title, left out when it only repeats the checklist line above it."""
+    shown = esc(title) if title != line_text else ''
+    return f'<h3>{shown}{extra}</h3>' if shown or extra else ''
+
+
+def card(r, line_text, tabbed=False):
     """One scenario run; in a theme tabset the title and box come from the tabset."""
     if tabbed:
         out = [f'<div class="panel" id="{esc(r["id"])}" role="tabpanel" aria-labelledby="tab-{esc(r["id"])}">']
     else:
         theme = f' <span class="theme">{esc(r["theme"])} theme</span>' if r.get('theme') else ''
-        out = [f'<div class="card" id="{esc(r["id"])}"><h3>{esc(r["title"])}{theme}</h3>']
+        out = [f'<div class="card" id="{esc(r["id"])}">{heading(r["title"], line_text, theme)}']
     if r['error']:
         out.append(f'<p class="bad">Stopped: {esc(r["error"])}</p>')
     if r['checks']:
@@ -130,7 +137,7 @@ def card(r, tabbed=False):
     return ''.join(out)
 
 
-def theme_tabs(runs):
+def theme_tabs(runs, line_text):
     """A themed scenario's runs as one box with a tab per theme, opening on a failed one if any."""
     runs = sorted(runs, key=lambda r: r['theme'] or '')
     shown = next((r for r in runs if r['status'] == 'failed'), runs[0])
@@ -138,9 +145,9 @@ def theme_tabs(runs):
         f'<button type="button" role="tab" id="tab-{esc(r["id"])}" aria-controls="{esc(r["id"])}" '
         f'aria-selected="{"true" if r is shown else "false"}" tabindex="{0 if r is shown else -1}">{esc(r["theme"])}'
         + (' <span class="bad">✗</span>' if r['status'] == 'failed' else '') + '</button>' for r in runs)
-    panels = ''.join(card(r, tabbed=True).replace('role="tabpanel"', 'role="tabpanel" hidden', 1)
-                     if r is not shown else card(r, tabbed=True) for r in runs)
-    return (f'<div class="card"><h3>{esc(runs[0]["title"])}</h3>'
+    panels = ''.join(card(r, line_text, tabbed=True).replace('role="tabpanel"', 'role="tabpanel" hidden', 1)
+                     if r is not shown else card(r, line_text, tabbed=True) for r in runs)
+    return (f'<div class="card">{heading(runs[0]["title"], line_text)}'
             f'<div class="tabs" role="tablist" aria-label="Theme">{tabs}</div>{panels}</div>')
 
 
@@ -180,7 +187,7 @@ def write_report(data, path):
         for r in first_line.get(l['id'], []):
             by_scenario.setdefault(r.get('scenario', r['id']), []).append(r)
         for runs in by_scenario.values():
-            body.append(theme_tabs(runs) if len(runs) > 1 else card(runs[0]))
+            body.append(theme_tabs(runs, l['text']) if len(runs) > 1 else card(runs[0], l['text']))
 
     code = f' · code {esc(data["code"])}' if data.get('code') else ''
     page = f"""<title>Release Screenshots</title>
