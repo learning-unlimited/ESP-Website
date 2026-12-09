@@ -241,7 +241,10 @@ Scenarios so far cover user accounts and login, and program initial setup.
    The custom form scenarios do the same with two "Release check" forms
    linked to Splash Dev's teacher and student custom form modules, which are
    turned on only while a scenario needs them; teacher1's major and daytime
-   phone, which the teacher form changes, are put back.
+   phone, which the teacher form changes, are put back. The theme scenarios
+   switch themes, change the theme settings, upload logos and recompile the
+   stylesheet; each one copies the theme tags and the theme files under
+   ``MEDIA_ROOT`` first and puts them back when it ends.
 
 4. Open ``/tmp/screens/report.html``. Each scenario is marked *Failed* (a
    check failed or the scenario stopped with an error, shown with its
