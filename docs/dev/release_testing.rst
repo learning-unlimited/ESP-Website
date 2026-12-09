@@ -268,7 +268,10 @@ Scenarios so far cover user accounts and login, and program initial setup.
    with them), lunch periods and constraints, and a ``Student/Finaid``
    deadline with the class registration deadlines closed; all of this, and
    the class settings and lottery ``priority_limit`` they change, is put back
-   afterwards.
+   afterwards. The volunteer scenarios add their own shifts to Splash Dev
+   (the seeded ones use class timeslots, which the signup grid leaves out) and
+   sign up a visitor, then delete the shifts, offers and the account the
+   signup made.
 
 4. Open ``/tmp/screens/report.html``. Each scenario is marked *Failed* (a
    check failed or the scenario stopped with an error, shown with its
