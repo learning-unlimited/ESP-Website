@@ -99,7 +99,7 @@ To have good quality IDs:<br />
         <input type="checkbox" name="sort_by_time" id="sort_by_time" value="True" />
         <label for="sort_by_time"><strong>Sort by First Class Time (for teachers/moderators)</strong></label>
         <br />
-        <div id="aul_wrapper" hidden>
+        <div id="aul_wrapper" style="display: none;">
             <label for="aul"><strong>Arbitrary User List:</strong></label>
             <br />
             {% with include_common="True" %}
@@ -108,7 +108,7 @@ To have good quality IDs:<br />
             <br />
             <br />
         </div>
-        <div id="misc_wrapper" hidden>
+        <div id="misc_wrapper" style="display: none;">
             <label for="misc_info"><strong>Miscellaneous:</strong></label>
             <br />
             (&quot;Name, Title&quot; on each line, without quotes.)<br />
@@ -116,13 +116,13 @@ To have good quality IDs:<br />
             <br />
             <br />
         </div>
-        <div id="num_wrapper" hidden>
+        <div id="num_wrapper" style="display: none;">
             <label for="number"><strong>Number of IDs:</strong></label>
             <br />
             <input type="text" id="number" name="number" value="20" size="5" />
             <br />
         </div>
-        <div id="title_wrapper" hidden>
+        <div id="title_wrapper" style="display: none;">
             <label for="blanktitle"><strong>Title of IDs:</strong></label>
             <br />
             <input type="text" id="blanktitle" name="blanktitle" value="Student" size="15" />

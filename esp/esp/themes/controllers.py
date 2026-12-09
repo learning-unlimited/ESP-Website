@@ -323,6 +323,9 @@ class ThemeController(object):
             logger.debug('find_scss_variables: including file %s', safe_filename)
             with open(safe_filename) as f:
                 scss_data = f.read()
+            # Skip comments, which can quote `$name: value;` examples
+            scss_data = re.sub(r'/\*.*?\*/', '', scss_data, flags=re.DOTALL)
+            scss_data = re.sub(r'^[ \t]*//.*$', '', scss_data, flags=re.MULTILINE)
             for item in re.findall(r'\$([a-zA-Z0-9_-]+):\s*(.*?);', scss_data):
                 local_results[item[0]] = item[1]
             if flat:

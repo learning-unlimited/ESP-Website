@@ -786,6 +786,19 @@ class FindScssVariablesSecurityTest(TestCase):
         self.assertEqual(result, {'x': '1'})
 
 
+class FindScssVariablesCommentsTest(TestCase):
+    """find_scss_variables ignores `$name: value;` text in SCSS comments."""
+
+    def test_fruitsalad_comment_is_not_a_variable(self):
+        variables = ThemeController().find_scss_variables('fruitsalad', flat=True)
+        self.assertIn('tabcolor0_base_color', variables)
+        self.assertNotIn('name', variables)
+
+    def test_line_comments_are_skipped(self):
+        variables = ThemeController().find_scss_variables('barebones', flat=True)
+        self.assertNotIn('x', variables)
+
+
 class SanitizeScssValueTest(TestCase):
     """Tests for _sanitize_scss_value injection guard."""
 

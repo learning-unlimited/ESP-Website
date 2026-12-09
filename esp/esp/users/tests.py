@@ -2128,3 +2128,17 @@ class DisableAccountPostOnlyTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.user.refresh_from_db()
         self.assertTrue(self.user.is_active)
+
+
+class UserViewTeacherBioLinkTest(TestCase):
+    def test_bio_link_is_for_the_viewed_teacher(self):
+        """"Go to teacher bio" on /manage/userview links to that teacher, not the admin viewing it."""
+        user_role_setup()
+        admin = ESPUser.objects.create_user(username='bio_link_admin', password='password')
+        admin.makeAdmin()
+        teacher = ESPUser.objects.create_user(username='bio_link_teacher', password='password')
+        teacher.makeRole('Teacher')
+        self.assertTrue(self.client.login(username='bio_link_admin', password='password'))
+        response = self.client.get('/manage/userview', {'username': teacher.username})
+        self.assertContains(response, reverse('teacher_bio', kwargs={'tl': 'teach', 'username': teacher.username}))
+        self.assertNotContains(response, reverse('teacher_bio', kwargs={'tl': 'teach', 'username': admin.username}))

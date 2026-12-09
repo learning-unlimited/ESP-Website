@@ -29,15 +29,6 @@
 </p>
 {% end_inline_program_qsd_block %}
 
-{% if messages %}
-{% for msg in messages %}
-    <div role="alert" class="alert alert-danger">
-        <span class="bi bi-info-circle" aria-hidden="true"></span>
-            {{ msg }}
-    </div>
-{% endfor %}
-{% endif %}
-
 <form action="/learn/{{ prog.getUrlBase }}/select_lunch" method="post">
 <table align="center" width="500">
 {% for form in forms %}
