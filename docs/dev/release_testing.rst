@@ -225,7 +225,7 @@ Scenarios so far cover user accounts and login, and program initial setup.
    ``--only accounts`` runs one module, and ``--only program_setup.deadlines``
    one scenario; ``--list`` lists the runs. Results of partial runs are merged
    into the existing report. Pages each theme draws differently (login and
-   account pages so far) run once on each theme in ``--themes`` (default
+   account pages, surveys, custom forms and one printable so far) run once on each theme in ``--themes`` (default
    ``bigpicture,droplets,fruitsalad``), shown in the report with a tab per
    theme; everything else runs on ``--theme``
    (default ``fruitsalad``), which the site is left on afterwards. Loading a
