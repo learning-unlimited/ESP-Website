@@ -87,7 +87,7 @@ class GroupTextModule(ProgramModuleObj):
             return False
         if not hasattr(settings, 'TWILIO_AUTH_TOKEN') or not isinstance(settings.TWILIO_AUTH_TOKEN, str):
             return False
-        if not hasattr(settings, 'TWILIO_ACCOUNT_NUMBERS') or (not isinstance(settings.TWILIO_ACCOUNT_NUMBERS, list) and not isinstance(settings.TWILIO_ACCOUNT_NUMBERS, tuple)):
+        if not hasattr(settings, 'TWILIO_ACCOUNT_NUMBERS') or not isinstance(settings.TWILIO_ACCOUNT_NUMBERS, (list, tuple)) or not settings.TWILIO_ACCOUNT_NUMBERS:
             return False
 
         return True
@@ -95,8 +95,10 @@ class GroupTextModule(ProgramModuleObj):
     @aux_call
     @needs_admin
     def grouptextfinal(self, request, tl, one, two, module, extra, prog):
-        if request.method != 'POST' or 'filterid' not in request.GET or 'message' not in request.POST:
-            raise ESPError()('Filter or message have not been properly set')
+        if request.method != 'POST':
+            return self.redirect_to_main_view()
+        if 'filterid' not in request.GET or 'message' not in request.POST:
+            raise ESPError('Filter or message have not been properly set', log=False)
 
         if not self.is_configured():
             return render_to_response(self.baseDir() + 'not_configured.html', request, {})
@@ -106,7 +108,7 @@ class GroupTextModule(ProgramModuleObj):
         try:
             filterObj = PersistentQueryFilter.objects.get(id=filter_id)
         except (PersistentQueryFilter.DoesNotExist, ValueError, TypeError):
-            raise ESPError()('The requested query filter is invalid or no longer exists.')
+            raise ESPError('The requested query filter is invalid or no longer exists.', log=False)
         message = request.POST['message']
         override = False
         if 'text-override' in request.POST:
@@ -155,7 +157,7 @@ class GroupTextModule(ProgramModuleObj):
             pass
 
         if not users:
-            raise ESPError()("Your query did not match any users")
+            raise ESPError("Your query did not match any users", log=False)
 
         account_sid = settings.TWILIO_ACCOUNT_SID
         auth_token = settings.TWILIO_AUTH_TOKEN
@@ -185,6 +187,10 @@ class GroupTextModule(ProgramModuleObj):
                 send_log.append(str(user)+" does not want text messages, fine")
                 continue
             client = Client(account_sid, auth_token)
+
+            if not contactInfo.phone_cell:
+                send_log.append("No cell phone number found for " + str(user))
+                continue
 
             # format the number for Twilio
             formattedNumber = format_number(contactInfo.phone_cell, PhoneNumberFormat.E164)

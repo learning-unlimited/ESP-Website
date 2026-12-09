@@ -1,7 +1,7 @@
 
 {% if request.user.onsite_local %}
 <div class="divformcol1" style="text-align:center; font-size: 16pt;">
-    <a class="btn" href="{% url 'myesp_switchback' %}">Go back to {{ request.session.user_morph.retTitle }}</a>
+    <a class="btn btn-secondary" href="{% url 'myesp_switchback' %}">Go back to {{ request.session.user_morph.retTitle }}</a>
 </div>
 {% endif %}
     
@@ -19,7 +19,7 @@
 {% endif %}
 </center>
 
-<div class="errormsg">
+<div class="alert alert-danger" role="alert">
   WARNING: Your browser's back button will NOT work! Please use the "Go Back to OnSite Registration" link at the top of this page!
 </div>
 {% endif %}

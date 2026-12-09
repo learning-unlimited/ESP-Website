@@ -99,12 +99,14 @@ you arrive.
 
 {% if not module.deadline_met_or_lottery_open %}
     <center>
-    <div class="note">
+    <div class="alert alert-info">
     Note: Student registration is no longer open. Please use this page to view your schedule. {% if completedAll %}You can still click `Save' to view your receipt. {% endif %}
     </div>
     </center>
     <br />
 {% endif %}
+
+{% include "users/schedule_constraint_warnings.html" %}
 
 <table cellpadding="3" class="table table-condensed table-bordered">
 <tr style="background-color: #f9f9f9">

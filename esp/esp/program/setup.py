@@ -97,8 +97,8 @@ def prepare_program(program, data):
 
     return perms, modules
 
-def commit_program(prog, perms, cost=0, sibling_discount=None):
-    #   This function implements the changes suggested by prepare_program.
+def create_deadlines(prog, perms):
+    """Save the (type, user, start, end) permissions that prepare_program returns."""
 
     def gen_perm(tup):
         new_perm=Permission(permission_type=tup[0], program=prog)
@@ -124,6 +124,11 @@ def commit_program(prog, perms, cost=0, sibling_discount=None):
 
     for perm_tup in perms:
         gen_perm(perm_tup)
+
+def commit_program(prog, perms, cost=0, sibling_discount=None):
+    #   This function implements the changes suggested by prepare_program.
+
+    create_deadlines(prog, perms)
 
     # Grant onsite permission (for all times) if an onsite user is available
     if ESPUser.onsite_user():
