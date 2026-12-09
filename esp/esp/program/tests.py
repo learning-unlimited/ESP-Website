@@ -1993,6 +1993,17 @@ class SeedDummyDataTest(TestCase):
         self.assertContains(self.client.get('/teach/SplashDev/2026/survey'), 'General Program Survey')
         self.assertContains(self.client.get('/teach/SplashDev/2026/survey?general'), 'Overall rating')
 
+    def test_seed_dummy_data_keeps_classes_out_of_open_class_category(self):
+        """Re-seeding doesn't put regular classes in the open class category."""
+        # A visit to an open class page creates the category
+        Program.objects.get(url='SplashDev/2026').open_class_category
+        call_command('seed_dummy_data', '--flush', verbosity=0)
+        program = Program.objects.get(url='SplashDev/2026')
+        open_category = program.open_class_category
+        self.assertEqual(ClassCategories.objects.filter(category=open_category.category).count(), 1)
+        self.assertNotIn(open_category, program.class_categories.all())
+        self.assertFalse(ClassSubject.objects.filter(parent_program=program, category=open_category).exists())
+
     def test_seed_dummy_data_flush_recreates_data(self):
         """Running with --flush clears and re-seeds; programs exist afterward."""
         self.assertTrue(Program.objects.filter(url='SplashDev/2026').exists())

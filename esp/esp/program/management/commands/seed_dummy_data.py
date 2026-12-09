@@ -75,6 +75,13 @@ SEED_QUESTION_TYPES = {
 }
 # Template-less types created by earlier versions of this command.
 LEGACY_QUESTION_TYPE_NAMES = ['yes/no', 'rating', 'open response', 'multiple choice']
+# Regular class categories; the open class category is left out of these.
+SEED_CATEGORIES = [
+    ('M', 'Mathematics', 1), ('S', 'Science', 2),
+    ('H', 'Humanities', 3), ('A', 'Arts', 4),
+    ('C', 'Computer Science', 5), ('E', 'Engineering', 6),
+    ('X', 'Miscellaneous', 7),
+]
 
 
 class Command(BaseCommand):
@@ -235,12 +242,7 @@ class Command(BaseCommand):
                 description=desc, consumable=False, priority_default=0,
                 only_one=False, attributes_dumped='[]', autocreated=False, hidden=False))
 
-        for symbol, category, seq in [
-            ('M', 'Mathematics', 1), ('S', 'Science', 2),
-            ('H', 'Humanities', 3), ('A', 'Arts', 4),
-            ('C', 'Computer Science', 5), ('E', 'Engineering', 6),
-            ('X', 'Miscellaneous', 7),
-        ]:
+        for symbol, category, seq in SEED_CATEGORIES:
             ClassCategories.objects.get_or_create(symbol=symbol,
                 defaults=dict(category=category, seq=seq))
 
@@ -399,7 +401,7 @@ class Command(BaseCommand):
             modules_qs = ProgramModule.objects.filter(choosable=1)
 
             if created:
-                program.class_categories.set(ClassCategories.objects.all())
+                program.class_categories.set(self._seed_categories())
                 program.program_modules.set(modules_qs)
 
                 # Seed ProgramModuleObj instances so the program has active modules
@@ -422,7 +424,7 @@ class Command(BaseCommand):
                         priority_limit=3, visible_enrollments=True,
                         visible_meeting_times=True,
                         register_from_catalog=False,
-                        force_show_required_modules=False,
+                        force_show_required_modules=True,
                     ))
                 ClassRegModuleInfo.objects.update_or_create(
                     program=program, defaults=dict(
@@ -433,6 +435,10 @@ class Command(BaseCommand):
                         session_counts='1',
                         open_class_registration=True,
                     ))
+                # Create the open class category now, before concurrent
+                # requests can each create one (Program.open_class_category).
+                # A fresh instance, since this one holds the old settings row.
+                Program.objects.get(pk=program.pk).open_class_category
 
             # Backfill ProgramModuleObj rows unconditionally so re-runs fix missing rows
             for pm in modules_qs:
@@ -449,6 +455,9 @@ class Command(BaseCommand):
             self._create_deadlines(program, modules_qs)
             programs.append(program)
         return programs
+
+    def _seed_categories(self):
+        return ClassCategories.objects.filter(symbol__in=[c[0] for c in SEED_CATEGORIES])
 
     def _create_deadlines(self, program, modules_qs):
         """Open the deadlines the program creation form would set, for a year from now."""
@@ -498,7 +507,7 @@ class Command(BaseCommand):
 
     def _create_teachers(self, program, timeslots, classrooms):
         tgroup = Group.objects.get(name='Teacher')
-        cats = list(ClassCategories.objects.all())
+        cats = list(self._seed_categories())
         teachers, sections = [], []
 
         for i in range(1, 6):
