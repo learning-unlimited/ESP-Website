@@ -6,17 +6,20 @@ a line's text, or its parents' texts and its own joined by ' > ' where the
 text alone is ambiguous ('Timeslots > Import'). A line's text may be cut
 short with '...'. Scenarios run in MODULES order, then in definition order.
 A scenario marked themed=True runs once on each theme given to screens.py,
-for pages each theme draws differently.
+for pages each theme draws differently. Themed runs on the other themes come
+after everything else, so data that several scenarios share is removed by a
+function marked @cleanup, which runs once all the runs are done.
 """
 
 import importlib
 import os
 import re
 
-MODULES = ['accounts', 'program_setup', 'program_management', 'printables']
+MODULES = ['accounts', 'program_setup', 'program_management', 'printables', 'surveys']
 CHECKLIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'checklist.txt')
 
 _registry = []
+_cleanups = []
 
 
 def load_checklist(path=CHECKLIST):
@@ -63,6 +66,18 @@ def scenario(*covers, title=None, themed=False):
                           'title': title, 'themed': themed, 'func': func})
         return func
     return wrap
+
+
+def cleanup(func):
+    """Register a function to run after all the runs, when any scenario in its module ran."""
+    _cleanups.append({'module': func.__module__.rsplit('.', 1)[-1], 'func': func})
+    return func
+
+
+def run_cleanups(modules):
+    for c in _cleanups:
+        if c['module'] in modules:
+            c['func']()
 
 
 def load_scenarios():

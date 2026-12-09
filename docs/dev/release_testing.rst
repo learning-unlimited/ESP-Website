@@ -235,7 +235,9 @@ Scenarios so far cover user accounts and login, and program initial setup.
    Splash Dev program (moving, cancelling and re-approving classes, sending
    email to its teachers) and put most of it back afterwards, emptying the
    cache and the Ajax scheduler's change log as they do; the class they cancel
-   stays cancelled.
+   stays cancelled. The survey scenarios add "Release check" surveys to Splash
+   Dev and Spark Dev and fill them in as teacher1 and student1; these, and the
+   record of having filled them in, are removed once all the runs are done.
 
 4. Open ``/tmp/screens/report.html``. Each scenario is marked *Failed* (a
    check failed or the scenario stopped with an error, shown with its
@@ -248,4 +250,7 @@ registered with ``@scenario('checklist line', ...)``. Name a line by its text,
 or by ``parent > child`` when the text alone is ambiguous. Add ``themed=True``
 for pages whose look depends on the theme. The function gets a
 ``Run`` (see ``screens.py``) with ``login_as``, ``goto``, ``shot``, ``check``,
-``manual`` (a step a person still has to do), ``note`` and ``emails``.
+``manual`` (a step a person still has to do), ``note``, ``emails`` and
+``show_pdf``. Themed runs on the other themes come after everything else, so
+data several scenarios share is removed by a function marked ``@cleanup``,
+which runs once all the runs are done.

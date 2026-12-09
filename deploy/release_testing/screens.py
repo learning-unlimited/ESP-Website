@@ -318,7 +318,7 @@ def main(argv=None):
 
     setup_django(os.path.abspath(args.esp_dir))
     sys.path.insert(0, HERE)
-    from scenarios import load_scenarios
+    from scenarios import load_scenarios, run_cleanups
     only = {s.strip() for s in args.only.split(',') if s.strip()}
     scenarios = [s for s in load_scenarios() if not only or s['module'] in only or s['id'] in only]
     themes = [t.strip() for t in args.themes.split(',') if t.strip()]
@@ -338,6 +338,7 @@ def main(argv=None):
             results = run_scenarios(runs, browser, args.base_url, args.out)
         finally:
             browser.close()
+            run_cleanups({s['module'] for s in scenarios})
             # Leave the site on the base theme
             use_theme(args.theme)
 
