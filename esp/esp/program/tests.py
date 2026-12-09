@@ -1970,6 +1970,40 @@ class SeedDummyDataTest(TestCase):
 
         self.assertEqual(count_before, count_after, 'Second run should not create duplicate programs')
 
+    def test_seed_dummy_data_opens_deadlines(self):
+        """Seeded programs get open deadlines, so registration pages can be used."""
+        program = Program.objects.get(url='SplashDev/2026')
+        student = ESPUser.objects.get(username='student1')
+        teacher = ESPUser.objects.get(username='teacher1')
+        self.assertTrue(Permission.user_has_perm(student, 'Student/Classes', program))
+        self.assertTrue(Permission.user_has_perm(teacher, 'Teacher/Classes/Create', program))
+        self.assertTrue(Permission.null_user_has_perm('Volunteer/Signup', program))
+
+        count_before = Permission.objects.filter(program=program).count()
+        call_command('seed_dummy_data', verbosity=0)
+        self.assertEqual(Permission.objects.filter(program=program).count(), count_before,
+                         'Second run should not duplicate deadlines')
+
+    def test_seed_dummy_data_teacher_pages_open(self):
+        """Seeded teachers can open the open class form and the teacher survey."""
+        self.assertTrue(self.client.login(username='teacher1', password='password'))
+        response = self.client.get('/teach/SplashDev/2026/makeopenclass')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('Teacher Registration Closed', response.content.decode())
+        self.assertContains(self.client.get('/teach/SplashDev/2026/survey'), 'General Program Survey')
+        self.assertContains(self.client.get('/teach/SplashDev/2026/survey?general'), 'Overall rating')
+
+    def test_seed_dummy_data_keeps_classes_out_of_open_class_category(self):
+        """Re-seeding doesn't put regular classes in the open class category."""
+        # A visit to an open class page creates the category
+        Program.objects.get(url='SplashDev/2026').open_class_category
+        call_command('seed_dummy_data', '--flush', verbosity=0)
+        program = Program.objects.get(url='SplashDev/2026')
+        open_category = program.open_class_category
+        self.assertEqual(ClassCategories.objects.filter(category=open_category.category).count(), 1)
+        self.assertNotIn(open_category, program.class_categories.all())
+        self.assertFalse(ClassSubject.objects.filter(parent_program=program, category=open_category).exists())
+
     def test_seed_dummy_data_flush_recreates_data(self):
         """Running with --flush clears and re-seeds; programs exist afterward."""
         self.assertTrue(Program.objects.filter(url='SplashDev/2026').exists())
