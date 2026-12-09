@@ -13,7 +13,7 @@ import importlib
 import os
 import re
 
-MODULES = ['accounts', 'program_setup']
+MODULES = ['accounts', 'program_setup', 'program_management']
 CHECKLIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'checklist.txt')
 
 _registry = []

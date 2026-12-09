@@ -105,6 +105,8 @@ class Run:
         store.set_expiry(3 * 3600)
         store.create()
         self.new_context()
+        # Submitting the login form fetches this CSRF cookie, so a real login leaves it behind
+        self.context.request.get(self.url('/set_csrf_token'))
         host = urlparse(self.base_url).hostname
         self.context.add_cookies([{'name': settings.SESSION_COOKIE_NAME, 'value': store.session_key,
                                    'domain': host, 'path': '/'}])
@@ -192,6 +194,23 @@ class Run:
         self.shot(caption)
         self.page = main_page
         page.close()
+
+    def show_pdf(self, path, caption):
+        """Fetch a PDF the site makes, screenshot its first page and return its text (needs poppler-utils)."""
+        response = self.context.request.get(self.url(path))
+        if 'pdf' not in response.headers.get('content-type', ''):
+            return None
+        n = len(self.record['steps']) + 1
+        name = f'{self.record["id"].replace("@", ".")}-{n:02d}'
+        pdf = os.path.join(self.out_dir, 'shots', name + '.pdf')
+        with open(pdf, 'wb') as f:
+            f.write(response.body())
+        subprocess.run(['pdftoppm', '-jpeg', '-r', '110', '-singlefile', '-f', '1', '-l', '1', pdf,
+                        os.path.join(self.out_dir, 'shots', name)], check=True)
+        text = subprocess.run(['pdftotext', '-layout', pdf, '-'], check=True, capture_output=True, text=True).stdout
+        os.remove(pdf)
+        self.record['steps'].append({'shot': f'shots/{name}.jpg', 'caption': caption, 'url': path})
+        return text
 
     def close(self):
         if self.context:
