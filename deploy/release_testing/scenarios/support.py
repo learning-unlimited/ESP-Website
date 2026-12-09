@@ -107,3 +107,21 @@ def timeslots_today(*events):
             event.start, event.end = start, end
             event.save()
         flush_cache()
+
+
+@contextmanager
+def temp_user(username, role, first='Release', last='Check'):
+    """A new user with this role (e.g. 'Teacher') and contact info, deleted with what it owns afterwards."""
+    from esp.users.models import ContactInfo, ESPUser
+    user = ESPUser.objects.create(username=username, first_name=first, last_name=last,
+                                  email=f'{username}@example.com')
+    user.set_password('password')
+    user.save()
+    user.makeRole(role)
+    ContactInfo.objects.create(user=user, first_name=first, last_name=last, e_mail=user.email,
+                               phone_day='555-0199', address_country='US', receive_txt_message=False)
+    try:
+        yield user
+    finally:
+        ESPUser.objects.filter(id=user.id).delete()
+        flush_cache()

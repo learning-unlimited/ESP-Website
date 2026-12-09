@@ -57,8 +57,9 @@ def open_panel(run, name):
         run.page.wait_for_timeout(400)
 
 
-def add(run, category, elem, label='', help_text='', required=False, options=()):
-    """Add a field (or instructions, a section or a page) from the Fields panel."""
+def add(run, category, elem, label='', help_text='', required=False, options=(), correct=None):
+    """Add a field (or instructions, a section or a page) from the Fields panel; `correct` marks the
+    option with that index as the right answer."""
     page = run.page
     open_panel(run, 'Fields')
     page.select_option('#cat_selector', category)
@@ -73,6 +74,8 @@ def add(run, category, elem, label='', help_text='', required=False, options=())
         if i >= boxes.count():
             page.locator('#multi_options .option_element input[value="+"]').last.click()
         boxes.nth(i).fill(text)
+    if correct is not None:
+        page.locator('#multi_options .option_element input[type=checkbox]').nth(correct).check()
     page.click('#button_add')
 
 
