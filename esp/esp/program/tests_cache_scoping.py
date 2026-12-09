@@ -353,3 +353,31 @@ class WildcardScopingTest(TwoProgramCacheTest):
         self.assertIsNone(cf(ts_a, self.program, cache_only=True))
         self.assertIsNotNone(cf(ts_b, self.program_b, cache_only=True),
                              "program B's classes_timeslot should survive")
+
+
+class CapacityRegSettingsScopeTest(TwoProgramCacheTest):
+    """_get_capacity depended on modules.StudentClassRegModuleInfo globally, so
+    editing one program's registration settings dropped every program's
+    capacities."""
+
+    def section_in(self, program):
+        return self.a_class_in(program).sections.first()
+
+    def test_registration_settings_change_spares_the_other_program(self):
+        section_a = self.section_in(self.program)
+        section_b = self.section_in(self.program_b)
+        section_a.capacity
+        section_b.capacity
+        self.assertIsNotNone(section_a._get_capacity(cache_only=True))
+        self.assertIsNotNone(section_b._get_capacity(cache_only=True))
+
+        options = self.program.studentclassregmoduleinfo
+        options.class_cap_offset += 1
+        options.save()
+
+        self.assertIsNone(
+            section_a._get_capacity(cache_only=True),
+            "the edited program's capacity should be invalidated")
+        self.assertIsNotNone(
+            section_b._get_capacity(cache_only=True),
+            "an unrelated program's capacity should survive")

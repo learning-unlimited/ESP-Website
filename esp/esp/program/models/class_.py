@@ -786,6 +786,15 @@ class ClassSection(models.Model):
             return {}
 
     @staticmethod
+    def _capacity_key_sets_for_scrmi(scrmi):
+        """Only the module info's own program reads its capacity multiplier."""
+        try:
+            return [{'self': sec} for sec in ClassSection.objects.filter(
+                parent_class__parent_program_id=scrmi.program_id)]
+        except Exception:
+            return {}
+
+    @staticmethod
     def _capacity_key_sets_for_resource(resource):
         """Only sections this room is assigned to use it for room capacity."""
         try:
@@ -805,8 +814,11 @@ class ClassSection(models.Model):
     _get_capacity.depend_on_row('resources.ResourceRequest', lambda r: {'self': r.target})
     _get_capacity.depend_on_row('resources.ResourceAssignment', lambda r: {'self': r.target})
     #   A StudentClassRegModuleInfo change alters the capacity multiplier for
-    #   every section of its program; there is no bounded key set for that.
-    _get_capacity.depend_on_model('modules.StudentClassRegModuleInfo')
+    #   every section of its program -- but only that program's, so the bare
+    #   depend_on_model this replaced dropped every other program's too.
+    _get_capacity.depend_on_row(
+        'modules.StudentClassRegModuleInfo',
+        lambda scrmi: ClassSection._capacity_key_sets_for_scrmi(scrmi))
     _get_capacity.depend_on_m2m('program.ClassSubject', 'allowable_class_size_ranges',
                                 lambda subj, csr: ClassSection._capacity_key_sets_for_subject(subj))
 
