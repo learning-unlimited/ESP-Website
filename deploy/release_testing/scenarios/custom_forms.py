@@ -216,8 +216,13 @@ def next_or_submit(run):
     submit(run, run.page.locator(CUSTOM_FORM).locator('[type=submit]').last)
 
 
-@scenario('Custom forms > Student/teacher modules', title='Custom forms: a teacher fills in the teacher form',
-          themed=True)
+@scenario('Custom forms > Student/teacher modules', 'Teacher registration > Teacher custom form',
+          'Teacher registration > Teacher custom form > Create a new custom form and link it to the module',
+          'Teacher registration > Teacher custom form > You should be able to fill out the form during registration as '
+          'a teacher and view the responses from /customforms as an admin',
+          'Teacher registration > Teacher custom form > Verify that the form is only visible to teachers (it should ask '
+          'you to log in if you aren\'t, and supply a helpful error message if you have a different account type)',
+          title='Custom forms: a teacher fills in the teacher form', themed=True)
 def teacher_form(run):
     from esp.customforms.DynamicModel import DynamicModelHandler
     from esp.customforms.models import Field
@@ -290,6 +295,15 @@ def teacher_form(run):
         run.goto(f'/customforms/responses/{form.id}/')
         run.page.wait_for_load_state('networkidle')
         run.shot('Responses to the teacher form')
+        run.new_context()
+        run.goto(f'/teach/{PROG}/extraform')
+        run.check('Logged out, the teacher form asks you to log in', 'login' in run.page.url.lower()
+                  or run.page.locator('input[type=password]').count() > 0, run.page.url)
+        run.shot('The teacher form, logged out', full_page=False)
+        run.login_as('student1')
+        run.goto(f'/teach/{PROG}/extraform')
+        run.check('A student is refused the teacher form', run.page.locator(CUSTOM_FORM).count() == 0)
+        run.shot('The teacher form, as a student', full_page=False)
     finally:
         if turned_on:
             disable(prog, 'TeacherCustomFormModule')
@@ -299,7 +313,8 @@ def teacher_form(run):
         profile.contact_user.save()
 
 
-@scenario('Custom forms > Student/teacher modules', title='Custom forms: a student fills in the student form',
+@scenario('Custom forms > Student/teacher modules', 'Student registration > Student custom form',
+          title='Custom forms: a student fills in the student form',
           themed=True)
 def student_form(run):
     from esp.customforms.DynamicModel import DynamicModelHandler
