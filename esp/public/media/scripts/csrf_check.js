@@ -5,9 +5,10 @@ var csrfAlertOpener = null;
 //  Django admin) fall back to a plain alert.
 function showCsrfAlert()
 {
-    //  Bootstrap can't stack modals, so use a plain alert over an open one.
+    //  Bootstrap can't stack modals; modal-open lasts until any closing one finishes.
     if (!window.bootstrap ||
-        $j('.modal.show').not('#csrf-alert-modal').length)
+        ($j('body').hasClass('modal-open') &&
+         !$j('#csrf-alert-modal').hasClass('show')))
     {
         alert(CSRF_ALERT_MESSAGE);
         return;
