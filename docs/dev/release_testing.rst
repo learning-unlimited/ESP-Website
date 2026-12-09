@@ -271,7 +271,9 @@ Scenarios so far cover user accounts and login, and program initial setup.
    afterwards. The volunteer scenarios add their own shifts to Splash Dev
    (the seeded ones use class timeslots, which the signup grid leaves out) and
    sign up a visitor, then delete the shifts, offers and the account the
-   signup made.
+   signup made. The QSD scenarios make a ``/releasecheck.html`` page and the
+   static file scenario uploads a small image to ``MEDIA_ROOT/uploaded``;
+   both are deleted when the scenario ends.
 
 4. Open ``/tmp/screens/report.html``. Each scenario is marked *Failed* (a
    check failed or the scenario stopped with an error, shown with its
