@@ -187,8 +187,9 @@ def convert_nav_icons(apps, schema_editor):
         for tab in nav_structure:
             links = tab.get('links') if isinstance(tab, dict) else None
             for link in links if isinstance(links, list) else []:
-                if isinstance(link, dict) and link.get('icon') in GLYPHICON_TO_BOOTSTRAP_ICON:
-                    link['icon'] = GLYPHICON_TO_BOOTSTRAP_ICON[link['icon']]
+                icon = link.get('icon') if isinstance(link, dict) else None
+                if isinstance(icon, str) and icon in GLYPHICON_TO_BOOTSTRAP_ICON:
+                    link['icon'] = GLYPHICON_TO_BOOTSTRAP_ICON[icon]
                     changed = True
         if changed:
             tag.value = json.dumps(data)

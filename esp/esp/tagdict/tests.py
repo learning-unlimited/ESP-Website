@@ -1683,6 +1683,15 @@ class NavIconsToBootstrapIconsMigrationTest(TestCase):
                       '{"nav_structure": [{"header": "x"}]}']:
             self.assertEqual(self._convert(value), value)
 
+    def test_skips_non_string_icons(self):
+        links = [{'text': 'list', 'link': '/', 'icon': []},
+                 {'text': 'dict', 'link': '/', 'icon': {}},
+                 {'text': 'renamed', 'link': '/', 'icon': 'home'}]
+        result = json.loads(self._convert(json.dumps({'nav_structure': [
+            {'header': 'Learn', 'header_link': '/learn', 'links': links}]})))
+        self.assertEqual([link['icon'] for link in result['nav_structure'][0]['links']],
+                         [[], {}, 'house'])
+
     def test_every_target_is_a_bootstrap_icon(self):
         icons = bootstrap_icons()
         self.assertTrue(icons, 'bootstrap-icons npm package is not installed')
