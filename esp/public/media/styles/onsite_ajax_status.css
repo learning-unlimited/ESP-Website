@@ -238,17 +238,17 @@ span {
     width: 150px;
 }
 
-.onsite-tooltip {
+.tooltip {
     position: relative; /*this is the key*/
     color: #000000 !important;
     text-decoration: none !important;
 }
 
-.onsite-tooltip span.tooltip_hover {
+.tooltip span.tooltip_hover {
     display: none;
 }
 
-.onsite-tooltip:hover span.tooltip_hover { /*the span will display just on :hover state*/
+.tooltip:hover span.tooltip_hover { /*the span will display just on :hover state*/
     display: block;
     position: absolute;
     z-index: 25;
