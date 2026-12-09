@@ -156,7 +156,8 @@ This creates:
 - **Deadlines:** The student, teacher and volunteer deadlines the program
   creation form sets, open for a year from when they are created. Re-running the
   seeder adds them to a seeded program that has none. Open class registration
-  is turned on.
+  is turned on, but only for programs the seeder creates; programs seeded before
+  this setting was added need ``--flush``, which recreates their seeded data.
 - **Users:** admin, teacher1–5, student1–15, volunteer1–3 (all password: ``password``)
 - **Teachers:** With availabilities, classes, and room assignments across both programs
 - **Students:** Enrolled in 2–3 classes each, with profiles and guardian info
