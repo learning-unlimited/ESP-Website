@@ -2815,11 +2815,16 @@ class ProgramModuleObjCreationTest(TestCase):
             grade_min=7,
             grade_max=12,
         )
-        start = datetime(2026, 3, 1, 0, 0)
-        end = datetime(2026, 4, 1, 0, 0)
         ProgramModuleObj.objects.create(program=old_program, module=self.module, seq=42,
                                         required=True, required_label='Sign up',
-                                        start_date=start, end_date=end)
+                                        start_date=datetime(2025, 3, 1, 0, 0),
+                                        end_date=datetime(2025, 4, 1, 0, 0))
+        # Dates come from the new program's deadlines, not the old program's
+        start = datetime(2026, 3, 1, 0, 0)
+        end = datetime(2026, 4, 1, 0, 0)
+        Permission.objects.create(role=Group.objects.get_or_create(name='Student')[0],
+                                  permission_type='Student/Classes', program=self.program,
+                                  start_date=start, end_date=end)
 
         moduleobj = ProgramModuleObj.getFromProgModule(self.program, self.module,
                                                        old_prog=old_program)
@@ -2905,6 +2910,9 @@ class NewProgramTemplateCopyTest(TestCase):
         ClassRegModuleInfo.objects.filter(program=self.template).update(class_max_size=37)
         StudentClassRegModuleInfo.objects.filter(program=self.template).update(priority_limit=5)
         Tag.setTag('studentschedule_show_empty_blocks', target=self.template, value='True')
+        self.module = ProgramModule.objects.get(handler='StudentClassRegModule')
+        ProgramModuleObj.objects.filter(program=self.template, module=self.module).update(
+            seq=987, start_date=datetime(2001, 1, 1), end_date=datetime(2001, 2, 1))
         make_user('Administrator', username='template_admin')
         self.assertTrue(self.client.login(username='template_admin', password='password'))
         self.url = '/manage/newprogram/?template_prog=%d' % self.template.id
@@ -2944,3 +2952,7 @@ class NewProgramTemplateCopyTest(TestCase):
         self.assertEqual(ClassRegModuleInfo.objects.get(program=new_prog).class_max_size, 37)
         self.assertEqual(StudentClassRegModuleInfo.objects.get(program=new_prog).priority_limit, 5)
         self.assertTrue(Tag.getBooleanTag('studentschedule_show_empty_blocks', program=new_prog))
+        new_pmo = ProgramModuleObj.objects.get(program=new_prog, module=self.module)
+        self.assertEqual(new_pmo.seq, 987)
+        # The template's dates have passed; the new program's come from the form
+        self.assertEqual(new_pmo.end_date, datetime(3001, 1, 1))
