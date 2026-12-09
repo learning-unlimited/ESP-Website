@@ -1,12 +1,17 @@
 """The user list picker, on the communications panel of the seeded Splash Dev program."""
 
+import csv
+import io
 import re
+from collections import Counter
+from html import escape
 from urllib.parse import parse_qsl, urlparse
 
 from scenarios import scenario
 from scenarios.program_management import PROG, program, submit
 
 PANEL = f'/manage/{PROG}/commpanel'
+LISTGEN = f'/manage/{PROG}/selectList'
 
 
 def listcount(run):
@@ -30,8 +35,8 @@ def in_grade_range(ids):
             if u.getGrade() and prog.grade_min <= u.getGrade() <= prog.grade_max}
 
 
-def basic(run, recipient_type, base_list):
-    run.goto(PANEL)
+def basic(run, recipient_type, base_list, path=PANEL):
+    run.goto(path)
     run.page.select_option('#form_basic_list [name=recipient_type]', recipient_type)
     run.page.click('#recipient_type_next')
     entry = run.page.locator(f'#list_entry_{base_list}')
@@ -216,3 +221,89 @@ def checklist(run):
     run.check('The list picker for printables has no checklist button',
               run.page.locator('#form_basic_list').count() == 1
               and run.page.locator('#recipient_filter_checklist, #combo_filter_checklist').count() == 0)
+
+
+def offered(run, name):
+    """The labels of the options the list generator offers for a field."""
+    if name == 'fields':
+        return run.page.locator('[name=fields]').evaluate_all('els => els.map(e => e.labels[0].innerText.trim())')
+    return [o for o in run.page.locator(f'[name={name}] option').all_inner_texts() if o.strip()]
+
+
+def list_options(run, recipient_type, base_list):
+    """Choose a basic list on the list generator and go on to its output options."""
+    basic(run, recipient_type, base_list, path=LISTGEN)
+    submit(run, run.page.locator('#recipient_list_done'))
+
+
+def csv_table(rows, caption):
+    head, *body = rows
+    cells = ''.join(f'<th>{escape(c)}</th>' for c in head)
+    lines = ''.join('<tr>' + ''.join(f'<td>{escape(c)}</td>' for c in r) + '</tr>' for r in body)
+    return (f'<style>body{{font:14px sans-serif;margin:16px}}td,th{{border:1px solid #999;padding:3px 8px}}'
+            f'table{{border-collapse:collapse}}</style><p>{escape(caption)}</p><table><tr>{cells}</tr>{lines}</table>')
+
+
+@scenario('User list modules > After selecting which users, make sure the following work: > Fields',
+          'User list modules > After selecting which users, make sure the following work: > Split By',
+          'User list modules > After selecting which users, make sure the following work: > Output Type')
+def list_output(run):
+    from esp.users.models import ESPUser
+    run.login_as('admin')
+    page = run.page
+    # Unlike the comm panel, the list generator doesn't default to the program's grade range.
+    students = ESPUser.objects.filter(id__in=users('Student', 'enrolled'), is_active=True)
+
+    list_options(run, 'Student', 'enrolled')
+    run.shot('The list generator\'s options for enrolled students')
+    fields, splits = offered(run, 'fields'), offered(run, 'split_by')
+    run.check('Students are offered student fields but not teacher ones',
+              {'Grad Year', 'Guardian Name', 'School'} <= set(fields) and not {'Major', 'Affiliation'} & set(fields),
+              fields)
+    run.check('Split By offers the same fields', splits == fields, splits)
+    run.check('The page counts the chosen students', f'You have selected {students.count()} users' in
+              page.inner_text('body'), students.count())
+
+    page.check('[name=fields][value="14_gradyear"]')
+    page.select_option('[name=split_by]', '14_gradyear')
+    page.select_option('[name=output_type]', 'html')
+    run.shot('Adding Grad Year, split by Grad Year, as HTML', locator=page.locator('form:has([name=split_by])'))
+    options = page.url
+    submit(run, page.locator('input[value=Go]'))
+    run.shot('The HTML list, split by graduation year')
+    headings = page.locator('h2').all_inner_texts()
+    sizes = {h: page.locator('div', has=page.locator('h2', has_text=h)).locator('tr').count() - 1 for h in headings}
+    want = Counter(s.getLastProfile().student_info.graduation_year for s in students)
+    got = {int(h.rsplit('=', 1)[1]): n for h, n in sizes.items()}
+    run.check('There is one table per graduation year, holding that year\'s students', got == dict(want),
+              f'page {got}, profiles {dict(want)}')
+    head = page.locator('table').first.locator('th').all_inner_texts()
+    run.check('The tables have the chosen columns', head == ['Username', 'First Name', 'Last Name', 'E-mail',
+                                                                'Grad Year'], head)
+
+    page.go_back()
+    page.wait_for_load_state()
+    if page.url != options:
+        run.goto(options)
+    page.select_option('[name=split_by]', '')
+    page.select_option('[name=output_type]', 'csv')
+    with page.expect_download() as info:
+        page.click('input[value=Go]')
+    download = info.value
+    rows = list(csv.reader(io.StringIO(open(download.path(), encoding='utf-8').read())))
+    rows = [r for r in rows if r]
+    run.check('CSV output downloads as user_list.csv', download.suggested_filename == 'user_list.csv',
+              download.suggested_filename)
+    run.check('The CSV has the chosen columns and a row per student',
+              rows[0] == ['#', 'Username', 'First Name', 'Last Name', 'E-mail', 'Grad Year']
+              and sorted(r[1] for r in rows[1:]) == sorted(students.values_list('username', flat=True)),
+              f'{rows[0]}, {len(rows) - 1} rows')
+    page.set_content(csv_table(rows, 'user_list.csv, as downloaded'))
+    run.shot('The downloaded CSV, shown as a table')
+
+    list_options(run, 'Teacher', 'class_approved')
+    fields = offered(run, 'fields')
+    run.shot('The list generator\'s options for teachers', locator=page.locator('form:has([name=split_by])'))
+    run.check('Teachers are offered teacher fields but not student ones',
+              {'Major', 'Affiliation', 'Grad Year'} <= set(fields)
+              and not {'Guardian Name', 'Date of Birth', 'Gender'} & set(fields), fields)
