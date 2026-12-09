@@ -252,6 +252,13 @@ Scenarios so far cover user accounts and login, and program initial setup.
    While they run, Splash Dev briefly gets accounts and line items (the seed
    has none, and "Paid?" needs them), and one section's timeslots move to
    today so the teacher check-in buttons work; both are undone afterwards.
+   The teacher registration scenarios mostly register a throwaway teacher
+   (``relteach``), who is deleted with their classes and records when each
+   one ends; the quiz form, meetings, resource type and the ``Teacher/Webapp``
+   deadline they add are removed too. The moderator scenarios turn the
+   moderator module on, sign teacher5 up as a moderator and assign them to
+   sections, then take all of that back off, along with the slot of
+   teacher5's availability they remove and X2's schedule, which they clear.
 
 4. Open ``/tmp/screens/report.html``. Each scenario is marked *Failed* (a
    check failed or the scenario stopped with an error, shown with its

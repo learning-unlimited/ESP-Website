@@ -41,7 +41,11 @@ def pick_users(run, recipient_type, base_list):
     """Choose a basic list in the user-list picker shared by the comm panel and printables."""
     run.page.select_option('#form_basic_list [name=recipient_type]', recipient_type)
     run.page.click('#recipient_type_next')
-    run.page.check(f'#form_basic_list [name=base_list][value={base_list}]')
+    choice = run.page.locator(f'#form_basic_list [name=base_list][value={base_list}]')
+    if not choice.is_visible():
+        # Lists that aren't "preferred" sit behind this button
+        run.page.locator(f'#recipient_list_options_{recipient_type} .commpanel_show_all').click()
+    choice.check()
 
 
 def save_schedule(cls):
@@ -374,7 +378,7 @@ def unschedule(cls):
           'Ajax scheduling > Class filters', 'Ajax scheduling > Room filters', 'Ajax scheduling > Lunch constraint check',
           'Ajax scheduling > Scheduling checks', 'Ajax scheduling > Status messages',
           'Ajax scheduling > Co-teacher list (should be comma-separated)',
-          'Ajax scheduling > Cancelled/rejected classes should not be included', 'Ajax scheduling > Moderator scheduling',
+          'Ajax scheduling > Cancelled/rejected classes should not be included',
           'Ajax scheduling > Availability override')
 def ajax_scheduling(run):
     from esp.program.class_status import ClassStatus
@@ -520,7 +524,6 @@ def ajax_scheduling(run):
                   f'{free} -> {page.locator("#matrix-div td.teacher-available-cell").count()}')
 
         run.manual('Lunch constraint check: the seeded program has no lunch timeslots; check this on a program that does.')
-        run.manual('Moderator scheduling: needs moderators set up for the program; check by hand.')
     finally:
         ClassSubject.objects.filter(id=e5.id).update(status=ClassStatus.ACCEPTED)
         e5.sections.update(status=ClassStatus.ACCEPTED)
