@@ -37,6 +37,13 @@ def flush_cache():
         log.entries.all().delete()
 
 
+def pick_users(run, recipient_type, base_list):
+    """Choose a basic list in the user-list picker shared by the comm panel and printables."""
+    run.page.select_option('#form_basic_list [name=recipient_type]', recipient_type)
+    run.page.click('#recipient_type_next')
+    run.page.check(f'#form_basic_list [name=base_list][value={base_list}]')
+
+
 def save_schedule(cls):
     """Remember a class's times and rooms on the class, the first time, so they can be put back."""
     from esp.tagdict.models import Tag
@@ -551,9 +558,7 @@ def commpanel(run):
     run.login_as('admin')
     page = run.page
     run.goto(f'/manage/{PROG}/commpanel')
-    page.select_option('#form_basic_list [name=recipient_type]', 'Teacher')
-    page.click('#recipient_type_next')
-    page.check('#form_basic_list [name=base_list][value=class_approved]')
+    pick_users(run, 'Teacher', 'class_approved')
     run.shot('Recipients: teachers with an approved class in the program', full_page=False)
     submit(run, page.locator('#recipient_list_done'))
     run.shot('Step 2: writing the message, with the recipient count')
