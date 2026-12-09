@@ -273,7 +273,11 @@ Scenarios so far cover user accounts and login, and program initial setup.
    sign up a visitor, then delete the shifts, offers and the account the
    signup made. The QSD scenarios make a ``/releasecheck.html`` page and the
    static file scenario uploads a small image to ``MEDIA_ROOT/uploaded``;
-   both are deleted when the scenario ends.
+   both are deleted when the scenario ends. The new-feature scenarios
+   approve, reject, cancel and delete a throwaway class taught by teacher1,
+   which is deleted if it is still there; the contact form scenario sets the
+   ``contact_form_enabled`` tag and moves the seeded contact page aside, then
+   puts both back.
 
 4. Open ``/tmp/screens/report.html``. Each scenario is marked *Failed* (a
    check failed or the scenario stopped with an error, shown with its
