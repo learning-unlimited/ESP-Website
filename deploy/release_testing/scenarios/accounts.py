@@ -27,9 +27,11 @@ def welcome_name(run):
 
 
 def admin_links(run):
-    """How many visible links go to administration pages (/manage, /admin)."""
-    return run.page.locator('a[href^="/manage"], a[href^="/admin"]').evaluate_all(
+    """How many visible links go to administration pages (/manage, /admin), counting an
+    "Admin Toolbar" menu that holds them (droplets keeps them in one until it is opened)."""
+    links = run.page.locator('a[href^="/manage"], a[href^="/admin"]').evaluate_all(
         'els => els.filter(e => e.offsetParent !== null).length')
+    return links + run.page.locator('a:text-is("Admin Toolbar"):visible').count()
 
 
 def navbar_login(run, username, password):
@@ -45,7 +47,7 @@ def navbar_login(run, username, password):
     run.page.wait_for_load_state('load')
 
 
-@scenario('User account creation')
+@scenario('User account creation', themed=True)
 def account_creation(run):
     from django.contrib.auth.models import Group
     from esp.users.models import ESPUser
@@ -88,7 +90,7 @@ def account_creation(run):
     run.note(f'Created {username} ({address}); Student group exists: {Group.objects.filter(name="Student").exists()}')
 
 
-@scenario('Login: from anywhere on the site...')
+@scenario('Login: from anywhere on the site...', themed=True)
 def login_logout(run):
     from esp.users.models import ESPUser
     student = ESPUser.objects.get(username='student1')
@@ -119,7 +121,7 @@ def login_logout(run):
     run.manual('Logging in on other browsers and operating systems (this run uses Chromium on Linux only).')
 
 
-@scenario('Check that invalid username/password errors work from login page and random pages')
+@scenario('Check that invalid username/password errors work from login page and random pages', themed=True)
 def login_errors(run):
     run.goto('/accounts/login/')
     run.page.fill('form.form-horizontal input[name=username]', 'student1')
@@ -138,7 +140,7 @@ def login_errors(run):
               'looked for "not valid", "invalid" or "incorrect"')
 
 
-@scenario('Password recovery')
+@scenario('Password recovery', themed=True)
 def password_recovery(run):
     from esp.users.models import ESPUser
     user = ESPUser.objects.get(username='student2')

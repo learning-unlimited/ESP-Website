@@ -5,6 +5,8 @@ a screens.Run, decorated with @scenario naming the checklist lines it covers:
 a line's text, or its parents' texts and its own joined by ' > ' where the
 text alone is ambiguous ('Timeslots > Import'). A line's text may be cut
 short with '...'. Scenarios run in MODULES order, then in definition order.
+A scenario marked themed=True runs once on each theme given to screens.py,
+for pages each theme draws differently.
 """
 
 import importlib
@@ -53,12 +55,12 @@ def resolve(spec, lines):
     return found[0]
 
 
-def scenario(*covers, title=None):
+def scenario(*covers, title=None, themed=False):
     """Register a function as the scenario for one or more checklist lines."""
     def wrap(func):
         module = func.__module__.rsplit('.', 1)[-1]
         _registry.append({'id': f'{module}.{func.__name__}', 'module': module, 'covers': covers,
-                          'title': title, 'func': func})
+                          'title': title, 'themed': themed, 'func': func})
         return func
     return wrap
 

@@ -36,6 +36,14 @@ FILE_EMAIL_BACKEND = 'django.core.mail.backends.filebased.EmailBackend'
 VIEWPORT = {'width': 1280, 'height': 800}
 # Full-page screenshots are cut to this height so very long pages stay readable
 MAX_SHOT_HEIGHT = 4000
+# Full-page shots paint fixed header and footer bars where the window was, often over the
+# page's content, so they go back into the page flow for the shot (and are restored after)
+UNFIX_BARS = """on => { if (!on) { for (const e of window.__unfixed || []) e.style.position = e.dataset.pos;
+    window.__unfixed = []; return; }
+  window.__unfixed = [...document.querySelectorAll('body *')].filter(e => {
+    const p = getComputedStyle(e).position;
+    return (p === 'fixed' || p === 'sticky') && e.getBoundingClientRect().width >= innerWidth * 0.9; });
+  for (const e of window.__unfixed) { e.dataset.pos = e.style.position; e.style.position = 'static'; } }"""
 
 
 def setup_django(esp_dir):
@@ -115,7 +123,7 @@ class Run:
     def shot(self, caption, full_page=True, locator=None):
         """Screenshot the page (or one element) with a caption saying what to look for."""
         n = len(self.record['steps']) + 1
-        name = f'{self.record["id"]}-{n:02d}.jpg'
+        name = f'{self.record["id"].replace("@", ".")}-{n:02d}.jpg'
         path = os.path.join(self.out_dir, 'shots', name)
         opts = dict(path=path, type='jpeg', quality=72)
         if locator is not None:
@@ -125,7 +133,13 @@ class Run:
             if full_page and height > MAX_SHOT_HEIGHT:
                 opts['clip'] = {'x': 0, 'y': 0, 'width': VIEWPORT['width'], 'height': MAX_SHOT_HEIGHT}
                 full_page = True
-            self.page.screenshot(full_page=full_page, **opts)
+            if full_page:
+                self.page.evaluate(UNFIX_BARS, True)
+            try:
+                self.page.screenshot(full_page=full_page, **opts)
+            finally:
+                if full_page:
+                    self.page.evaluate(UNFIX_BARS, False)
         self.record['steps'].append({'shot': f'shots/{name}', 'caption': caption,
                                      'url': self.page.url.replace(self.base_url, '')})
 
@@ -198,10 +212,29 @@ def email_text(msg):
     return re.sub(r'<[^>]+>', '', texts.get('text/html', ''))
 
 
-def run_scenarios(scenarios, browser, base_url, out_dir):
+def plan(scenarios, base_theme, themes):
+    """(theme, scenario, run id) for each run: everything on the base theme in order, then
+    the themed scenarios again on each other theme, so each theme is loaded once."""
+    runs = [(base_theme, sc, sc['id'] + (f'@{base_theme}' if sc['themed'] else '')) for sc in scenarios
+            if not sc['themed'] or base_theme in themes]
+    runs += [(t, sc, f'{sc["id"]}@{t}') for t in themes if t != base_theme for sc in scenarios if sc['themed']]
+    return runs
+
+
+def use_theme(name):
+    """Make a theme the site's current one (compiling its stylesheet) unless it already is."""
+    from esp.themes.controllers import ThemeController
+    if name and ThemeController().get_current_theme() != name:
+        ThemeController().load_theme(name)
+        print(f'Loaded the {name} theme', flush=True)
+
+
+def run_scenarios(runs, browser, base_url, out_dir):
     results = []
-    for sc in scenarios:
-        record = {'id': sc['id'], 'title': sc['title'], 'lines': sc['lines'],
+    for theme, sc, run_id in runs:
+        use_theme(theme)
+        record = {'id': run_id, 'scenario': sc['id'], 'theme': theme if sc['themed'] else None,
+                  'title': sc['title'], 'lines': sc['lines'],
                   'steps': [], 'checks': [], 'manual': [], 'notes': [], 'js_errors': [], 'error': None}
         run = Run(browser, base_url, out_dir, record)
         start = time.time()
@@ -221,7 +254,7 @@ def run_scenarios(scenarios, browser, base_url, out_dir):
         failed = record['error'] or not all(c['ok'] for c in record['checks'])
         record['status'] = 'failed' if failed else 'review'
         results.append(record)
-        print(f'{record["status"]:7} {sc["id"]}: {sc["title"][:60]} ({record["seconds"]}s)', flush=True)
+        print(f'{record["status"]:7} {run_id}: {sc["title"][:60]} ({record["seconds"]}s)', flush=True)
     return results
 
 
@@ -255,8 +288,11 @@ def main(argv=None):
                         help='The esp/ directory of the code under test (default: this checkout)')
     parser.add_argument('--chromium', help='Path to a Chromium binary (default: Playwright\'s own)')
     parser.add_argument('--theme', default='fruitsalad',
-                        help='Theme to load first if another is current; screenshots of the bare default '
+                        help='Theme for scenarios that are not themed; screenshots of the bare default '
                              'theme look nothing like a real site (default: fruitsalad)')
+    parser.add_argument('--themes', default='bigpicture,droplets,fruitsalad',
+                        help='Comma-separated themes to run each themed scenario on '
+                             '(default: bigpicture,droplets,fruitsalad)')
     parser.add_argument('--allow-real-email', action='store_true')
     parser.add_argument('--list', action='store_true', help='List the scenarios and exit')
     args = parser.parse_args(argv)
@@ -266,23 +302,25 @@ def main(argv=None):
     from scenarios import load_scenarios
     only = {s.strip() for s in args.only.split(',') if s.strip()}
     scenarios = [s for s in load_scenarios() if not only or s['module'] in only or s['id'] in only]
+    themes = [t.strip() for t in args.themes.split(',') if t.strip()]
+    runs = plan(scenarios, args.theme, themes)
     if args.list:
-        for s in scenarios:
-            print(f'{s["id"]:36} {s["title"][:80]}')
+        for _, s, run_id in runs:
+            print(f'{run_id:48} {s["title"][:70]}')
         return
     check_safe(args.base_url, args.allow_real_email)
-    from esp.themes.controllers import ThemeController
-    if args.theme and ThemeController().get_current_theme() != args.theme:
-        ThemeController().load_theme(args.theme)
-        print(f'Loaded the {args.theme} theme')
     os.makedirs(os.path.join(args.out, 'shots'), exist_ok=True)
 
     from playwright.sync_api import sync_playwright
     from report import write_report
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=args.chromium) if args.chromium else p.chromium.launch()
-        results = run_scenarios(scenarios, browser, args.base_url, args.out)
-        browser.close()
+        try:
+            results = run_scenarios(runs, browser, args.base_url, args.out)
+        finally:
+            browser.close()
+            # Leave the site on the base theme
+            use_theme(args.theme)
 
     data = {'generated_at': time.strftime('%Y-%m-%d %H:%M'), 'base_url': args.base_url,
             'code': code_version(args.esp_dir), 'results': results}
@@ -292,13 +330,13 @@ def main(argv=None):
         with open(results_path, encoding='utf-8') as f:
             earlier = {r['id']: r for r in json.load(f)['results']}
         earlier.update({r['id']: r for r in results})
-        order = [s['id'] for s in load_scenarios()]
+        order = [run_id for _, _, run_id in plan(load_scenarios(), args.theme, themes)]
         data['results'] = sorted(earlier.values(), key=lambda r: order.index(r['id']) if r['id'] in order else 1e9)
     with open(results_path, 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=1)
     write_report(data, os.path.join(args.out, 'report.html'))
     failed = sum(r['status'] == 'failed' for r in results)
-    print(f'{len(results)} scenarios, {failed} failed. Report: {os.path.join(args.out, "report.html")}')
+    print(f'{len(results)} scenario runs, {failed} failed. Report: {os.path.join(args.out, "report.html")}')
 
 
 if __name__ == '__main__':

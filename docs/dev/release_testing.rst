@@ -222,9 +222,13 @@ Scenarios so far cover user accounts and login, and program initial setup.
          --base-url http://127.0.0.1:8001 --out /tmp/screens
 
    ``--only accounts`` runs one module, and ``--only program_setup.deadlines``
-   one scenario; ``--list`` lists them. Results of partial runs are merged into
-   the existing report. ``--theme`` (default ``fruitsalad``) is loaded first if
-   the site has another theme. The program setup scenarios build on each
+   one scenario; ``--list`` lists the runs. Results of partial runs are merged
+   into the existing report. Pages each theme draws differently (login and
+   account pages so far) run once on each theme in ``--themes`` (default
+   ``bigpicture,droplets,fruitsalad``); everything else runs on ``--theme``
+   (default ``fruitsalad``), which the site is left on afterwards. Loading a
+   theme replaces the site's current one, so this too needs a disposable copy.
+   The program setup scenarios build on each
    other (they all use the program that ``program_creation`` makes), so run
    that module as a whole.
 
@@ -236,6 +240,7 @@ Scenarios so far cover user accounts and login, and program initial setup.
 
 A scenario is a function in a module listed in ``scenarios/__init__.py``,
 registered with ``@scenario('checklist line', ...)``. Name a line by its text,
-or by ``parent > child`` when the text alone is ambiguous. The function gets a
+or by ``parent > child`` when the text alone is ambiguous. Add ``themed=True``
+for pages whose look depends on the theme. The function gets a
 ``Run`` (see ``screens.py``) with ``login_as``, ``goto``, ``shot``, ``check``,
 ``manual`` (a step a person still has to do), ``note`` and ``emails``.

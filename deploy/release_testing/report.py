@@ -25,6 +25,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.55 'Libre Franklin',syste
 h1{font-weight:800;font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px}
 h2{font-weight:800;font-size:26px;letter-spacing:-.01em;margin:40px 0 4px;border-top:2px solid var(--ink);padding-top:10px}
 h3{font-size:19px;margin:0}
+.theme{font-size:14px;font-weight:600;color:var(--teal);margin-left:6px;white-space:nowrap}
 .meta{color:var(--soft);margin:0}
 .tally{display:flex;flex-wrap:wrap;gap:8px 28px;margin:20px 0 4px}
 .tally b{font-size:32px;font-weight:800;display:block;line-height:1}
@@ -78,7 +79,8 @@ def line_status(line, results):
 
 
 def card(r):
-    out = [f'<div class="card" id="{esc(r["id"])}"><h3>{esc(r["title"])}</h3>']
+    theme = f' <span class="theme">{esc(r["theme"])} theme</span>' if r.get('theme') else ''
+    out = [f'<div class="card" id="{esc(r["id"])}"><h3>{esc(r["title"])}{theme}</h3>']
     if r['error']:
         out.append(f'<p class="bad">Stopped: {esc(r["error"])}</p>')
     if r['checks']:
@@ -146,8 +148,8 @@ def write_report(data, path):
 <style>{CSS}</style>
 <div class="band"><div class="wrap">
 <h1>Release screenshots</h1>
-<p class="meta">Run {esc(data['generated_at'])} against {esc(data['base_url'])}{code}. Each covered line has the run's screenshots and checks; grey lines still need a person.</p>
-<div class="tally"><div><b>{counts['review']}</b><span>lines to review</span></div><div><b>{counts['failed']}</b><span>failed</span></div><div><b>{counts['manual']}</b><span>still by hand</span></div><div><b>{len(results)}</b><span>scenarios run</span></div></div>
+<p class="meta">Run {esc(data['generated_at'])} against {esc(data['base_url'])}{code}. Each covered line has the run's screenshots and checks, once per theme for pages each theme draws differently; grey lines still need a person.</p>
+<div class="tally"><div><b>{counts['review']}</b><span>lines to review</span></div><div><b>{counts['failed']}</b><span>failed</span></div><div><b>{counts['manual']}</b><span>still by hand</span></div><div><b>{len(results)}</b><span>scenario runs</span></div></div>
 <div class="key"><span><i class="s-review"></i>Screenshots to review</span><span><i class="s-failed"></i>A check failed or the scenario stopped</span><span><i class="s-manual"></i>Not covered: check by hand</span></div>
 <div class="map">{cells}</div>
 {''.join(body)}
