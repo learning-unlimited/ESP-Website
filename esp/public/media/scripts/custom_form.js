@@ -298,6 +298,8 @@ $j(document).ready(function() {
 
     if(edit_form != -1){
         $j("#base_form").val(edit_form).trigger("change");
+        //Start with no pages, so a failed load can't be saved over the original form
+        $j('div.form_preview').remove();
         createFromBase();
         $j("#create_text").text("Modifying existing form:");
         $j("#base_form").prop('disabled', true);
@@ -1760,6 +1762,7 @@ var updateDesc=function() {
 };
 
 var onChangeBase=function(){
+    $j("#create_from_base_error").empty().hide();
     if($j('#base_form').val()!="-1"){
         $j("#create_from_base").show();
     } else {
