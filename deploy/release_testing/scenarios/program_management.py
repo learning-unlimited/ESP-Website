@@ -24,6 +24,19 @@ def submit(run, locator):
         locator.click()
 
 
+def flush_cache():
+    """After direct database edits: empty the site cache (as /manage/flushcache does) and the
+    scheduler's change log (as its "Clear Change Log" button does), since the scheduler replays
+    old log entries over the fresh schedule when a page loads."""
+    from django.core.cache import cache
+    from esp.program.modules.program_settings import AJAXChangeLog
+    while hasattr(cache, '_wrapped_cache'):
+        cache = cache._wrapped_cache
+    cache.clear()
+    for log in AJAXChangeLog.objects.filter(program=program()):
+        log.entries.all().delete()
+
+
 def save_schedule(cls):
     """Remember a class's times and rooms on the class, the first time, so they can be put back."""
     from esp.tagdict.models import Tag
@@ -34,25 +47,30 @@ def save_schedule(cls):
     Tag.setTag(SCHEDULE_TAG, target=cls, value=json.dumps(saved))
 
 
-def restore_schedule(cls):
-    """Put back the times and rooms save_schedule remembered, if they were changed."""
+def restore_schedule(*classes):
+    """Put back the times and rooms save_schedule remembered, if they were changed, and empty the cache.
+    Changed sections are all cleared first, so classes that swapped rooms can be restored together."""
     from esp.cal.models import Event
     from esp.resources.models import Resource
     from esp.tagdict.models import Tag
-    saved = json.loads(Tag.getTag(SCHEDULE_TAG, target=cls) or '{}')
-    for sec in cls.get_sections():
-        want = saved.get(str(sec.id))
-        if not want or ([e.id for e in sec.get_meeting_times()] == want['events']
-                        and sorted({r.name for r in sec.initial_rooms()}) == want['rooms']):
-            continue
-        sec.clearRooms()
-        sec.clear_meeting_times()
+    changed = []
+    for cls in classes:
+        saved = json.loads(Tag.getTag(SCHEDULE_TAG, target=cls) or '{}')
+        for sec in cls.get_sections():
+            want = saved.get(str(sec.id))
+            if want and ([e.id for e in sec.get_meeting_times()] != want['events']
+                         or sorted({r.name for r in sec.initial_rooms()}) != want['rooms']):
+                sec.clearRooms()
+                sec.clear_meeting_times()
+                changed.append((sec, want))
+    for sec, want in changed:
         events = list(Event.objects.filter(id__in=want['events']).order_by('start'))
         sec.assign_meeting_times(events)
         for name in want['rooms']:
             room = Resource.objects.filter(name=name, event=events[0], res_type__name='Classroom').first()
             if room:
                 sec.assign_room(room)
+    flush_cache()
 
 
 @scenario('Modifying co-teachers from manage class page')
@@ -331,3 +349,257 @@ def user_search(run):
     run.shot(f"The teacher's schedule ({href})")
     run.check('The teacher schedule lists their classes',
               all(c.title in run.page.inner_text('body') for c in teacher.getTaughtClasses(prog)), href)
+
+
+def schedule_of(sec):
+    from esp.program.models import ClassSection
+    sec = ClassSection.objects.get(id=sec.id)
+    return [e.id for e in sec.get_meeting_times()], sorted(r.name for r in sec.initial_rooms())
+
+
+def unschedule(cls):
+    for sec in cls.get_sections():
+        sec.clearRooms()
+        sec.clear_meeting_times()
+
+
+@scenario('Ajax scheduling', 'Ajax scheduling > Class scheduling, moving, removing, and swapping',
+          'Ajax scheduling > Class filters', 'Ajax scheduling > Room filters', 'Ajax scheduling > Lunch constraint check',
+          'Ajax scheduling > Scheduling checks', 'Ajax scheduling > Status messages',
+          'Ajax scheduling > Co-teacher list (should be comma-separated)',
+          'Ajax scheduling > Cancelled/rejected classes should not be included', 'Ajax scheduling > Moderator scheduling',
+          'Ajax scheduling > Availability override')
+def ajax_scheduling(run):
+    from esp.program.class_status import ClassStatus
+    from esp.program.models import ClassSubject
+    from esp.program.modules.program_settings import AJAXSectionDetail
+    from esp.users.models import ESPUser
+    prog = program()
+    h1, x2, x3, c7, e5, m6 = (class_by_code(prog, c) for c in ('H1', 'X2', 'X3', 'C7', 'E5', 'M6'))
+    moved = (h1, x2, x3, e5, m6)
+    for cls in moved:
+        save_schedule(cls)
+    co = ESPUser.objects.get(username='teacher5')
+    h1s, x3s = h1.get_sections()[0], x3.get_sections()[0]
+
+    def cell(code):
+        # Hovering a cell opens a tooltip that can cover the next one
+        page.mouse.move(0, 0)
+        page.locator('.ui-tooltip').evaluate_all('els => els.forEach(e => e.remove())')
+        return page.locator('#matrix-div td.matrix-cell > a', has_text=code).first
+
+    def wait_saved(action):
+        with page.expect_response(lambda r: 'ajax_schedule_class' in r.url) as resp:
+            action()
+        page.wait_for_timeout(700)
+        return resp.value.json()
+
+    try:
+        # X2 and M6 start unscheduled, E5 unscheduled and rejected, C7 gets a second teacher
+        unschedule(x2)
+        unschedule(m6)
+        unschedule(e5)
+        ClassSubject.objects.filter(id=e5.id).update(status=ClassStatus.REJECTED)
+        e5.sections.update(status=ClassStatus.REJECTED)
+        c7.makeTeacher(co)
+        flush_cache()
+        page = run.login_as('admin') and run.page
+        run.goto(f'/manage/{PROG}/ajax_scheduling')
+        page.wait_for_load_state('networkidle')
+        run.shot(f'The scheduler, with X2 and M6 unscheduled and E5 unscheduled and rejected for this check')
+        directory = page.locator('#directory').inner_text()
+        run.check('Unscheduled classes (X2, M6) are listed to the left', x2.title in directory and m6.title in directory)
+        run.check('The rejected class (E5) is not listed or shown in the grid',
+                  e5.title not in directory and cell('E5s1').count() == 0)
+
+        cell('C7s1').click()
+        info = page.locator('#section-info-div')
+        run.shot('C7, which has two teachers for this check, selected', locator=info)
+        names = ', '.join(t.name() for t in c7.get_teachers())
+        run.check(f'The teacher list is comma-separated ("{names}")', names in info.inner_text(), names)
+        page.keyboard.press('Escape')
+
+        before = cell('H1s1').evaluate('a => getComputedStyle(a.parentElement).background')
+        page.get_by_text('Checks', exact=True).first.click()
+        page.get_by_label('Double-Booked Teachers').check()
+        page.wait_for_timeout(500)
+        run.shot('Checks tab: "Double-Booked Teachers" (none are, with X2 unscheduled, so the classes turn grey)')
+        after = cell('H1s1').evaluate('a => getComputedStyle(a.parentElement).background')
+        run.check('Choosing a check recolours the classes in the grid', before != after, f'{before} -> {after}')
+        page.get_by_label('None').check()
+        page.get_by_text('Classes', exact=True).first.click()
+
+        old = schedule_of(h1s)
+        cell('H1s1').click()
+        target = page.locator('#matrix-div td.teacher-available-cell').last
+        result = wait_saved(target.click)
+        run.check('Moving H1 to another free slot saves', result.get('ret') and schedule_of(h1s) != old,
+                  f'{old} -> {schedule_of(h1s)}; {result.get("msg")}')
+        run.shot('After moving H1 to another slot')
+
+        cell('H1s1').click()
+        result = wait_saved(lambda: page.keyboard.press('Delete'))
+        run.check('Pressing Delete unschedules H1', schedule_of(h1s) == ([], []), result.get('msg'))
+        run.check('H1 is listed with the unscheduled classes again', h1.title in page.locator('#directory').inner_text())
+
+        page.locator('#directory td.matrix-cell > a', has_text='H1s1').click()
+        result = wait_saved(page.locator('#matrix-div td.teacher-available-cell').first.click)
+        run.check('Scheduling H1 from the unscheduled list saves', schedule_of(h1s)[0], f'{schedule_of(h1s)}; {result.get("msg")}')
+
+        h1_before, x3_before = schedule_of(h1s), schedule_of(x3s)
+        cell('H1s1').click()
+        cell('X3s1').click(modifiers=['ControlOrMeta'])
+        page.wait_for_timeout(2000)
+        run.shot('After Ctrl/Cmd-clicking X3 with H1 selected (swap)')
+        run.check('The swap exchanges the times and rooms of H1 and X3',
+                  schedule_of(h1s) == x3_before and schedule_of(x3s) == h1_before,
+                  f'H1 {h1_before} -> {schedule_of(h1s)}; X3 {x3_before} -> {schedule_of(x3s)}')
+        page.keyboard.press('Escape')
+
+        cell('H1s1').click()
+        page.locator('#section-info-div button', has_text='Set Comment').click()
+        page.fill('#commentDialog-comment', 'Release check lock')
+        page.check('#commentDialog-lock')
+        page.locator('.ui-dialog-buttonpane button', has_text='Set Comment').click()
+        page.wait_for_timeout(800)
+        cell('H1s1').click()
+        page.keyboard.press('Delete')
+        toast = page.locator('.scheduler-toast').last
+        toast.wait_for(timeout=3000)
+        run.shot('Deleting a locked class shows an error message', full_page=False)
+        run.check('An error message explains the class is locked', 'locked' in toast.inner_text(), toast.inner_text())
+        page.keyboard.press('Escape')
+
+        directory = page.locator('#directory')
+        page.locator('#filters-accordion h3', has_text='Class Filters').click()
+        page.locator('#section-filter-teacher-text').wait_for()
+        page.fill('#section-filter-teacher-text', x2.get_teachers()[0].last_name)
+        page.locator('#section-filter-teacher-text').dispatch_event('change')
+        page.wait_for_timeout(500)
+        run.shot(f'Unscheduled classes with the teacher filter set to "{x2.get_teachers()[0].last_name}"',
+                 locator=page.locator('#directory'))
+        run.check('The teacher filter leaves only that teacher\'s unscheduled class',
+                  x2.title in directory.inner_text() and m6.title not in directory.inner_text(), directory.inner_text())
+        page.fill('#section-filter-teacher-text', '')
+        page.locator('#section-filter-teacher-text').dispatch_event('change')
+        page.locator('#filters-accordion h3', has_text='Class Filters').click()
+        page.fill('#class-search-text', m6.title.split()[0])
+        page.locator('#class-search-text').dispatch_event('keyup')
+        page.wait_for_timeout(500)
+        run.check(f'Searching for "{m6.title.split()[0]}" leaves only M6',
+                  m6.title in directory.inner_text() and x2.title not in directory.inner_text(), directory.inner_text())
+        page.fill('#class-search-text', '')
+        page.locator('#class-search-text').dispatch_event('keyup')
+
+        rooms = page.locator('#matrix-div tr:visible')
+        rows = rooms.count()
+        page.get_by_text('Room Filters', exact=True).first.click()
+        page.fill('#room-filter-capacity-min', '30')
+        page.locator('#room-filter-capacity-min').dispatch_event('change')
+        page.wait_for_timeout(500)
+        run.shot('Room filter: capacity at least 30')
+        run.check('The room filter hides smaller rooms', rooms.count() < rows, f'{rows} rows -> {rooms.count()}')
+        page.fill('#room-filter-capacity-min', '')
+        page.locator('#room-filter-capacity-min').dispatch_event('change')
+        page.get_by_text('Classes', exact=True).first.click()
+
+        page.locator('#directory td.matrix-cell > a', has_text='X2s1').click()
+        free = page.locator('#matrix-div td.teacher-available-cell').count()
+        page.check('#schedule-override')
+        page.wait_for_timeout(500)
+        run.shot('X2 selected with "Override availability" ticked')
+        run.check('Override availability offers more slots than the teacher marked',
+                  page.locator('#matrix-div td.teacher-available-cell').count() > free,
+                  f'{free} -> {page.locator("#matrix-div td.teacher-available-cell").count()}')
+
+        run.manual('Lunch constraint check: the seeded program has no lunch timeslots; check this on a program that does.')
+        run.manual('Moderator scheduling: needs moderators set up for the program; check by hand.')
+    finally:
+        ClassSubject.objects.filter(id=e5.id).update(status=ClassStatus.ACCEPTED)
+        e5.sections.update(status=ClassStatus.ACCEPTED)
+        c7.removeTeacher(co)
+        AJAXSectionDetail.objects.filter(cls_id__in=[s.id for c in moved for s in c.get_sections()]).delete()
+        restore_schedule(*moved)
+
+
+def run_mail_cron():
+    """Run dbmail_cron.py, as the server's cron job would, to send queued email requests."""
+    import os
+    import subprocess
+    import sys
+    import esp
+    esp_dir = os.path.dirname(os.path.dirname(os.path.abspath(esp.__file__)))
+    # VIRTUAL_ENV stops the script looking for an ../env virtualenv to activate
+    env = dict(os.environ, VIRTUAL_ENV=os.environ.get('VIRTUAL_ENV', sys.prefix))
+    return subprocess.run([sys.executable, 'dbmail_cron.py'], cwd=esp_dir, env=env,
+                          capture_output=True, text=True, timeout=300)
+
+
+@scenario('Communications panel (WARNING: This is a "live" install...',
+          'Include "personalized" content (names, schedules, etc.) with {{content}}',
+          'Email status page (/manage/emails)', 'Public email page',
+          '(You may need to run python3.7 esp/dbmail_cron.py to process the email request)')
+def commpanel(run):
+    import time
+    from esp.dbmail.models import MessageRequest
+    from esp.users.models import ESPUser
+    prog = program()
+    stamp = time.strftime('%H%M%S')
+    subject = f'Release check {stamp}'
+    teachers = ESPUser.objects.filter(classsubject__parent_program=prog,
+                                      classsubject__status__gt=0).distinct()
+    run.login_as('admin')
+    page = run.page
+    run.goto(f'/manage/{PROG}/commpanel')
+    page.select_option('#form_basic_list [name=recipient_type]', 'Teacher')
+    page.click('#recipient_type_next')
+    page.check('#form_basic_list [name=base_list][value=class_approved]')
+    run.shot('Recipients: teachers with an approved class in the program', full_page=False)
+    submit(run, page.locator('#recipient_list_done'))
+    run.shot('Step 2: writing the message, with the recipient count')
+
+    body = ('<p>Hello {{user.first_name}},</p><p>Your schedule:</p>{{program.teacher_schedule}}'
+            f'<p>Sent by the release check {stamp}.</p>')
+    page.fill('#subject', subject)
+    page.check('#public_view')
+    page.evaluate('html => { editor.value = html; }', body)
+    submit(run, page.locator('input[value="Go To Preview"]'))
+    run.shot('The preview')
+    text = page.inner_text('body')
+    run.check(f'The preview shows the recipient count ({teachers.count()} teachers)', str(teachers.count()) in text,
+              teachers.count())
+    submit(run, page.locator('form[name=mainfinal] [type=submit]'))
+    run.shot('After "Send Message!"')
+    req = MessageRequest.objects.filter(subject=subject).order_by('-id').first()
+    run.require('The email request was queued', req is not None)
+
+    since = time.time()
+    cron = run_mail_cron()
+    run.check('dbmail_cron.py runs without errors', cron.returncode == 0 and 'Traceback' not in cron.stderr,
+              (cron.stderr or cron.stdout)[-500:])
+    sent = [m for m in run.emails(since) if m.get('Subject') == subject]
+    run.check(f'Every teacher got the email ({teachers.count()})', len(sent) == teachers.count(),
+              sorted(m.get('To') for m in sent))
+    teacher = teachers.order_by('username').first()
+    mine = next((m for m in sent if teacher.email in m.get('To', '')), None)
+    if mine:
+        from screens import email_text
+        body_text = email_text(mine)
+        run.show_email(mine, f'The email {teacher.username} got')
+        taught = [c.title for c in teacher.getTaughtClasses(prog) if c.status > 0]
+        run.check(f'It greets {teacher.first_name} by name', f'Hello {teacher.first_name}' in body_text)
+        run.check("It lists the teacher's own classes", all(t[:20] in body_text for t in taught), taught)
+
+    run.goto('/manage/emails')
+    row = page.locator('tr', has_text=subject).first
+    run.shot('The email status page (/manage/emails)')
+    run.check('The email status page lists the request', row.count() > 0)
+
+    run.new_context()
+    run.goto(f'/email/{req.id}')
+    run.shot(f'The public page for the email (/email/{req.id}), logged out')
+    run.page.wait_for_load_state('networkidle')
+    public = run.page.frame_locator('#msgtext iframe').locator('body').inner_text()
+    run.check('The public page shows the message body', f'release check {stamp}' in public, public[:300])
+    run.check('The public page shows no one\'s name or schedule', teacher.first_name not in public
+              and not any(c.title in public for c in teacher.getTaughtClasses(prog)), public[:300])

@@ -216,7 +216,8 @@ Scenarios so far cover user accounts and login, and program initial setup.
      ./manage.py runserver 127.0.0.1:8001
 
 3. In another shell with the same variables and the site's Python
-   environment (with Playwright installed, as for the crawl)::
+   environment (with Playwright installed, as for the crawl, and
+   ``poppler-utils`` for the PDF schedules)::
 
      python deploy/release_testing/screens.py \
          --base-url http://127.0.0.1:8001 --out /tmp/screens
@@ -230,7 +231,11 @@ Scenarios so far cover user accounts and login, and program initial setup.
    theme replaces the site's current one, so this too needs a disposable copy.
    The program setup scenarios build on each
    other (they all use the program that ``program_creation`` makes), so run
-   that module as a whole.
+   that module as a whole. The program management scenarios change the seeded
+   Splash Dev program (moving, cancelling and re-approving classes, sending
+   email to its teachers) and put most of it back afterwards, emptying the
+   cache and the Ajax scheduler's change log as they do; the class they cancel
+   stays cancelled.
 
 4. Open ``/tmp/screens/report.html``. Each scenario is marked *Failed* (a
    check failed or the scenario stopped with an error, shown with its
