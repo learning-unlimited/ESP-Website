@@ -173,6 +173,11 @@ This creates:
 
     docker compose exec web python esp/manage.py seed_dummy_data --flush
 
+  It also deletes data the seeder may not have made: the ``index``, ``faq``,
+  ``contact``, ``learn/index``, ``teach/index`` and ``volunteer/index`` pages,
+  and any account named like a seeded user (``admin``, ``student1``...). Back
+  up the database first if you have changed any of these.
+
 **Idempotent:** Safe to run multiple times. Existing records are skipped via
 ``get_or_create``. Use ``--flush`` only when you want to wipe and recreate.
 
