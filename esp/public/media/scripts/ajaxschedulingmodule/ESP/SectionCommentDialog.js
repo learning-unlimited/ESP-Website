@@ -7,7 +7,10 @@
 function SectionCommentDialog(el, sections) {
     this.el = el;
     this.modal = bootstrap.Modal.getOrCreateInstance(el[0]);
-    el.find('#commentDialog-save').on("click", function() {
+    //  Handle submit rather than a button click so Enter in the comment field
+    //  saves instead of reloading the page.
+    el.find('form').on("submit", function(evt) {
+        evt.preventDefault();
         this.doSetComment();
         this.modal.hide();
     }.bind(this));
