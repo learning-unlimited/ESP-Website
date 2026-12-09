@@ -195,9 +195,15 @@ class Run:
         self.page = main_page
         page.close()
 
-    def show_pdf(self, path, caption):
-        """Fetch a PDF the site makes, screenshot its first page and return its text (needs poppler-utils)."""
-        response = self.context.request.get(self.url(path))
+    def show_pdf(self, path, caption, form=None):
+        """Fetch a PDF the site makes (POSTing `form` if given), screenshot its first page and return its text
+        (needs poppler-utils)."""
+        if form:
+            token = next(c['value'] for c in self.context.cookies() if c['name'] == 'esp_csrftoken')
+            response = self.context.request.post(self.url(path), form=dict(form, csrfmiddlewaretoken=token),
+                                                 headers={'Referer': self.url(path)})
+        else:
+            response = self.context.request.get(self.url(path))
         if 'pdf' not in response.headers.get('content-type', ''):
             return None
         n = len(self.record['steps']) + 1

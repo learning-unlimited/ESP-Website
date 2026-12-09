@@ -231,8 +231,9 @@ Scenarios so far cover user accounts and login, and program initial setup.
    theme replaces the site's current one, so this too needs a disposable copy.
    The program setup scenarios build on each other (they all use the program
    that ``program_creation`` makes), so run that module as a whole; the
-   resource type and floating resource they add to Splash Dev are removed once
-   all the runs are done. The program management scenarios change the seeded
+   resource type and floating resource they add to Splash Dev, and the
+   settings they change on it so its copy can be recognised, are put back once
+   all the runs are done, and the tags of the program they delete are removed. The program management scenarios change the seeded
    Splash Dev program (moving, cancelling and re-approving classes, sending
    email to its teachers) and put most of it back afterwards, emptying the
    cache and the Ajax scheduler's change log as they do; the class they cancel
@@ -259,6 +260,15 @@ Scenarios so far cover user accounts and login, and program initial setup.
    moderator module on, sign teacher5 up as a moderator and assign them to
    sections, then take all of that back off, along with the slot of
    teacher5's availability they remove and X2's schedule, which they clear.
+   The student registration scenarios register a throwaway student
+   (``relstudent``), who is deleted with their registrations and records
+   when each one ends. While they need them, Splash Dev gets the lottery,
+   lunch, extra costs, credit card and financial aid modules, accounts and
+   line items, a sibling discount, fake Stripe keys (no card can be charged
+   with them), lunch periods and constraints, and a ``Student/Finaid``
+   deadline with the class registration deadlines closed; all of this, and
+   the class settings and lottery ``priority_limit`` they change, is put back
+   afterwards.
 
 4. Open ``/tmp/screens/report.html``. Each scenario is marked *Failed* (a
    check failed or the scenario stopped with an error, shown with its
@@ -272,6 +282,7 @@ or by ``parent > child`` when the text alone is ambiguous. Add ``themed=True``
 for pages whose look depends on the theme. The function gets a
 ``Run`` (see ``screens.py``) with ``login_as``, ``goto``, ``shot``, ``check``,
 ``manual`` (a step a person still has to do), ``note``, ``emails`` and
-``show_pdf``. Themed runs on the other themes come after everything else, so
-data several scenarios share is removed by a function marked ``@cleanup``,
-which runs once all the runs are done.
+``show_pdf`` (which can POST a form, for printables that pick users that
+way). Themed runs on the other themes come after everything else, so data
+several scenarios share is removed by a function marked ``@cleanup``, which
+runs once all the runs are done.

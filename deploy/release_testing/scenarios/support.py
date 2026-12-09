@@ -125,3 +125,22 @@ def temp_user(username, role, first='Release', last='Check'):
     finally:
         ESPUser.objects.filter(id=user.id).delete()
         flush_cache()
+
+
+@contextmanager
+def temp_student(username, prog, grade=10, profile=True):
+    """A new student in this grade; with `profile`, one whose profile for the program is already filled in."""
+    from django.utils import timezone
+    from esp.program.models import RegistrationProfile
+    from esp.users.models import ContactInfo, ESPUser, StudentInfo
+    with temp_user(username, 'Student', first='Student', last='Release') as student:
+        info = StudentInfo.objects.create(user=student, graduation_year=ESPUser.YOGFromGrade(
+            grade, ESPUser.program_schoolyear(prog)), dob=timezone.now().date().replace(year=timezone.now().year - grade - 6))
+        if profile:
+            guardian = ContactInfo.objects.create(user=student, first_name='Guardian', last_name='Release',
+                                                  e_mail='guardian@example.com', phone_day='555-0197')
+            RegistrationProfile.objects.create(user=student, program=prog, student_info=info,
+                                               contact_user=student.contactinfo_set.first(), contact_guardian=guardian,
+                                               contact_emergency=guardian, most_recent_profile=True)
+        flush_cache()
+        yield student

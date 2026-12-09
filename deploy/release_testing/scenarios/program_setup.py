@@ -25,11 +25,20 @@ def program(url):
 
 @cleanup
 def remove_template_additions():
-    """Take the resource type and floating resource added to the template program back off it."""
+    """Take the resource type, floating resource and distinctive settings added to the template program back off it."""
+    from esp.program.modules.base import ProgramModuleObj
+    from esp.program.modules.program_settings import ClassRegModuleInfo, StudentClassRegModuleInfo
     from esp.resources.models import Resource, ResourceType
+    from esp.tagdict.models import Tag
     old = program(TEMPLATE_URL)
     Resource.objects.filter(name='Release check cart', event__program=old).delete()
     ResourceType.objects.filter(name='Release check projector', program=old).delete()
+    saved = STATE.pop('template_settings', None)
+    if saved:
+        ClassRegModuleInfo.objects.filter(program=old).update(class_max_size=saved['class_max_size'])
+        StudentClassRegModuleInfo.objects.filter(program=old).update(priority_limit=saved['priority_limit'])
+        ProgramModuleObj.objects.filter(id=saved['module']).update(seq=saved['seq'], required_label=saved['label'])
+    Tag.objects.filter(key='release_check_marker').delete()
 
 
 def new_program(run):
@@ -116,11 +125,15 @@ def program_creation(run):
     from esp.program.modules.base import ProgramModuleObj
     from esp.tagdict.models import Tag
     old = program(TEMPLATE_URL)
+    marked = ProgramModuleObj.objects.filter(program=old).order_by('id').first()
+    STATE['template_settings'] = {
+        'class_max_size': ClassRegModuleInfo.objects.get(program=old).class_max_size,
+        'priority_limit': StudentClassRegModuleInfo.objects.get(program=old).priority_limit,
+        'module': marked.id, 'seq': marked.seq, 'label': marked.required_label}
     # Distinctive settings on the template program, so the copies can be recognised
     ClassRegModuleInfo.objects.filter(program=old).update(class_max_size=37)
     StudentClassRegModuleInfo.objects.filter(program=old).update(priority_limit=5)
     Tag.setTag('release_check_marker', target=old, value='copied-' + STAMP)
-    marked = ProgramModuleObj.objects.filter(program=old).order_by('id').first()
     ProgramModuleObj.objects.filter(id=marked.id).update(seq=987, required_label='Release check label')
 
     run.login_as('admin')
@@ -416,7 +429,9 @@ def catsflagsrecs(run):
 
 @scenario('Program deletion', 'Required deleting some "protected" resource request objects')
 def program_deletion(run):
+    from django.contrib.contenttypes.models import ContentType
     from esp.program.models import Program
+    from esp.tagdict.models import Tag
     new = new_program(run)
     run.login_as('admin')
     run.goto(f'/admin/program/program/{new.id}/delete/')
@@ -428,4 +443,6 @@ def program_deletion(run):
     submit(run, run.page.locator('#content input[type=submit]').first)
     run.shot('After confirming the deletion')
     run.check('The program is gone', not Program.objects.filter(id=new.id).exists())
+    # Tags point at programs without a foreign key, so deleting the program leaves its tags behind
+    Tag.objects.filter(content_type=ContentType.objects.get_for_model(Program), object_id=new.id).delete()
     STATE.pop('url', None)
