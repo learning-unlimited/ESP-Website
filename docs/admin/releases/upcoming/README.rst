@@ -37,7 +37,7 @@ The deadline is created default-open for new programs, and is backfilled default
 Declining Financial Aid
 =======================
 
-The financial aid application now has an "I don't need financial aid" button. Students who click it complete the financial aid step without submitting an application, and no financial aid email is sent for them. This means the Financial Aid Application module can now be made a required step without every student having to apply. Students who change their mind can still apply later.
+The financial aid application now has an "I don't need financial aid" button at the top. Students who click it complete the financial aid step without submitting an application, and no financial aid email is sent for them. This means the Financial Aid Application module can now be made a required step without every student having to apply. Students who change their mind can still apply later.
 
 Scheduling Check Legends
 ========================

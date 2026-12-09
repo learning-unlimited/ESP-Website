@@ -48,6 +48,15 @@ class FinancialAidDeclineTest(ProgramFrameworkTest):
         self.assertNotContains(response, "Don't need financial aid?")
         self.assertNotContains(response, "You've told us you don't need financial aid")
 
+    def test_decline_button_is_above_and_outside_the_application(self):
+        """So students see it first, and pressing Enter in the application
+        submits the application rather than declining."""
+        html = self.client.get(self.finaid_url, secure=True).content.decode()
+        decline_start = html.index('id="finaid-decline"')
+        decline_end = html.index('</form>', decline_start)
+        self.assertIn('name="submitform"', html[decline_start:decline_end])
+        self.assertLess(decline_end, html.index('name="application_form"'))
+
     def test_applying_replaces_a_decline(self):
         self._decline()
         self.client.post(self.finaid_url, {'household_income': '12345', 'submitform': 'Complete'})
