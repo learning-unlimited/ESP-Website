@@ -1,0 +1,76 @@
+"""Release checklist scenarios for deploy/release_testing/screens.py.
+
+Each module covers part of checklist.txt. A scenario is a function that takes
+a screens.Run, decorated with @scenario naming the checklist lines it covers:
+a line's text, or its parents' texts and its own joined by ' > ' where the
+text alone is ambiguous ('Timeslots > Import'). A line's text may be cut
+short with '...'. Scenarios run in MODULES order, then in definition order.
+"""
+
+import importlib
+import os
+import re
+
+MODULES = ['accounts', 'program_setup']
+CHECKLIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'checklist.txt')
+
+_registry = []
+
+
+def load_checklist(path=CHECKLIST):
+    """The checklist as a flat list of lines with their depth and parents."""
+    lines, group, parents = [], '', []
+    with open(path, encoding='utf-8') as f:
+        for raw in f:
+            if raw.startswith('## '):
+                group, parents = raw[3:].strip(), []
+                continue
+            m = re.match(r'^( *)\* (.+)$', raw.rstrip('\n'))
+            if not m:
+                continue
+            depth = len(m.group(1)) // 3
+            parents = parents[:depth]
+            line = {'id': f'L{len(lines) + 1}', 'group': group, 'depth': depth,
+                    'text': m.group(2).strip(), 'path': [p['text'] for p in parents]}
+            lines.append(line)
+            parents.append(line)
+    return lines
+
+
+def _matches(spec_part, text):
+    if spec_part.endswith('...'):
+        return text.startswith(spec_part[:-3])
+    return text == spec_part
+
+
+def resolve(spec, lines):
+    """The one checklist line a cover spec names."""
+    parts = [p.strip() for p in spec.split(' > ')]
+    found = [l for l in lines if len(l['path']) + 1 >= len(parts)
+             and all(_matches(p, t) for p, t in zip(parts, (l['path'] + [l['text']])[-len(parts):]))]
+    if len(found) != 1:
+        raise ValueError(f'Checklist spec {spec!r} matches {len(found)} lines')
+    return found[0]
+
+
+def scenario(*covers, title=None):
+    """Register a function as the scenario for one or more checklist lines."""
+    def wrap(func):
+        module = func.__module__.rsplit('.', 1)[-1]
+        _registry.append({'id': f'{module}.{func.__name__}', 'module': module, 'covers': covers,
+                          'title': title, 'func': func})
+        return func
+    return wrap
+
+
+def load_scenarios():
+    if not _registry:
+        for name in MODULES:
+            importlib.import_module(f'scenarios.{name}')
+        lines = load_checklist()
+        for sc in _registry:
+            sc['lines'] = [resolve(spec, lines)['id'] for spec in sc['covers']]
+            first = next(l for l in lines if l['id'] == sc['lines'][0])
+            sc['title'] = sc['title'] or first['text']
+    order = {m: i for i, m in enumerate(MODULES)}
+    return sorted(_registry, key=lambda s: order[s['module']])

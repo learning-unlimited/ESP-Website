@@ -1,7 +1,7 @@
-Release testing: URL inventory and browser crawl
-================================================
+Release testing: URL inventory, browser crawl and checklist screenshots
+=======================================================================
 
-Before a release, two tools help make sure every page gets looked at:
+Before a release, three tools help make sure every page gets looked at:
 
 - ``manage.py url_inventory`` lists every page on the site, who should be able
   to see it, and whether the crawl can visit it safely. Its CSV works as a
@@ -10,6 +10,10 @@ Before a release, two tools help make sure every page gets looked at:
   role (anonymous, student, teacher, volunteer, onsite, admin) in a real browser.
   It reports server errors, pages a role should or shouldn't have reached,
   JavaScript errors, broken assets, and a screenshot of each page.
+- ``deploy/release_testing/screens.py`` works through the manual release
+  checklist in a browser, item by item, and saves screenshots and database
+  checks for each one, so reviewers look at screenshots instead of setting up
+  each case by hand. See `Checklist screenshots`_.
 
 The crawl complements ``testAllViews`` (``esp/program/modules/tests/testallviews.py``),
 which checks every program module view as an admin through Django's test
@@ -171,3 +175,67 @@ Limitations
 The crawler's own tests run without Django::
 
   python -m pytest deploy/release_testing
+
+Checklist screenshots
+---------------------
+
+``deploy/release_testing/checklist.txt`` is the manual release checklist. Each
+scenario in ``deploy/release_testing/scenarios/`` covers one or more of its
+lines: it sets up what the item needs (a new program, a timeslot to import...),
+goes through it in the browser as the right user, screenshots the key steps,
+and checks the database (for example, that an imported classroom exists). The
+report lists every checklist line with its screenshots and checks, and marks
+the lines no scenario covers yet as "by hand".
+
+Scenarios so far cover user accounts and login, and program initial setup.
+
+.. warning::
+
+   Scenarios create accounts, change settings, send email and delete
+   programs. Run them only on a disposable copy seeded with
+   ``seed_dummy_data``, never on a site with real users' data. ``screens.py``
+   refuses hosts other than ``localhost``, and sites whose email isn't saved to
+   files unless given ``--allow-real-email``.
+
+1. Make a separate seeded database, and save its outgoing email to files by
+   adding this to ``esp/esp/local_settings.py``::
+
+     # Release screenshot runs: save outgoing email to files instead of sending it
+     if os.environ.get('ESP_EMAIL_FILE_PATH'):
+         EMAIL_BACKEND = 'django.core.mail.backends.filebased.EmailBackend'
+         EMAIL_FILE_PATH = os.environ['ESP_EMAIL_FILE_PATH']
+
+2. Set the same variables for the server and for ``screens.py``, so both use
+   that database. Give it its own memcached too: cached tags from another
+   database otherwise leak into its pages::
+
+     export DATABASE_NAME=esp_screens MEMCACHED_LOCATION=127.0.0.1:11212 \
+            ESP_EMAIL_FILE_PATH=/tmp/esp-screens-mail
+     memcached -d -p 11212
+     cd esp && ./manage.py migrate && ./manage.py seed_dummy_data
+     ./manage.py runserver 127.0.0.1:8001
+
+3. In another shell with the same variables and the site's Python
+   environment (with Playwright installed, as for the crawl)::
+
+     python deploy/release_testing/screens.py \
+         --base-url http://127.0.0.1:8001 --out /tmp/screens
+
+   ``--only accounts`` runs one module, and ``--only program_setup.deadlines``
+   one scenario; ``--list`` lists them. Results of partial runs are merged into
+   the existing report. ``--theme`` (default ``fruitsalad``) is loaded first if
+   the site has another theme. The program setup scenarios build on each
+   other (they all use the program that ``program_creation`` makes), so run
+   that module as a whole.
+
+4. Open ``/tmp/screens/report.html``. Each scenario is marked *Failed* (a
+   check failed or the scenario stopped with an error, shown with its
+   traceback) or *Review* (all checks passed; the screenshots still need a
+   look). The screenshots, not the checks, are the test: the checks only catch
+   what the scenario thought to look for.
+
+A scenario is a function in a module listed in ``scenarios/__init__.py``,
+registered with ``@scenario('checklist line', ...)``. Name a line by its text,
+or by ``parent > child`` when the text alone is ambiguous. The function gets a
+``Run`` (see ``screens.py``) with ``login_as``, ``goto``, ``shot``, ``check``,
+``manual`` (a step a person still has to do), ``note`` and ``emails``.
