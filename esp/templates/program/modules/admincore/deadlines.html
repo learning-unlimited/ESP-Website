@@ -57,7 +57,7 @@
     </button>
   </h3>
   <div id="deadlines-group-{{ forloop.counter }}" class="accordion-collapse collapse">
-  <div class="accordion-body">
+    <div class="accordion-body">
     <table class="table table-sm">
         <colgroup>
            <col span="1" width="30%">
@@ -114,7 +114,7 @@
         {% endfor %}
         </tbody>
     </table>
-  </div>
+    </div>
   </div>
 </div>
 {% endfor %}
@@ -156,7 +156,7 @@
     </button>
   </h3>
   <div id="existing-permissions" class="accordion-collapse collapse">
-  <div class="accordion-body">
+    <div class="accordion-body">
 <form method="post" action="/manage/{{ program.getUrlBase }}/deadlines" id="manage_perms_form">
 {{ perm_manage_form }}
 <input type="hidden" name="action" value="save_permissions">
@@ -215,7 +215,7 @@
     </tbody>
 </table>
 </form>
-  </div>
+    </div>
   </div>
 </div>
 </div>

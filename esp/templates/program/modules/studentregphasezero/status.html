@@ -107,7 +107,7 @@ td {
     </button>
   </h2>
   <div id="default-lottery" class="accordion-collapse collapse">
-  <div class="accordion-body">
+    <div class="accordion-body">
     (Do not do this unless you know what you are doing)<br/><br/>
     <form action="#" method="POST">
         <input type="hidden" name="mode" value="default">
@@ -139,7 +139,7 @@ td {
         {% elif invalid_grades %}title="Lottery can not be run with students with invalid grades" 
         {% elif not grade_caps %}title="The grade cap tag must be set to run the lottery" {% endif %}type="submit" style="float:none" value="Run Default Student Lottery Algorithm" />
     </form>
-  </div>
+    </div>
   </div>
 </div>
 
@@ -151,7 +151,7 @@ td {
     </button>
   </h2>
   <div id="manual-lottery" class="accordion-collapse collapse">
-  <div class="accordion-body">
+    <div class="accordion-body">
     (Do not do this unless you know what you are doing)<br/><br/>
     <form action="#" method="POST">
         <input type="hidden" name="mode" value="manual">
@@ -163,7 +163,7 @@ td {
         <input {% if lottery_run or invalid_grades %}disabled {% endif %}{% if lottery_run %}title="Lottery has already been run" 
         {% elif invalid_grades %}title="Lottery can not be run with students with invalid grades" {% endif %}type="submit" style="float:none" value="Run Manual Student Lottery" />
     </form>
-  </div>
+    </div>
   </div>
 </div>
 
@@ -175,14 +175,14 @@ td {
     </button>
   </h2>
   <div id="undo-lottery" class="accordion-collapse collapse">
-  <div class="accordion-body">
+    <div class="accordion-body">
     This will UNDO the student lottery, which will delete the winners group and remove any permissions that were created for the group. This can NOT be undone.<br/><br/>
     <form action="#" method="POST">
         <input type="hidden" name="mode" value="undo">
         <input type="checkbox" name="confirm" id="confirm_undo_checkbox">  <label for="confirm_undo_checkbox">I confirm that I would like to UNDO the student lottery.</label></br></br>
         <input type="submit" style="float:none" value="Undo the Student Lottery" />
     </form>
-  </div>
+    </div>
   </div>
 </div>
 {% endif %}
@@ -228,7 +228,7 @@ td {
     </button>
   </h2>
   <div id="add-lottery-student" class="accordion-collapse collapse">
-  <div class="accordion-body">
+    <div class="accordion-body">
     <table width=100% cellpadding="0" cellspacing="0" class="addstudent">
         <td width=46% class="option">
             <form action="#" method="POST">
@@ -287,7 +287,7 @@ td {
         </td>
         {% endif %}
     </table>
-  </div>
+    </div>
   </div>
 </div>
 
@@ -298,7 +298,7 @@ td {
     </button>
   </h2>
   <div id="remove-lottery-student" class="accordion-collapse collapse">
-  <div class="accordion-body">
+    <div class="accordion-body">
     <table width=50% cellpadding="0" cellspacing="0" class="addstudent" style="margin: auto;">
         <td width=46% class="option">
             <form action="#" method="POST">
@@ -319,7 +319,7 @@ td {
             </form>
         </td>
     </table>
-  </div>
+    </div>
   </div>
 </div>
 </div>

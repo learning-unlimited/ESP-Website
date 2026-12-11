@@ -43,7 +43,7 @@ Welcome to the program settings page for {{ program.niceName }}. This page lists
     </button>
   </h2>
   <div id="settings-{{ section }}" class="accordion-collapse collapse{% if open_section == section %} show{% endif %}">
-  <div class="accordion-body">
+    <div class="accordion-body">
   <div id="settings_form">
     <form action="/manage/{{ program.getUrlBase }}/settings/{{ section }}" method="post">
     {% autoescape off %}
@@ -100,7 +100,7 @@ Welcome to the program settings page for {{ program.niceName }}. This page lists
     </table>
   </form>
   </div>
-  </div>
+    </div>
   </div>
 </div>
 {% endfor %}

@@ -45,7 +45,7 @@ function deleteEmailRedirect() {
         </button>
       </h2>
       <div id="redirects-section" class="accordion-collapse collapse{% if open_section == "redirects" %} show{% endif %}">
-      <div class="accordion-body">
+        <div class="accordion-body">
 
     <form method="post">
     <input type="hidden" name="command" value="{% if redirect_form.instance.id %}edit{% else %}add{% endif %}" />
@@ -94,7 +94,7 @@ function deleteEmailRedirect() {
         </tr>
         {% endfor %}
     </table>
-      </div>
+        </div>
       </div>
     </div>
 
@@ -105,7 +105,7 @@ function deleteEmailRedirect() {
         </button>
       </h2>
       <div id="email-redirects-section" class="accordion-collapse collapse{% if open_section == "email_redirects" %} show{% endif %}">
-      <div class="accordion-body">
+        <div class="accordion-body">
 
     <form method="post">
     <input type="hidden" name="command" value="{% if email_redirect_form.instance.id %}edit{% else %}add{% endif %}" />
@@ -153,7 +153,7 @@ function deleteEmailRedirect() {
         </tr>
         {% endfor %}
     </table>
-      </div>
+        </div>
       </div>
     </div>
 

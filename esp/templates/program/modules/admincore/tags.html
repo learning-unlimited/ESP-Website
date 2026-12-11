@@ -75,7 +75,7 @@
       </button>
     </h2>
     <div id="tag-{{ fieldset.name }}" class="accordion-collapse collapse{% if open_section == fieldset.name %} show{% endif %}">
-    <div class="accordion-body">
+      <div class="accordion-body">
     {% autoescape off %}
     {% if fieldset.description %}
       <p class="description">{{ fieldset.description }}</p>
@@ -120,7 +120,7 @@
         </td>
       </tr>
     </table>
-    </div>
+      </div>
     </div>
   </div>
 {% endif %}
