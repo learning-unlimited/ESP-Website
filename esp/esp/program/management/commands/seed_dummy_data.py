@@ -17,6 +17,7 @@ Covers:
   resources: ResourceType, Resource, ResourceAssignment
   qsd: NavBarCategory, NavBarEntry, QuasiStaticData
   survey: QuestionType, Survey, Question, SurveyResponse, Answer
+  accounting: Account, LineItemType
   tags: Tag
 """
 
@@ -28,6 +29,7 @@ from django.contrib.sites.models import Site
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
+from django.utils.text import slugify
 from faker import Faker
 import phonenumbers
 import random
@@ -46,7 +48,8 @@ from esp.program.modules.program_settings import (
 from esp.program.modules.base import ProgramModuleObj
 from esp.cal.models import Event, EventType
 from esp.resources.models import Resource, ResourceType, ResourceAssignment
-from esp.accounting.controllers import GlobalAccountingController
+from esp.accounting.controllers import GlobalAccountingController, ProgramAccountingController
+from esp.accounting.models import Account
 from esp.program.setup import prepare_program, create_deadlines
 from esp.users.models import (
     ESPUser, StudentInfo, TeacherInfo, GuardianInfo,
@@ -126,7 +129,7 @@ class Command(BaseCommand):
                 teachers, sections = self._create_teachers(program, timeslots, classrooms)
                 self._backfill_section_durations(program)
                 students = self._create_students(program, sections, school)
-                self._create_volunteers(program, timeslots)
+                self._create_volunteers(program)
                 self._create_survey(program, teachers)
                 self._create_tags(program)
                 self._create_qsd(program, admin)
@@ -174,7 +177,10 @@ class Command(BaseCommand):
         resources = Resource.objects.filter(event__in=events)
         ResourceAssignment.objects.filter(resource__in=resources).delete()
         resources.delete()
-        events.delete()
+        # One at a time: Event compares by start time, so a bulk delete keeps
+        # only one of the events that start together
+        for event in events:
+            event.delete()
 
         surveys = Survey.objects.filter(program__in=programs)
         responses = SurveyResponse.objects.filter(survey__in=surveys)
@@ -229,18 +235,22 @@ class Command(BaseCommand):
     # ── lookup / reference data ───────────────────────────────────────────────
 
     def _seed_lookup_data(self):
-        for desc in ['Class Time Block', 'Open Block', 'Lunch', 'Setup', 'Teardown']:
+        for desc in ['Class Time Block', 'Open Block', 'Lunch', 'Setup', 'Teardown', 'Volunteer']:
             EventType.objects.get_or_create(description=desc)
 
-        for name, desc in [
-            ('Classroom',    'A standard classroom'),
-            ('Projector',    'LCD projector'),
-            ('Whiteboard',   'Whiteboard in room'),
-            ('Computer Lab', 'Room with computers'),
+        # Choices are pipe-delimited, like the ones esp.resources installs
+        for name, desc, choices in [
+            ('Classroom',    'A standard classroom', 'Lecture|Discussion|Outdoor|Lab|Open space'),
+            ('Projector',    'LCD projector',        'Yes'),
+            ('Whiteboard',   'Whiteboard in room',   'Yes'),
+            ('Computer Lab', 'Room with computers',  'Yes'),
         ]:
             ResourceType.objects.get_or_create(name=name, defaults=dict(
                 description=desc, consumable=False, priority_default=0,
-                only_one=False, attributes_dumped='[]', autocreated=False, hidden=False))
+                only_one=False, attributes_dumped=choices, autocreated=False, hidden=False))
+            # Earlier seeds stored '[]', which the class form offered as a choice
+            ResourceType.objects.filter(name=name, attributes_dumped='[]').update(
+                attributes_dumped=choices)
 
         for symbol, category, seq in SEED_CATEGORIES:
             ClassCategories.objects.get_or_create(symbol=symbol,
@@ -453,6 +463,7 @@ class Command(BaseCommand):
                 )
 
             self._create_deadlines(program, modules_qs)
+            self._create_accounting(program)
             programs.append(program)
         return programs
 
@@ -471,6 +482,22 @@ class Command(BaseCommand):
             teacher_reg_start=start, teacher_reg_end=end,
             program_modules=list(modules_qs)))
         create_deadlines(program, perms)
+
+    def _create_accounting(self, program):
+        """Set up the accounts and admission line item the program creation form would."""
+        pac = ProgramAccountingController(program)
+        # Like setup_accounts(), but account names are unique site-wide and another
+        # program may share this one's name; also keeps an edited account on re-runs
+        if pac.default_program_account() is None:
+            base = name = slugify(program.name)
+            suffix = 0
+            while Account.objects.filter(name=name).exists():
+                suffix += 1
+                name = '%s-%d-%d' % (base, program.id, suffix)
+            Account.objects.create(name=name, description='Main account', program=program)
+        # Skip programs that already have one, so re-runs don't undo a changed cost
+        if pac.default_admission_lineitemtype() is None:
+            pac.setup_lineitemtypes(0)
 
     # ── timeslots ─────────────────────────────────────────────────────────────
 
@@ -648,7 +675,7 @@ class Command(BaseCommand):
 
     # ── volunteers ────────────────────────────────────────────────────────────
 
-    def _create_volunteers(self, program, timeslots):
+    def _create_volunteers(self, program):
         volunteers = []
         for i in range(1, 4):
             username = f'volunteer{i}'
@@ -665,7 +692,24 @@ class Command(BaseCommand):
             self._make_reg_profile(user, program, contact_user=contact)
             volunteers.append(user)
 
-        for slot in timeslots:
+        # Earlier seeds asked for volunteers in class timeslots, which the
+        # sign-up grid leaves out when it groups shifts
+        VolunteerRequest.objects.filter(
+            program=program, timeslot__event_type__description='Class Time Block').delete()
+
+        # Shifts are 'Volunteer' events, as the shift form on /manage/.../volunteering
+        # makes them. Their start times differ from the class timeslots', since
+        # Event compares by start time.
+        et = EventType.objects.get(description='Volunteer')
+        for i, (start, minutes, desc) in enumerate([((8, 0), 60, 'Check-in'),
+                                                    ((9, 30), 150, 'Hallway help'),
+                                                    ((12, 30), 60, 'Lunch'),
+                                                    ((14, 0), 60, 'Clean-up')], 1):
+            start = datetime(2026, 3, 21, *start)
+            slot, _ = Event.objects.get_or_create(
+                program=program, event_type=et, name=f'Volunteer shift {i}',
+                defaults=dict(start=start, end=start + timedelta(minutes=minutes),
+                              short_description=desc, description=desc))
             req, _ = VolunteerRequest.objects.get_or_create(
                 program=program, timeslot=slot, defaults=dict(num_volunteers=2))
             for vol in random.sample(volunteers, random.randint(1, 2)):
