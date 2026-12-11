@@ -133,6 +133,9 @@ Bug Fixes
 - Opening a later step of a multi-step admin tool directly (for example from a bookmark or the browser's back button) now takes you back to the tool's first step instead of showing an error. This covers batch class registration, filter permissions, group texts, user groups, user records, mass deactivation and the communications panel. Errors from incomplete or out-of-date submissions of these tools, and from links to missing printable jobs, are no longer reported to the web team as server errors.
 - The onsite scrolling class list now crosses out classes that fill up (or are cancelled) while it scrolls, checking at the configured refresh interval, instead of showing them as open until the end of the scroll cycle.
 - The catalog's difficulty filter now lists the difficulty ratings (``*`` to ``****``) when the ``teacherreg_difficulty_choices`` tag isn't set, instead of "This Shouldn't Appear!" placeholders. An invalid tag value no longer stops the catalog filters from loading.
+- On the lunch period page during student registration, a lunch choice that can't be saved now shows its reason with that day's choices, instead of in a list of messages for every day above the form.
+- On the custom form builder, "Create from previous form" keeps the form being built if the copy fails, and shows an error message. A copy now also clears "Anonymous Form" when the copied form isn't anonymous.
+- On the nametag options page, a title edited under "Other" is kept when switching to "Blank".
 
 Developer Notes
 ===============
