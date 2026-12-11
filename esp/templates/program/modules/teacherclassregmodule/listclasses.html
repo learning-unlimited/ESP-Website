@@ -11,12 +11,9 @@ $j(function() {
         $j(this).closest(".multi-level").find(".dropdown-submenu > .dropdown-menu.show").not(submenu).removeClass("show");
         submenu.addClass("show");
     });
-    // Hovering another item closes a clicked submenu, so only one shows at a time
-    $j(document).on("mouseenter", ".multi-level .dropdown-submenu", function() {
-        var others = $j(this).siblings(".dropdown-submenu");
-        others.children(".dropdown-menu.show").removeClass("show");
-        // A clicked parent keeps focus, which also holds its submenu open
-        others.find(":focus").trigger("blur");
+    // Hovering or focusing another item closes a clicked submenu, so only one shows at a time
+    $j(document).on("mouseenter focusin", ".multi-level .dropdown-submenu", function() {
+        $j(this).siblings(".dropdown-submenu").children(".dropdown-menu.show").removeClass("show");
     });
     $j(document).on("hidden.bs.dropdown", "#student_links", function() {
         $j(this).find(".dropdown-submenu > .dropdown-menu.show").removeClass("show");
