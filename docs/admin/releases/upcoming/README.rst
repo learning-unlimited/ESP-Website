@@ -134,6 +134,7 @@ Bug Fixes
 - The theme editor no longer lists ``name`` and ``x`` as theme variables. They came from examples in SCSS comments; comments are now skipped when looking for variables.
 - On the teacher registration page, clicking "Class" or "Section N" in the "Student list options" menu opens its submenu, so the submenus can be used on touch screens.
 - The selected tab on the communications panel and other user list pages (such as "Basic list") is readable again in the fruitsalad theme, which had coloured its text the same as the tab.
+- The time grids and colour keys on the availability pages (teacher availability, class availability and volunteer sign-up) use black text again. They had taken the theme's text colour, which can be grey or light and hard to read on their light green, grey and blue backgrounds.
 
 Developer Notes
 ===============
