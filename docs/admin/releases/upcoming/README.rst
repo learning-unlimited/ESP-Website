@@ -105,6 +105,14 @@ styling, related fields (first and last name, city/state/ZIP, home and cell
 phone) sit side by side on wider screens and stack on phones, every address
 field has its own label, and fields with errors are highlighted.
 
+Collapsible Management Sections
+===============================
+
+The collapsible sections on the program settings, tag settings, deadlines,
+module management, resources, survey management, onsite attendance, lottery
+management, class categories and flags, and redirects pages now use the site's
+theme's accordion styling.
+
 Bug Fixes
 =========
 

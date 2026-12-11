@@ -7,7 +7,6 @@
 {% block stylesheets %}
 {{ block.super }}
 <link rel="stylesheet" type="text/css" href="/media/styles/forms.css" />
-<link rel="stylesheet" href="/media/styles/expand_display.css" type="text/css" />
 
 <style>
 #highcharts-placeholder {
@@ -39,9 +38,6 @@ table, th, td, .option {
 
 td {
     text-align: center;
-}
-.dsphead {
-    text-align: center !important;
 }
 </style>
 {% endblock %}
@@ -103,10 +99,15 @@ td {
 {% endif %}
 {% endautoescape %}
 
-<button class="dsphead">
-    <b><u>Run Default Student Lottery Algorithm:</u></b>
-</button>
-<div class="dspcont">
+<div class="accordion mb-3">
+<div class="accordion-item">
+  <h2 class="accordion-header">
+    <button type="button" class="accordion-button collapsed" data-bs-toggle="collapse" data-bs-target="#default-lottery" aria-expanded="false" aria-controls="default-lottery">
+      <b><u>Run Default Student Lottery Algorithm:</u></b>
+    </button>
+  </h2>
+  <div id="default-lottery" class="accordion-collapse collapse">
+    <div class="accordion-body">
     (Do not do this unless you know what you are doing)<br/><br/>
     <form action="#" method="POST">
         <input type="hidden" name="mode" value="default">
@@ -138,13 +139,19 @@ td {
         {% elif invalid_grades %}title="Lottery can not be run with students with invalid grades" 
         {% elif not grade_caps %}title="The grade cap tag must be set to run the lottery" {% endif %}type="submit" style="float:none" value="Run Default Student Lottery Algorithm" />
     </form>
+    </div>
+  </div>
 </div>
 
 
-<button class="dsphead">
-    <b><u>Run Manual Student Lottery:</u></b>
-</button>
-<div class="dspcont">
+<div class="accordion-item">
+  <h2 class="accordion-header">
+    <button type="button" class="accordion-button collapsed" data-bs-toggle="collapse" data-bs-target="#manual-lottery" aria-expanded="false" aria-controls="manual-lottery">
+      <b><u>Run Manual Student Lottery:</u></b>
+    </button>
+  </h2>
+  <div id="manual-lottery" class="accordion-collapse collapse">
+    <div class="accordion-body">
     (Do not do this unless you know what you are doing)<br/><br/>
     <form action="#" method="POST">
         <input type="hidden" name="mode" value="manual">
@@ -156,21 +163,30 @@ td {
         <input {% if lottery_run or invalid_grades %}disabled {% endif %}{% if lottery_run %}title="Lottery has already been run" 
         {% elif invalid_grades %}title="Lottery can not be run with students with invalid grades" {% endif %}type="submit" style="float:none" value="Run Manual Student Lottery" />
     </form>
+    </div>
+  </div>
 </div>
 
 {% if lottery_run %}
-<button class="dsphead">
-    <b><u>Undo the Student Lottery:</u></b>
-</button>
-<div class="dspcont">
+<div class="accordion-item">
+  <h2 class="accordion-header">
+    <button type="button" class="accordion-button collapsed" data-bs-toggle="collapse" data-bs-target="#undo-lottery" aria-expanded="false" aria-controls="undo-lottery">
+      <b><u>Undo the Student Lottery:</u></b>
+    </button>
+  </h2>
+  <div id="undo-lottery" class="accordion-collapse collapse">
+    <div class="accordion-body">
     This will UNDO the student lottery, which will delete the winners group and remove any permissions that were created for the group. This can NOT be undone.<br/><br/>
     <form action="#" method="POST">
         <input type="hidden" name="mode" value="undo">
         <input type="checkbox" name="confirm" id="confirm_undo_checkbox">  <label for="confirm_undo_checkbox">I confirm that I would like to UNDO the student lottery.</label></br></br>
         <input type="submit" style="float:none" value="Undo the Student Lottery" />
     </form>
+    </div>
+  </div>
 </div>
 {% endif %}
+</div>
 
 </center>
 
@@ -204,10 +220,15 @@ td {
 <br/><br/>
 {% endif %}
 
-<button class="dsphead">
-    <b><u>Manually Add a Student to the Lottery:</u></b>
-</button>
-<div class="dspcont">
+<div class="accordion mb-3">
+<div class="accordion-item">
+  <h2 class="accordion-header">
+    <button type="button" class="accordion-button collapsed" data-bs-toggle="collapse" data-bs-target="#add-lottery-student" aria-expanded="false" aria-controls="add-lottery-student">
+      <b><u>Manually Add a Student to the Lottery:</u></b>
+    </button>
+  </h2>
+  <div id="add-lottery-student" class="accordion-collapse collapse">
+    <div class="accordion-body">
     <table width=100% cellpadding="0" cellspacing="0" class="addstudent">
         <td width=46% class="option">
             <form action="#" method="POST">
@@ -266,12 +287,18 @@ td {
         </td>
         {% endif %}
     </table>
+    </div>
+  </div>
 </div>
 
-<button class="dsphead">
-    <b><u>Manually Remove a Student from the Lottery:</u></b>
-</button>
-<div class="dspcont">
+<div class="accordion-item">
+  <h2 class="accordion-header">
+    <button type="button" class="accordion-button collapsed" data-bs-toggle="collapse" data-bs-target="#remove-lottery-student" aria-expanded="false" aria-controls="remove-lottery-student">
+      <b><u>Manually Remove a Student from the Lottery:</u></b>
+    </button>
+  </h2>
+  <div id="remove-lottery-student" class="accordion-collapse collapse">
+    <div class="accordion-body">
     <table width=50% cellpadding="0" cellspacing="0" class="addstudent" style="margin: auto;">
         <td width=46% class="option">
             <form action="#" method="POST">
@@ -292,8 +319,10 @@ td {
             </form>
         </td>
     </table>
+    </div>
+  </div>
+</div>
 </div>
 
 {% include "program/modules/admincore/returnlink.html" %}
-<script type="text/javascript" src="/media/scripts/expand_display.js"></script>
 {% endblock %}
