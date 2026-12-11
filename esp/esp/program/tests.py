@@ -2052,6 +2052,7 @@ class SeedDummyDataTest(TestCase):
         # Account names are unique site-wide, so a name taken elsewhere must not stop the seeder
         Account.objects.filter(program=program).delete()
         Account.objects.create(name=slugify(program.name), description='Another program')
+        Account.objects.create(name='%s-%d-1' % (slugify(program.name), program.id), description='Another program')
         call_command('seed_dummy_data', verbosity=0)
         self.assertEqual(Account.objects.filter(program=program).count(), 1)
 

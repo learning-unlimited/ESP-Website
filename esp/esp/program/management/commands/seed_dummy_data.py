@@ -489,9 +489,11 @@ class Command(BaseCommand):
         # Like setup_accounts(), but account names are unique site-wide and another
         # program may share this one's name; also keeps an edited account on re-runs
         if pac.default_program_account() is None:
-            name = slugify(program.name)
-            if Account.objects.filter(name=name).exists():
-                name = '%s-%d' % (name, program.id)
+            base = name = slugify(program.name)
+            suffix = 0
+            while Account.objects.filter(name=name).exists():
+                suffix += 1
+                name = '%s-%d-%d' % (base, program.id, suffix)
             Account.objects.create(name=name, description='Main account', program=program)
         # Skip programs that already have one, so re-runs don't undo a changed cost
         if pac.default_admission_lineitemtype() is None:
