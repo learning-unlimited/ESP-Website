@@ -124,17 +124,9 @@ Bug Fixes
 - Charts (such as on the big board, onsite attendance, statistics, accounting and map pages) now load Highcharts' accessibility module, which adds keyboard navigation and screen reader descriptions and removes a Highcharts warning from the browser console.
 - Opening a later step of a multi-step admin tool directly (for example from a bookmark or the browser's back button) now takes you back to the tool's first step instead of showing an error. This covers batch class registration, filter permissions, group texts, user groups, user records, mass deactivation and the communications panel. Errors from incomplete or out-of-date submissions of these tools, and from links to missing printable jobs, are no longer reported to the web team as server errors.
 - The onsite scrolling class list now crosses out classes that fill up (or are cancelled) while it scrolls, checking at the configured refresh interval, instead of showing them as open until the end of the scroll cycle.
-- Status messages are shown once, in the site-wide message area, instead of twice on pages that also listed them (two-phase student registration, the grade change request form and the admin program dashboard). Error messages there now use the red error style.
 - On the lunch period page during student registration, a lunch choice that can't be saved now shows its reason with that day's choices, instead of in a list of messages for every day above the form.
-- The registration receipt boxes on the program settings page show the receipt text, instead of a Python value like ``b'<h2>Thank you!</h2>...'``. Saving the section without changing it no longer stores that value as the receipt.
-- "Go to teacher bio" on the user view page links to the bio of the teacher being viewed, instead of the bio of the admin viewing the page.
-- Page elements that start hidden and are shown by the page's scripts appear again. These include the colour key on the availability pages, a removed optional variable in the theme editor's "Add a variable" list, the "Create from previous form" controls and error messages on the custom form builder, the download legend on custom form results, the nametag options, the donation note on the extra costs page, the "Rendered" panel on survey import, and the check-in messages on the missing teachers page.
 - On the custom form builder, "Create from previous form" keeps the form being built if the copy fails, and shows an error message. A copy now also clears "Anonymous Form" when the copied form isn't anonymous.
 - On the nametag options page, a title edited under "Other" is kept when switching to "Blank".
-- The theme editor no longer lists ``name`` and ``x`` as theme variables. They came from examples in SCSS comments; comments are now skipped when looking for variables.
-- On the teacher registration page, clicking "Class" or "Section N" in the "Student list options" menu opens its submenu, so the submenus can be used on touch screens.
-- The selected tab on the communications panel and other user list pages (such as "Basic list") is readable again in the fruitsalad theme, which had coloured its text the same as the tab.
-- The time grids and colour keys on the availability pages (teacher availability, class availability and volunteer sign-up) use black text again. They had taken the theme's text colour, which can be grey or light and hard to read on their light green, grey and blue backgrounds.
 
 Developer Notes
 ===============
