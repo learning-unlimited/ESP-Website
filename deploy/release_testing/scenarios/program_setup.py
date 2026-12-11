@@ -54,10 +54,11 @@ def submit(run, locator):
 
 
 def open_step(run, title):
-    """Expand a collapsible section on the resources page."""
-    head = run.page.locator('button.dsphead', has_text=title)
-    if 'active' not in (head.get_attribute('class') or ''):
+    """Expand a collapsible section on the resources page (an expand display, or an accordion since #6063)."""
+    head = run.page.locator('button.dsphead, button.accordion-button', has_text=title).first
+    if 'active' not in (head.get_attribute('class') or '') and head.get_attribute('aria-expanded') != 'true':
         head.click()
+        run.page.wait_for_timeout(400)
 
 
 def select_all(locator):
@@ -87,8 +88,9 @@ def run_import(run, action, source_name, what, fill=None):
 
 
 def section(field):
-    """The collapsible section (.dspcont) holding an element."""
-    return field.locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " dspcont ")][1]')
+    """The collapsible section (.dspcont, or .accordion-collapse since #6063) holding an element."""
+    return field.locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " dspcont ")'
+                         ' or contains(concat(" ", @class, " "), " accordion-collapse ")][1]')
 
 
 def section_submit(field):

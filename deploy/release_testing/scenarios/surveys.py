@@ -79,9 +79,10 @@ def remove_release_surveys():
 
 def open_step(run, n):
     """Expand a step of the survey management page if it is closed."""
-    button = run.page.locator('button.dsphead', has_text=f'Step {n}')
-    if 'active' not in (button.get_attribute('class') or ''):
+    button = run.page.locator('button.dsphead, button.accordion-button', has_text=f'Step {n}').first
+    if 'active' not in (button.get_attribute('class') or '') and button.get_attribute('aria-expanded') != 'true':
         button.click()
+        run.page.wait_for_timeout(400)
 
 
 def question_form(run):
@@ -187,7 +188,7 @@ def create_teacher_survey(run):
               form.locator('[name=name]').evaluate('e => e.validity.valueMissing') and '/manage' in run.page.url)
     survey = create_survey(run, TEACHER_SURVEY, 'teach')
     run.require(f'"{TEACHER_SURVEY}" was made as a teacher survey', survey and survey.category == 'teach')
-    run.shot('The new survey in the list of surveys', locator=run.page.locator('.dspcont').first)
+    run.shot('The new survey in the list of surveys', locator=run.page.locator('.dspcont, .accordion-collapse').first)
 
     for seq, question in enumerate(TEACHER_QUESTIONS, 1):
         if question[1] == 'Labeled Numeric Rating':

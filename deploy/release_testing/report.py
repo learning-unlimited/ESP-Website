@@ -107,6 +107,14 @@ def heading(title, line_text, extra=''):
     return f'<h3>{shown}{extra}</h3>' if shown or extra else ''
 
 
+# The (run time, code) most results came from; set by write_report so re-run cards can say so
+_MAIN_RUN = None
+
+
+def run_of(r):
+    return (r.get('run_at'), r.get('code'))
+
+
 def card(r, line_text, tabbed=False):
     """One scenario run; in a theme tabset the title and box come from the tabset."""
     if tabbed:
@@ -114,6 +122,8 @@ def card(r, line_text, tabbed=False):
     else:
         theme = f' <span class="theme">{esc(r["theme"])} theme</span>' if r.get('theme') else ''
         out = [f'<div class="card" id="{esc(r["id"])}">{heading(r["title"], line_text, theme)}']
+    if _MAIN_RUN and run_of(r) != _MAIN_RUN and r.get('run_at'):
+        out.append(f'<p class="detail">Re-run {esc(r["run_at"])} against code {esc(r.get("code") or "?")}.</p>')
     if r['error']:
         out.append(f'<p class="bad">Stopped: {esc(r["error"])}</p>')
     if r['checks']:
@@ -152,7 +162,10 @@ def theme_tabs(runs, line_text):
 
 
 def write_report(data, path):
+    global _MAIN_RUN
     results = data['results']
+    run_counts = Counter(run_of(r) for r in results if r.get('run_at'))
+    _MAIN_RUN = run_counts.most_common(1)[0][0] if len(run_counts) > 1 else None
     lines = load_checklist()
     status = {l['id']: line_status(l, results) for l in lines}
     counts = Counter(status.values())
@@ -190,6 +203,12 @@ def write_report(data, path):
             body.append(theme_tabs(runs, l['text']) if len(runs) > 1 else card(runs[0], l['text']))
 
     code = f' · code {esc(data["code"])}' if data.get('code') else ''
+    when = f"Run {esc(data['generated_at'])} against {esc(data['base_url'])}{code}."
+    if _MAIN_RUN:
+        when = ('Results from several runs against a local seeded copy: '
+                + '; '.join(f'{n} run {esc(at)} against code {esc(c)}'
+                            for (at, c), n in sorted(run_counts.items(), key=lambda kv: kv[0][0] or '')) + '. '
+                'Cards from a later run say so.')
     page = f"""<title>Release Screenshots</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="claude:search" content="A release sign-off sheet for the ESP website: the manual release checklist, each line marked for review, failed or still to check by hand, with the screenshots and database checks a scripted browser run took for it. Like a QA test report or screenshot gallery.">
@@ -198,7 +217,7 @@ def write_report(data, path):
 <style>{CSS}</style>
 <div class="band"><div class="wrap">
 <h1>Release screenshots</h1>
-<p class="meta">Run {esc(data['generated_at'])} against {esc(data['base_url'])}{code}. Each covered line has the run's screenshots and checks, with a tab per theme for pages each theme draws differently; grey lines still need a person.</p>
+<p class="meta">{when} Each covered line has the run's screenshots and checks, with a tab per theme for pages each theme draws differently; grey lines still need a person.</p>
 <div class="tally"><div><b>{counts['review']}</b><span>lines to review</span></div><div><b>{counts['failed']}</b><span>failed</span></div><div><b>{counts['manual']}</b><span>still by hand</span></div><div><b>{len(results)}</b><span>scenario runs</span></div></div>
 <div class="key"><span><i class="s-review"></i>Screenshots to review</span><span><i class="s-failed"></i>A check failed or the scenario stopped</span><span><i class="s-manual"></i>Not covered: check by hand</span></div>
 <div class="map">{cells}</div>

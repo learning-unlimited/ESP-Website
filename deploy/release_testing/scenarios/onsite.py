@@ -189,8 +189,9 @@ def attendance(run):
         run.goto(f'{ONSITE}/attendance/{ts.id}?when={today_query()}')
         text = page.inner_text('body')
         run.shot(f'Attendance for the {ts.short_description} timeslot')
-        for button in page.locator('button.dsphead').all():
+        for button in page.locator('button.dsphead, button.accordion-button.collapsed').all():
             button.click()
+        page.wait_for_timeout(400)
         run.shot('The same page with its lists opened')
         run.check(f'The timeslot page lists {student.username} among those attending', student.last_name in
                   page.inner_text('body'), text[:300])

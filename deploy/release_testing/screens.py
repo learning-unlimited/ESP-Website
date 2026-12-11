@@ -115,9 +115,17 @@ class Run:
         return user
 
     def reveal(self, locator):
-        """Expand the collapsed ESP section (.dsphead/.dspcont) that holds an element."""
-        locator.first.evaluate("el => { const c = el.closest('.dspcont');"
-                               " if (c && !c.classList.contains('active')) c.previousElementSibling.click(); }")
+        """Expand the collapsed section that holds an element: an ESP expand display
+        (.dsphead/.dspcont) or, since #6063, a Bootstrap accordion."""
+        opened = locator.first.evaluate(
+            "el => { const c = el.closest('.dspcont');"
+            " if (c && !c.classList.contains('active')) { c.previousElementSibling.click(); return true; }"
+            " const a = el.closest('.accordion-collapse.collapse:not(.show)');"
+            " const b = a && document.querySelector('[aria-controls=\"' + a.id + '\"]');"
+            " if (b) { b.click(); return true; }"
+            " return false; }")
+        if opened:
+            locator.first.wait_for(state='visible')
         return locator
 
     # Evidence
@@ -350,11 +358,19 @@ def main(argv=None):
 
     data = {'generated_at': time.strftime('%Y-%m-%d %H:%M'), 'base_url': args.base_url,
             'code': code_version(args.esp_dir), 'results': results}
+    # Each result keeps when and on what code it ran, since a partial run mixes runs
+    for r in results:
+        r['run_at'], r['code'] = data['generated_at'], data['code']
     results_path = os.path.join(args.out, 'results.json')
     if only and os.path.exists(results_path):
         # A partial run replaces just its own scenarios in an earlier run's results
         with open(results_path, encoding='utf-8') as f:
-            earlier = {r['id']: r for r in json.load(f)['results']}
+            earlier_data = json.load(f)
+        earlier = {}
+        for r in earlier_data['results']:
+            r.setdefault('run_at', earlier_data.get('generated_at'))
+            r.setdefault('code', earlier_data.get('code'))
+            earlier[r['id']] = r
         earlier.update({r['id']: r for r in results})
         order = [run_id for _, _, run_id in plan(load_scenarios(), args.theme, themes)]
         data['results'] = sorted(earlier.values(), key=lambda r: order.index(r['id']) if r['id'] in order else 1e9)
