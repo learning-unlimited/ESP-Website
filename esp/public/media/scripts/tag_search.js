@@ -22,14 +22,29 @@
             button.classList.toggle("collapsed", !expanded);
             button.setAttribute("aria-expanded", expanded ? "true" : "false");
         }
-        if (content) {
-            content.classList.toggle("show", expanded);
+        if (!content) {
+            return;
+        }
+        // Bootstrap's transition end would overwrite the classes, so reapply after it.
+        if (content.classList.contains("collapsing")) {
+            content.dataset.pendingExpanded = expanded ? "true" : "false";
+            return;
+        }
+        delete content.dataset.pendingExpanded;
+        content.classList.toggle("show", expanded);
+    }
+
+    function applyPending(event) {
+        var pending = event.target.dataset.pendingExpanded;
+        if (pending !== undefined) {
+            setExpanded(event.target.closest(".accordion-item"), pending === "true");
         }
     }
 
+    // The button reflects the requested state even mid-transition; the panel does not.
     function isExpanded(item) {
-        var content = item.querySelector(".accordion-collapse");
-        return !!content && content.classList.contains("show");
+        var button = item.querySelector(".accordion-button");
+        return !!button && !button.classList.contains("collapsed");
     }
 
     function setVisible(item, visible) {
@@ -64,6 +79,23 @@
         var items = Array.prototype.slice.call(container.querySelectorAll(".accordion-item"));
         var status = document.getElementById("tag-search-status");
         var expandedBeforeSearch = null;
+
+        container.addEventListener("shown.bs.collapse", applyPending);
+        container.addEventListener("hidden.bs.collapse", applyPending);
+
+        // Closed or filtered-out categories and rows aren't rendered, so the browser can't
+        // show their validation errors; reveal the category holding the bad field.
+        container.addEventListener("invalid", function(event) {
+            var row = event.target.closest(ROW_SELECTOR);
+            var item = event.target.closest(".accordion-item");
+            if (row) {
+                row.style.display = "";
+            }
+            if (item) {
+                setVisible(item, true);
+                setExpanded(item, true);
+            }
+        }, true);
 
         window.initSearchFilter(INPUT_ID, LIST_ID, ROW_SELECTOR, {
             onFilter: function(query, $matched) {
