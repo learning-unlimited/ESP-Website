@@ -28,12 +28,15 @@ You can use this page to set up surveys for teachers or students of the program.
 Each step below is a form that you can expand or contract by clicking on the header. If you'd like to import a survey from a previous program, you can do that in Step 1.
 </p>
 
-<div id="program_form">
-    <button class="accordion-button{% if open_section != "survey" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#survey-section" aria-expanded="{% if open_section == "survey" %}true{% else %}false{% endif %}" aria-controls="survey-section">
-       <b>Step 1: Add Surveys</b> (click to expand/contract)
-    </button>
-
-     <div id="survey-section" class="accordion-collapse collapse{% if open_section == "survey" %} show{% endif %}">
+<div id="program_form" class="accordion mb-3">
+    <div class="accordion-item">
+      <h2 class="accordion-header">
+        <button type="button" class="accordion-button{% if open_section != "survey" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#survey-section" aria-expanded="{% if open_section == "survey" %}true{% else %}false{% endif %}" aria-controls="survey-section">
+          <b>Step 1: Add Surveys</b>
+        </button>
+      </h2>
+      <div id="survey-section" class="accordion-collapse collapse{% if open_section == "survey" %} show{% endif %}">
+      <div class="accordion-body">
     <form method="post" action="/manage/{{ program.url }}/surveys/manage?obj=survey&op=import">
     <table align="center" cellpadding="0" cellspacing="0" width="100%">
         <tr><th colspan="2">Import a survey from a previous program</th></tr>
@@ -74,12 +77,17 @@ Each step below is a form that you can expand or contract by clicking on the hea
         {% endfor %}
         </table></td></tr>
     </table>
+      </div>
+      </div>
     </div>
-    <button class="accordion-button{% if open_section != "question" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#question-section" aria-expanded="{% if open_section == "question" %}true{% else %}false{% endif %}" aria-controls="question-section">
-       <b>Step 2: Add Questions</b> (click to expand/contract)
-    </button>
-
-     <div id="question-section" class="accordion-collapse collapse{% if open_section == "question" %} show{% endif %}">
+    <div class="accordion-item">
+      <h2 class="accordion-header">
+        <button type="button" class="accordion-button{% if open_section != "question" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#question-section" aria-expanded="{% if open_section == "question" %}true{% else %}false{% endif %}" aria-controls="question-section">
+          <b>Step 2: Add Questions</b>
+        </button>
+      </h2>
+      <div id="question-section" class="accordion-collapse collapse{% if open_section == "question" %} show{% endif %}">
+      <div class="accordion-body">
     <form method="post" action="/manage/{{ program.url }}/surveys/csv_import" enctype="multipart/form-data">
         <table align="center" cellpadding="0" cellspacing="0" width="100%">
             <tr><th colspan="2">Import questions from a CSV file</th></tr>
@@ -170,6 +178,8 @@ Each step below is a form that you can expand or contract by clicking on the hea
         {% endfor %}
         </table></td></tr>
     </table>
+      </div>
+      </div>
     </div>
 </div>
 

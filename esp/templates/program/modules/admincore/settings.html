@@ -34,12 +34,16 @@ Welcome to the program settings page for {{ program.niceName }}. This page lists
 {% inline_program_qsd_block program "manage:settings" %}
 {% end_inline_program_qsd_block %}
 
+<div class="accordion mb-3">
 {% for title, section, form in forms %}
-<button class="accordion-button{% if open_section != section %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#settings-{{ section }}" aria-expanded="{% if open_section == section %}true{% else %}false{% endif %}" aria-controls="settings-{{ section }}">
-   <b>{{ title }}</b> (click to expand/collapse)
-</button>
-
-<div id="settings-{{ section }}" class="accordion-collapse collapse{% if open_section == section %} show{% endif %}">
+<div class="accordion-item">
+  <h2 class="accordion-header">
+    <button type="button" class="accordion-button{% if open_section != section %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#settings-{{ section }}" aria-expanded="{% if open_section == section %}true{% else %}false{% endif %}" aria-controls="settings-{{ section }}">
+      <b>{{ title }}</b>
+    </button>
+  </h2>
+  <div id="settings-{{ section }}" class="accordion-collapse collapse{% if open_section == section %} show{% endif %}">
+  <div class="accordion-body">
   <div id="settings_form">
     <form action="/manage/{{ program.getUrlBase }}/settings/{{ section }}" method="post">
     {% autoescape off %}
@@ -96,8 +100,11 @@ Welcome to the program settings page for {{ program.niceName }}. This page lists
     </table>
   </form>
   </div>
+  </div>
+  </div>
 </div>
 {% endfor %}
+</div>
 
 <script src="/media/scripts/program/modules/modulequestions.js"></script>
 

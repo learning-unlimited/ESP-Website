@@ -65,13 +65,17 @@
 </div>
 {% endif %}
 {% endautoescape %}
+<div class="accordion mb-3">
 {% for fieldset in form.fieldsets %}
 {% if fieldset.name in categories %}
-  <button type="button" class="accordion-button{% if open_section != fieldset.name %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#tag-{{ fieldset.name }}" aria-expanded="{% if open_section == fieldset.name %}true{% else %}false{% endif %}" aria-controls="tag-{{ fieldset.name }}">
-     <b>{{ fieldset.legend }}</b> (click to expand/contract)
-  </button>
-
-  <div id="tag-{{ fieldset.name }}" class="accordion-collapse collapse{% if open_section == fieldset.name %} show{% endif %}">
+  <div class="accordion-item">
+    <h2 class="accordion-header">
+      <button type="button" class="accordion-button{% if open_section != fieldset.name %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#tag-{{ fieldset.name }}" aria-expanded="{% if open_section == fieldset.name %}true{% else %}false{% endif %}" aria-controls="tag-{{ fieldset.name }}">
+        <b>{{ fieldset.legend }}</b>
+      </button>
+    </h2>
+    <div id="tag-{{ fieldset.name }}" class="accordion-collapse collapse{% if open_section == fieldset.name %} show{% endif %}">
+    <div class="accordion-body">
     {% autoescape off %}
     {% if fieldset.description %}
       <p class="description">{{ fieldset.description }}</p>
@@ -116,9 +120,12 @@
         </td>
       </tr>
     </table>
+    </div>
+    </div>
   </div>
 {% endif %}
 {% endfor %}
+</div>
 </div>
 </form>
 

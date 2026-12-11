@@ -36,13 +36,16 @@ function deleteEmailRedirect() {
 <p>Welcome to the redirect management page. Here you can create, edit, and delete <b>URL redirects</b> which redirect users from one URL to another and
 <b>email redirects</b> which redirect emails sent to a custom or real email address on your domain to one or more real email addresses on any domain.</p>
 
-<div id="program_form">
+<div id="program_form" class="accordion mb-3">
 
-    <button class="accordion-button{% if open_section != "redirects" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#redirects-section" aria-expanded="{% if open_section == "redirects" %}true{% else %}false{% endif %}" aria-controls="redirects-section">
-       <b>URL Redirects</b> (click to expand/contract)
-    </button>
-
-     <div id="redirects-section" class="accordion-collapse collapse{% if open_section == "redirects" %} show{% endif %}">
+    <div class="accordion-item">
+      <h2 class="accordion-header">
+        <button type="button" class="accordion-button{% if open_section != "redirects" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#redirects-section" aria-expanded="{% if open_section == "redirects" %}true{% else %}false{% endif %}" aria-controls="redirects-section">
+          <b>URL Redirects</b>
+        </button>
+      </h2>
+      <div id="redirects-section" class="accordion-collapse collapse{% if open_section == "redirects" %} show{% endif %}">
+      <div class="accordion-body">
 
     <form method="post">
     <input type="hidden" name="command" value="{% if redirect_form.instance.id %}edit{% else %}add{% endif %}" />
@@ -91,13 +94,18 @@ function deleteEmailRedirect() {
         </tr>
         {% endfor %}
     </table>
+      </div>
+      </div>
     </div>
 
-    <button class="accordion-button{% if open_section != "email_redirects" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#email-redirects-section" aria-expanded="{% if open_section == "email_redirects" %}true{% else %}false{% endif %}" aria-controls="email-redirects-section">
-       <b>Email Redirects</b> (click to expand/contract)
-    </button>
-
-     <div id="email-redirects-section" class="accordion-collapse collapse{% if open_section == "email_redirects" %} show{% endif %}">
+    <div class="accordion-item">
+      <h2 class="accordion-header">
+        <button type="button" class="accordion-button{% if open_section != "email_redirects" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#email-redirects-section" aria-expanded="{% if open_section == "email_redirects" %}true{% else %}false{% endif %}" aria-controls="email-redirects-section">
+          <b>Email Redirects</b>
+        </button>
+      </h2>
+      <div id="email-redirects-section" class="accordion-collapse collapse{% if open_section == "email_redirects" %} show{% endif %}">
+      <div class="accordion-body">
 
     <form method="post">
     <input type="hidden" name="command" value="{% if email_redirect_form.instance.id %}edit{% else %}add{% endif %}" />
@@ -145,6 +153,8 @@ function deleteEmailRedirect() {
         </tr>
         {% endfor %}
     </table>
+      </div>
+      </div>
     </div>
 
 </div>

@@ -56,13 +56,16 @@ $j(document).ready(initialize);
 <p>This page is for adding, removing, and editing website-wide Class Categories, Flag Types, and Record Types. Note that new categories and flag types will not automatically populate into existing programs.
 You will need to use the main settings page for a specific program to modify which of the categories and flag types below will be available for teachers and admins (respectively) for that program.</p>
 
-<div id="program_form">
+<div id="program_form" class="accordion mb-3">
 
-    <button class="accordion-button{% if open_section != "categories" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#categories-section" aria-expanded="{% if open_section == "categories" %}true{% else %}false{% endif %}" aria-controls="categories-section">
-       <b>Class Categories</b> (click to expand/contract)
-    </button>
-
-     <div id="categories-section" class="accordion-collapse collapse{% if open_section == "categories" %} show{% endif %}">
+    <div class="accordion-item">
+      <h2 class="accordion-header">
+        <button type="button" class="accordion-button{% if open_section != "categories" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#categories-section" aria-expanded="{% if open_section == "categories" %}true{% else %}false{% endif %}" aria-controls="categories-section">
+          <b>Class Categories</b>
+        </button>
+      </h2>
+      <div id="categories-section" class="accordion-collapse collapse{% if open_section == "categories" %} show{% endif %}">
+      <div class="accordion-body">
 
     <p>Teachers choose categories for their classes when they register them. These categories are then displayed in schedules, catalogs, etc.
     The following class <b>categories</b> are available to use for your programs. You can add another category or edit an existing one using the form below.
@@ -117,13 +120,18 @@ You will need to use the main settings page for a specific program to modify whi
         </tr>
         {% endfor %}
     </table>
+      </div>
+      </div>
     </div>
 
-    <button class="accordion-button{% if open_section != "flagtypes" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#flagtypes-section" aria-expanded="{% if open_section == "flagtypes" %}true{% else %}false{% endif %}" aria-controls="flagtypes-section">
-       <b>Class Flag Types</b> (click to expand/contract)
-    </button>
-
-     <div id="flagtypes-section" class="accordion-collapse collapse{% if open_section == "flagtypes" %} show{% endif %}">
+    <div class="accordion-item">
+      <h2 class="accordion-header">
+        <button type="button" class="accordion-button{% if open_section != "flagtypes" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#flagtypes-section" aria-expanded="{% if open_section == "flagtypes" %}true{% else %}false{% endif %}" aria-controls="flagtypes-section">
+          <b>Class Flag Types</b>
+        </button>
+      </h2>
+      <div id="flagtypes-section" class="accordion-collapse collapse{% if open_section == "flagtypes" %} show{% endif %}">
+      <div class="accordion-body">
 
     <p>Flags allow you to annotate classes with particular information (e.g., classroom needs, needs further review).
     The following flag <b>types</b> are available to use for your programs. You can add another flag type or edit an existing one using the form below.
@@ -184,13 +192,18 @@ You will need to use the main settings page for a specific program to modify whi
         </tr>
         {% endfor %}
     </table>
+      </div>
+      </div>
     </div>
     
-    <button class="accordion-button{% if open_section != "recordtypes" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#recordtypes-section" aria-expanded="{% if open_section == "recordtypes" %}true{% else %}false{% endif %}" aria-controls="recordtypes-section">
-       <b>Record Types</b> (click to expand/contract)
-    </button>
-
-     <div id="recordtypes-section" class="accordion-collapse collapse{% if open_section == "recordtypes" %} show{% endif %}">
+    <div class="accordion-item">
+      <h2 class="accordion-header">
+        <button type="button" class="accordion-button{% if open_section != "recordtypes" %} collapsed{% endif %}" data-bs-toggle="collapse" data-bs-target="#recordtypes-section" aria-expanded="{% if open_section == "recordtypes" %}true{% else %}false{% endif %}" aria-controls="recordtypes-section">
+          <b>Record Types</b>
+        </button>
+      </h2>
+      <div id="recordtypes-section" class="accordion-collapse collapse{% if open_section == "recordtypes" %} show{% endif %}">
+      <div class="accordion-body">
 
     <p>Records allow you to mark that a user has performed some action (e.g., checked into a program or took a survey) at a specific time.
     The following record <b>types</b> are available to use for your programs (many of which are built-in). You can add another record type or edit an existing one using the form below.
@@ -244,6 +257,8 @@ You will need to use the main settings page for a specific program to modify whi
         </tr>
         {% endfor %}
     </table>
+      </div>
+      </div>
     </div>
 
 </div>

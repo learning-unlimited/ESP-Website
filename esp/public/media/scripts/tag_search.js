@@ -13,39 +13,38 @@
     var LIST_ID = "tag-list";
     var ROW_SELECTOR = ".tag-row";
 
-    // Each category is a Bootstrap accordion: an .accordion-button followed by
-    // its .accordion-collapse panel. Set the expanded/collapsed state directly
-    // (toggling "show" on the panel and "collapsed"/aria-expanded on the button)
-    // rather than synthesizing clicks, which would toggle whichever state a
-    // category happens to be in. Keeping the "show" class in sync also means a
-    // later manual click still toggles in the expected direction.
-    function setExpanded(head, expanded) {
-        var content = head.nextElementSibling;
-        head.classList.toggle("collapsed", !expanded);
-        head.setAttribute("aria-expanded", expanded ? "true" : "false");
+    // Set state directly rather than synthesizing clicks, which would toggle
+    // whichever state a category happens to be in.
+    function setExpanded(item, expanded) {
+        var button = item.querySelector(".accordion-button");
+        var content = item.querySelector(".accordion-collapse");
+        if (button) {
+            button.classList.toggle("collapsed", !expanded);
+            button.setAttribute("aria-expanded", expanded ? "true" : "false");
+        }
         if (content) {
             content.classList.toggle("show", expanded);
         }
     }
 
-    function setVisible(head, visible) {
-        var content = head.nextElementSibling;
-        head.style.display = visible ? "" : "none";
-        if (content) {
-            content.style.display = visible ? "" : "none";
-        }
+    function isExpanded(item) {
+        var content = item.querySelector(".accordion-collapse");
+        return !!content && content.classList.contains("show");
     }
 
-    function headsWithMatches($matched) {
-        var heads = [];
+    function setVisible(item, visible) {
+        item.style.display = visible ? "" : "none";
+    }
+
+    function itemsWithMatches($matched) {
+        var items = [];
         $matched.each(function() {
-            var content = this.closest(".accordion-collapse");
-            var head = content && content.previousElementSibling;
-            if (head && heads.indexOf(head) === -1) {
-                heads.push(head);
+            var item = this.closest(".accordion-item");
+            if (item && items.indexOf(item) === -1) {
+                items.push(item);
             }
         });
-        return heads;
+        return items;
     }
 
     function describe(count) {
@@ -62,17 +61,17 @@
             return;
         }
 
-        var heads = Array.prototype.slice.call(container.querySelectorAll(".accordion-button"));
+        var items = Array.prototype.slice.call(container.querySelectorAll(".accordion-item"));
         var status = document.getElementById("tag-search-status");
         var expandedBeforeSearch = null;
 
         window.initSearchFilter(INPUT_ID, LIST_ID, ROW_SELECTOR, {
             onFilter: function(query, $matched) {
                 if (!query) {
-                    heads.forEach(function(head, i) {
-                        setVisible(head, true);
+                    items.forEach(function(item, i) {
+                        setVisible(item, true);
                         if (expandedBeforeSearch) {
-                            setExpanded(head, expandedBeforeSearch[i]);
+                            setExpanded(item, expandedBeforeSearch[i]);
                         }
                     });
                     expandedBeforeSearch = null;
@@ -83,16 +82,14 @@
                 }
 
                 if (!expandedBeforeSearch) {
-                    expandedBeforeSearch = heads.map(function(head) {
-                        return !head.classList.contains("collapsed");
-                    });
+                    expandedBeforeSearch = items.map(isExpanded);
                 }
 
-                var matchedHeads = headsWithMatches($matched);
-                heads.forEach(function(head) {
-                    var hasMatch = matchedHeads.indexOf(head) !== -1;
-                    setVisible(head, hasMatch);
-                    setExpanded(head, hasMatch);
+                var matchedItems = itemsWithMatches($matched);
+                items.forEach(function(item) {
+                    var hasMatch = matchedItems.indexOf(item) !== -1;
+                    setVisible(item, hasMatch);
+                    setExpanded(item, hasMatch);
                 });
 
                 if (status) {

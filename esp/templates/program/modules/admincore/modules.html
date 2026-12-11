@@ -247,11 +247,15 @@
 </div>
 
 <br/>
-<button class="accordion-button collapsed" data-bs-toggle="collapse" data-bs-target="#reset-modules" aria-expanded="false" aria-controls="reset-modules">
-   <b>Reset Modules to Defaults</b> (click to expand/collapse)
-</button>
-
-<div id="reset-modules" class="accordion-collapse collapse">
+<div class="accordion mb-3">
+<div class="accordion-item">
+  <h2 class="accordion-header">
+    <button type="button" class="accordion-button collapsed" data-bs-toggle="collapse" data-bs-target="#reset-modules" aria-expanded="false" aria-controls="reset-modules">
+      <b>Reset Modules to Defaults</b>
+    </button>
+  </h2>
+  <div id="reset-modules" class="accordion-collapse collapse">
+  <div class="accordion-body">
 <form action="/manage/{{ program.getUrlBase }}/modules/" method="post">
     {% csrf_token %}
     <center>
@@ -262,6 +266,9 @@
         <input class="btn btn-primary" type="submit" value="Reset Modules"/>
     </center>
 </form>
+  </div>
+  </div>
+</div>
 </div>
 
 

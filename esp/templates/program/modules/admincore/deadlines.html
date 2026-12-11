@@ -48,11 +48,16 @@
 {{ manage_form }}
 <input type="hidden" name="action" value="save_deadlines">
 
+<div class="accordion mb-3">
 {% for group, perm_types in deadlines.items %}
-<button type="button" class="accordion-button collapsed" data-bs-toggle="collapse" data-bs-target="#deadlines-group-{{ forloop.counter }}" aria-expanded="false" aria-controls="deadlines-group-{{ forloop.counter }}">
-   <b>Deadlines for {{ group }}s</b> (click to expand/contract)
-</button>
-<div id="deadlines-group-{{ forloop.counter }}" class="accordion-collapse collapse">
+<div class="accordion-item">
+  <h3 class="accordion-header">
+    <button type="button" class="accordion-button collapsed" data-bs-toggle="collapse" data-bs-target="#deadlines-group-{{ forloop.counter }}" aria-expanded="false" aria-controls="deadlines-group-{{ forloop.counter }}">
+      <b>Deadlines for {{ group }}s</b>
+    </button>
+  </h3>
+  <div id="deadlines-group-{{ forloop.counter }}" class="accordion-collapse collapse">
+  <div class="accordion-body">
     <table class="table table-sm">
         <colgroup>
            <col span="1" width="30%">
@@ -109,8 +114,11 @@
         {% endfor %}
         </tbody>
     </table>
+  </div>
+  </div>
 </div>
 {% endfor %}
+</div>
 {% endautoescape %}
 
 </form>
@@ -140,10 +148,15 @@
 <a name="permissions"></a>
 <h2>Permissions (for individual users and filters)</h2>
 
-<button type="button" class="accordion-button collapsed" data-bs-toggle="collapse" data-bs-target="#existing-permissions" aria-expanded="false" aria-controls="existing-permissions">
-   <b>Existing Permissions</b> (click to expand/contract)
-</button>
-<div id="existing-permissions" class="accordion-collapse collapse">
+<div class="accordion mb-3">
+<div class="accordion-item">
+  <h3 class="accordion-header">
+    <button type="button" class="accordion-button collapsed" data-bs-toggle="collapse" data-bs-target="#existing-permissions" aria-expanded="false" aria-controls="existing-permissions">
+      <b>Existing Permissions</b>
+    </button>
+  </h3>
+  <div id="existing-permissions" class="accordion-collapse collapse">
+  <div class="accordion-body">
 <form method="post" action="/manage/{{ program.getUrlBase }}/deadlines" id="manage_perms_form">
 {{ perm_manage_form }}
 <input type="hidden" name="action" value="save_permissions">
@@ -202,6 +215,9 @@
     </tbody>
 </table>
 </form>
+  </div>
+  </div>
+</div>
 </div>
 
 <form method="post" action="/manage/{{ program.getUrlBase }}/deadlines" id="create_perm_form">

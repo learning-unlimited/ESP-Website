@@ -201,3 +201,8 @@ input.hasDatepicker {
 #theme_editor_accordion .collapse.show {
     display: block;
 }
+
+// Open with the time-reverse of the closing curve so tall panels reveal as smoothly as they close.
+.accordion-header:has(> .accordion-button:not(.collapsed)) + .accordion-collapse.collapsing {
+    transition-timing-function: cubic-bezier(0.75, 0, 0.75, 0.9);
+}
