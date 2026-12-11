@@ -8,6 +8,7 @@ function SectionCommentDialog(el, sections) {
     this.el = el;
     this.dialog = el.dialog({
         autoOpen: false,
+        title: "Set Comment",
         height: 200,
         width: 450,
         modal: true,
@@ -24,6 +25,12 @@ function SectionCommentDialog(el, sections) {
             this.el.find('form')[0].reset();
         }.bind(this),
     });
+    //  Enter in the comment field submits the form; save instead of reloading.
+    el.find('form').on("submit", function(evt) {
+        evt.preventDefault();
+        this.doSetComment();
+        this.dialog.dialog("close");
+    }.bind(this));
     this.sections = sections;
 
     /**

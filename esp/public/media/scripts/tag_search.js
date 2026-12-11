@@ -13,38 +13,53 @@
     var LIST_ID = "tag-list";
     var ROW_SELECTOR = ".tag-row";
 
-    // expand_display.js expands a category by adding the "active" class and
-    // setting an inline max-height (.dspcont is max-height: 0 by default), so
-    // set that state directly rather than synthesizing clicks, which would
-    // toggle whichever state a category happens to be in.
-    function setExpanded(head, expanded) {
-        var content = head.nextElementSibling;
-        head.classList.toggle("active", expanded);
+    // Set state directly rather than synthesizing clicks, which would toggle
+    // whichever state a category happens to be in.
+    function setExpanded(item, expanded) {
+        var button = item.querySelector(".accordion-button");
+        var content = item.querySelector(".accordion-collapse");
+        if (button) {
+            button.classList.toggle("collapsed", !expanded);
+            button.setAttribute("aria-expanded", expanded ? "true" : "false");
+        }
         if (!content) {
             return;
         }
-        content.classList.toggle("active", expanded);
-        content.style.maxHeight = expanded ? "none" : "";
+        // Bootstrap's transition end would overwrite the classes, so reapply after it.
+        if (content.classList.contains("collapsing")) {
+            content.dataset.pendingExpanded = expanded ? "true" : "false";
+            return;
+        }
+        delete content.dataset.pendingExpanded;
+        content.classList.toggle("show", expanded);
     }
 
-    function setVisible(head, visible) {
-        var content = head.nextElementSibling;
-        head.style.display = visible ? "" : "none";
-        if (content) {
-            content.style.display = visible ? "" : "none";
+    function applyPending(event) {
+        var pending = event.target.dataset.pendingExpanded;
+        if (pending !== undefined) {
+            setExpanded(event.target.closest(".accordion-item"), pending === "true");
         }
     }
 
-    function headsWithMatches($matched) {
-        var heads = [];
+    // The button reflects the requested state even mid-transition; the panel does not.
+    function isExpanded(item) {
+        var button = item.querySelector(".accordion-button");
+        return !!button && !button.classList.contains("collapsed");
+    }
+
+    function setVisible(item, visible) {
+        item.style.display = visible ? "" : "none";
+    }
+
+    function itemsWithMatches($matched) {
+        var items = [];
         $matched.each(function() {
-            var content = this.closest(".dspcont");
-            var head = content && content.previousElementSibling;
-            if (head && heads.indexOf(head) === -1) {
-                heads.push(head);
+            var item = this.closest(".accordion-item");
+            if (item && items.indexOf(item) === -1) {
+                items.push(item);
             }
         });
-        return heads;
+        return items;
     }
 
     function describe(count) {
@@ -61,17 +76,34 @@
             return;
         }
 
-        var heads = Array.prototype.slice.call(container.querySelectorAll(".dsphead"));
+        var items = Array.prototype.slice.call(container.querySelectorAll(".accordion-item"));
         var status = document.getElementById("tag-search-status");
         var expandedBeforeSearch = null;
+
+        container.addEventListener("shown.bs.collapse", applyPending);
+        container.addEventListener("hidden.bs.collapse", applyPending);
+
+        // Closed or filtered-out categories and rows aren't rendered, so the browser can't
+        // show their validation errors; reveal the category holding the bad field.
+        container.addEventListener("invalid", function(event) {
+            var row = event.target.closest(ROW_SELECTOR);
+            var item = event.target.closest(".accordion-item");
+            if (row) {
+                row.style.display = "";
+            }
+            if (item) {
+                setVisible(item, true);
+                setExpanded(item, true);
+            }
+        }, true);
 
         window.initSearchFilter(INPUT_ID, LIST_ID, ROW_SELECTOR, {
             onFilter: function(query, $matched) {
                 if (!query) {
-                    heads.forEach(function(head, i) {
-                        setVisible(head, true);
+                    items.forEach(function(item, i) {
+                        setVisible(item, true);
                         if (expandedBeforeSearch) {
-                            setExpanded(head, expandedBeforeSearch[i]);
+                            setExpanded(item, expandedBeforeSearch[i]);
                         }
                     });
                     expandedBeforeSearch = null;
@@ -82,16 +114,14 @@
                 }
 
                 if (!expandedBeforeSearch) {
-                    expandedBeforeSearch = heads.map(function(head) {
-                        return head.classList.contains("active");
-                    });
+                    expandedBeforeSearch = items.map(isExpanded);
                 }
 
-                var matchedHeads = headsWithMatches($matched);
-                heads.forEach(function(head) {
-                    var hasMatch = matchedHeads.indexOf(head) !== -1;
-                    setVisible(head, hasMatch);
-                    setExpanded(head, hasMatch);
+                var matchedItems = itemsWithMatches($matched);
+                items.forEach(function(item) {
+                    var hasMatch = matchedItems.indexOf(item) !== -1;
+                    setVisible(item, hasMatch);
+                    setExpanded(item, hasMatch);
                 });
 
                 if (status) {

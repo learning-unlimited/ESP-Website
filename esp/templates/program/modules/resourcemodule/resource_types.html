@@ -1,16 +1,11 @@
-{% if open_section == "restype" %}
-<button class="dsphead active">
-   <b>Step 2: Resource Types</b> (click to expand/contract)
-</button>
-
-<div class="dspcont active">
-{% else %}
-<button class="dsphead">
-   <b>Step 2: Resource Types</b> (click to expand/contract)
-</button>
-
-<div class="dspcont">
-{% endif %}
+<div class="accordion-item">
+  <h2 class="accordion-header">
+    <button class="accordion-button{% if open_section != "restype" %} collapsed{% endif %}" type="button" data-bs-toggle="collapse" data-bs-target="#resource-type-section" aria-expanded="{% if open_section == "restype" %}true{% else %}false{% endif %}" aria-controls="resource-type-section">
+      <b>Step 2: Resource Types</b>
+    </button>
+  </h2>
+  <div id="resource-type-section" class="accordion-collapse collapse{% if open_section == "restype" %} show{% endif %}">
+    <div class="accordion-body">
 
 <p>The following types of resources will be available for teachers to select on the teacher registration page.</p>
 
@@ -80,4 +75,6 @@
     </table></td></tr>
 </table>
 </div>
+    </div>
+  </div>
 </div>

@@ -21,3 +21,14 @@ $j(document).on('focusin', 'input[type=number]', function() {
 $j(document).on('focusout', 'input[type=number]', function() {
         $j(this).off('wheel.numberInputBlur mousewheel.numberInputBlur DOMMouseScroll.numberInputBlur');
 });
+
+// Fetch fonts used only inside collapsed accordions now, so a first expand doesn't reflow mid-animation.
+$j(function() {
+        if (!document.fonts) return;
+        var fonts = {};
+        $j('.accordion-collapse:not(.show)').find('*').addBack().each(function() {
+                var s = getComputedStyle(this);
+                fonts[s.fontStyle + ' ' + s.fontWeight + ' 1em ' + s.fontFamily] = true;
+        });
+        Object.keys(fonts).forEach(function(font) { document.fonts.load(font); });
+});
