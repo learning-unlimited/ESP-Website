@@ -352,8 +352,13 @@ class StudentLunchSelectionTest(ProgramFrameworkTest):
         response = self.decline_lunch()
         self.assertTrue(self.lunch_registration_exists(),
                         'Enforced constraint should have prevented the lunch period being dropped')
-        # The refusal is shown once, in the error style
-        self.assertEqual(response.content.decode().count('alert alert-danger">You need to'), 1)
+        # The refusal is shown once, as an error on its day's form rather than a page message
+        body = response.content.decode()
+        self.assertEqual(body.count('You need to'), 1)
+        form_errors = [e for form in response.context['forms'] for e in form.non_field_errors()]
+        self.assertEqual(len(form_errors), 1)
+        self.assertIn('You need to', form_errors[0])
+        self.assertIn('errorlist nonfield', body)
 
     def test_declining_lunch_allowed_when_constraint_only_warns(self):
         self.lunch_section.preregister_student(self.student)

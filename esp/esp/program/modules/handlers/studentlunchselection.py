@@ -40,7 +40,6 @@ from esp.middleware.threadlocalrequest import get_current_request
 from esp.utils.web               import render_to_response
 
 from django                      import forms
-from django.contrib              import messages
 
 class StudentLunchSelectionForm(forms.Form):
 
@@ -137,9 +136,11 @@ class StudentLunchSelection(ProgramModuleObj):
                     rt = RecordType.objects.get(name="lunch_selected")
                     rec, created = Record.objects.get_or_create(user=user, program=prog, event=rt)
                     return self.goToCore(tl)
-                # Shown by the site-wide banners; failures keep their error style
-                for (result, msg) in results:
-                    messages.add_message(request, messages.INFO if result else messages.ERROR, msg)
+                # Show each refusal under its own day
+                for form, (result, msg) in zip(forms, results):
+                    if not result:
+                        form.add_error(None, msg)
+                context['errors'] = True
             else:
                 context['errors'] = True
         else:
