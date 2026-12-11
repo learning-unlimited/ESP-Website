@@ -2152,3 +2152,28 @@ class MorphWelcomeCookieTest(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.cookies['cur_username'].value, 'morph_admin')
         self.assertEqual(response.cookies['cur_first_name'].value, 'Ada')
+
+
+class UserViewTeacherBioLinkTest(TestCase):
+    def test_bio_link_is_for_the_viewed_teacher(self):
+        """"Go to teacher bio" on /manage/userview links to that teacher, not the admin viewing it."""
+        user_role_setup()
+        admin = ESPUser.objects.create_user(username='bio_link_admin', password='password')
+        admin.makeAdmin()
+        teacher = ESPUser.objects.create_user(username='bio_link_teacher', password='password')
+        teacher.makeRole('Teacher')
+        self.assertTrue(self.client.login(username='bio_link_admin', password='password'))
+        response = self.client.get('/manage/userview', {'username': teacher.username})
+        self.assertContains(response, reverse('teacher_bio', kwargs={'tl': 'teach', 'username': teacher.username}))
+        self.assertNotContains(response, reverse('teacher_bio', kwargs={'tl': 'teach', 'username': admin.username}))
+
+    def test_page_renders_for_username_with_slash(self):
+        # Bulk-created accounts skip username validation, so a `/` can reach the template
+        user_role_setup()
+        admin = ESPUser.objects.create_user(username='bio_link_admin', password='password')
+        admin.makeAdmin()
+        teacher = ESPUser.objects.create_user(username='teach/er1', password='password')
+        teacher.makeRole('Teacher')
+        self.assertTrue(self.client.login(username='bio_link_admin', password='password'))
+        response = self.client.get('/manage/userview', {'username': teacher.username})
+        self.assertContains(response, '/teach/teachers/teach/er1/bio.html')
