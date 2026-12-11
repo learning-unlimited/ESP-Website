@@ -649,6 +649,38 @@ class RecompileThemeCommandTest(TestCase):
         tc.get_current_customization.assert_called_once()
 
 
+class ShortHexOverrideTest(TestCase):
+    """Colour pickers submit #333 as #333333; an unchanged default must not become an override."""
+
+    def setUp(self):
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+        self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+        self.tc.load_theme('fruitsalad')
+        Tag.unSetTag('bootswatch_theme')
+
+    def tearDown(self):
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(self.css_filename):
+            os.remove(self.css_filename)
+        Tag.setTag('current_theme_params', value='{}')
+
+    def test_normalized_scss_value(self):
+        from esp.themes.controllers import _normalized_scss_value
+        self.assertEqual(_normalized_scss_value(' #3A3 '), '#33aa33')
+        self.assertEqual(_normalized_scss_value('#08cf'), '#0088ccff')
+        self.assertEqual(_normalized_scss_value('#123456'), '#123456')
+        self.assertEqual(_normalized_scss_value('14px'), '14px')
+
+    def test_six_digit_form_of_short_default_is_not_an_override(self):
+        defaults = self.tc.find_theme_variables('fruitsalad', flat=True)
+        self.assertEqual(defaults['textColor'], '#333')
+        submitted = dict(defaults, textColor='#333333', linkColor='#c0392b')
+        self.tc.customize_theme(submitted)
+        self.assertEqual(self.tc.get_current_params(), {'linkColor': '#c0392b'})
+
+
 class EspOverriddenBehaviorTest(TestCase):
     """Guarantees around the $esp-overridden set when a Bootswatch theme is
     active: fields matching the displayed (Bootswatch-derived) default must

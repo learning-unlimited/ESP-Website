@@ -291,9 +291,9 @@ $j(document).ready(function() {
     # We separate out this part so subclasses can override it.
     add_link_body = """
         entry.append($j("<span>Text: </span>"));
-        entry.append($j("<input class='data_text nav_secondary_field input-small' type='text' value='" + data.text + "' />"));
+        entry.append($j("<input class='data_text nav_secondary_field input-small' type='text' />").val(data.text));
         entry.append($j("<br/><span>Link: </span>"));
-        entry.append($j("<input class='data_link nav_secondary_field input-medium' type='text' value='" + data.link + "' />"));
+        entry.append($j("<input class='data_link nav_secondary_field input-medium' type='text' />").val(data.link));
     """
 
     def render(self, name, value, attrs=None, renderer=None):
@@ -352,9 +352,9 @@ function {{ name }}_add_tab(obj, data)
     obj.append($j("<li />").addClass("ui-sortable-handle"));
     var category_li = obj.children("li").last();
     category_li.append($j("<span>Header text: </span>"));
-    category_li.append($j("<input class='data_header nav_header_field input-small' type='text' value='" + data.header + "' />"));
+    category_li.append($j("<input class='data_header nav_header_field input-small' type='text' />").val(data.header));
     category_li.append($j("<br/><span>Header link: </span>"));
-    category_li.append($j("<input class='data_header_link nav_header_field input-large' type='text' value='" + data.header_link + "' />"));
+    category_li.append($j("<input class='data_header_link nav_header_field input-large' type='text' />").val(data.header_link));
 
     category_li.append($j("<ul />"));
     var entry_list = category_li.children("ul");
@@ -463,9 +463,9 @@ $j(document).ready(function() {
     # We separate out this part so subclasses can override it.
     add_link_body = """
         entry.append($j("<br/><span>Text: </span>"));
-        entry.append($j("<input class='data_text nav_secondary_field input-small' type='text' value='" + data.text + "' />"));
+        entry.append($j("<input class='data_text nav_secondary_field input-small' type='text' />").val(data.text));
         entry.append($j("<br/><span>Link: </span>"));
-        entry.append($j("<input class='data_link nav_secondary_field input-large' type='text' value='" + data.link + "' />"));
+        entry.append($j("<input class='data_link nav_secondary_field input-large' type='text' />").val(data.link));
     """
 
     def render(self, name, value, attrs=None, renderer=None):
