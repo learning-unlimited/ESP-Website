@@ -7,6 +7,10 @@
 {% block stylesheets %}
     {{ block.super }}
     <link rel="stylesheet" type="text/css" href="/media/styles/forms.css" />
+    <style>
+    /* Keep a day's error snug above its choices */
+    #program_form ul.errorlist { margin: 0 0 0.25rem; padding: 0; list-style: none; }
+    </style>
 {% endblock %}
 
 {% block module_content %}

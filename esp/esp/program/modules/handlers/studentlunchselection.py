@@ -136,10 +136,10 @@ class StudentLunchSelection(ProgramModuleObj):
                     rt = RecordType.objects.get(name="lunch_selected")
                     rec, created = Record.objects.get_or_create(user=user, program=prog, event=rt)
                     return self.goToCore(tl)
-                # Show each refusal under its own day
+                # Show each refusal with its own day's choices
                 for form, (result, msg) in zip(forms, results):
                     if not result:
-                        form.add_error(None, msg)
+                        form.add_error('timeslot', msg)
                 context['errors'] = True
             else:
                 context['errors'] = True
