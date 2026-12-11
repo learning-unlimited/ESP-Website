@@ -325,6 +325,20 @@ class JavascriptSyntaxTest(TestCase):
             self.assertEqual(num_errors, 0, 'Closure compiler detected Javascript syntax errors')
 
 
+class NotATeacherPageTest(TestCase):
+    def test_organization_name_and_teacher_are_separate_words(self):
+        """The "Not a Teacher!" page says e.g. "Splash teacher", not "Splashteacher"."""
+        from esp.users.models import ESPUser
+        from esp.tests.util import user_role_setup
+        user_role_setup()
+        student = ESPUser.objects.create_user(username='not_a_teacher', password='password')
+        student.makeRole('Student')
+        self.assertTrue(self.client.login(username='not_a_teacher', password='password'))
+        response = self.client.get('/teach/register/')
+        self.assertTemplateUsed(response, 'errors/program/notateacher.html')
+        self.assertContains(response, '%s teacher,' % settings.ORGANIZATION_SHORT_NAME)
+
+
 class TeacherBioUrlTest(ProgramFrameworkTest):
     """Tests that canonical teacher-bio URLs work and deprecated ones are rejected."""
 
