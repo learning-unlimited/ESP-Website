@@ -1,12 +1,13 @@
-// Inject difficulty data from the tag to support custom difficulties
-const DIFFICULTIES = INJECTED_DIFFICULTIES !== "None" 
-    ? JSON.parse(INJECTED_DIFFICULTIES)
-    : [
-        ["*", "This Shouldn't Appear!"],
-        ["**", "This Shouldn't Appear!"],
-        ["***", "This Shouldn't Appear!"],
-        ["****", "This Shouldn't Appear!"]
-    ];
+// Inject difficulty data from the tag to support custom difficulties; without the
+// tag, list the default ratings with no description, as class listings show them
+let DIFFICULTIES = [["*", ""], ["**", ""], ["***", ""], ["****", ""]];
+if (INJECTED_DIFFICULTIES && INJECTED_DIFFICULTIES !== "None") {
+    try {
+        DIFFICULTIES = JSON.parse(INJECTED_DIFFICULTIES);
+    } catch (e) {
+        console.error("Could not parse the teacherreg_difficulty_choices tag:", e);
+    }
+}
 
 const MODIFIED_COLOR = "#0066ff22";
 
