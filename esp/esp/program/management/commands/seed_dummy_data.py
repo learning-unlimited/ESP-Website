@@ -29,6 +29,7 @@ from django.contrib.sites.models import Site
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
+from django.utils.text import slugify
 from faker import Faker
 import phonenumbers
 import random
@@ -48,6 +49,7 @@ from esp.program.modules.base import ProgramModuleObj
 from esp.cal.models import Event, EventType
 from esp.resources.models import Resource, ResourceType, ResourceAssignment
 from esp.accounting.controllers import GlobalAccountingController, ProgramAccountingController
+from esp.accounting.models import Account
 from esp.program.setup import prepare_program, create_deadlines
 from esp.users.models import (
     ESPUser, StudentInfo, TeacherInfo, GuardianInfo,
@@ -484,9 +486,13 @@ class Command(BaseCommand):
     def _create_accounting(self, program):
         """Set up the accounts and admission line item the program creation form would."""
         pac = ProgramAccountingController(program)
-        # setup_accounts() matches on description too, so an edited account would clash on name
+        # Like setup_accounts(), but account names are unique site-wide and another
+        # program may share this one's name; also keeps an edited account on re-runs
         if pac.default_program_account() is None:
-            pac.setup_accounts()
+            name = slugify(program.name)
+            if Account.objects.filter(name=name).exists():
+                name = '%s-%d' % (name, program.id)
+            Account.objects.create(name=name, description='Main account', program=program)
         # Skip programs that already have one, so re-runs don't undo a changed cost
         if pac.default_admission_lineitemtype() is None:
             pac.setup_lineitemtypes(0)

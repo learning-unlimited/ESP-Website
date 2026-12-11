@@ -2036,6 +2036,7 @@ class SeedDummyDataTest(TestCase):
     def test_seed_dummy_data_sets_up_accounting(self):
         """Seeded programs get the accounts and admission line item program creation makes."""
         from esp.accounting.controllers import ProgramAccountingController
+        from django.utils.text import slugify
         from esp.accounting.models import Account, LineItemType
         program = Program.objects.get(url='SplashDev/2026')
         self.assertTrue(Account.objects.filter(program=program).exists())
@@ -2047,6 +2048,12 @@ class SeedDummyDataTest(TestCase):
                          'Second run should keep the edited account')
         self.assertEqual(LineItemType.objects.filter(program=program, text='Program admission').count(), 1,
                          'Second run should not add another admission line item')
+
+        # Account names are unique site-wide, so a name taken elsewhere must not stop the seeder
+        Account.objects.filter(program=program).delete()
+        Account.objects.create(name=slugify(program.name), description='Another program')
+        call_command('seed_dummy_data', verbosity=0)
+        self.assertEqual(Account.objects.filter(program=program).count(), 1)
 
     def test_seed_dummy_data_resource_choices(self):
         """Seeded resource types offer real choices, and re-seeding repairs the old '[]' ones."""
