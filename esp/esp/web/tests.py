@@ -616,3 +616,32 @@ class MediaCacheVersionTest(TestCase):
             with patch('esp.utils.web.os.path.exists', return_value=False):
                 result = self._fn('images/theme/logo.png', 'current_logo_version')
         self.assertEqual(result, '')
+
+
+class MessageBannerTest(TestCase):
+    """Django messages are shown once, by elements/banners.html."""
+
+    def test_error_message_uses_bootstrap_danger_style(self):
+        from django.contrib.messages import constants
+        from django.contrib.messages.storage.base import Message
+        from django.template.loader import render_to_string
+        html = render_to_string('elements/banners.html', {'messages': [Message(constants.ERROR, 'Something failed')]})
+        self.assertIn('class="alert alert-danger"', html)
+        self.assertIn('Something failed', html)
+
+    def test_pages_do_not_repeat_messages(self):
+        """Pages that extend main.html get the banner, so they must not list messages again."""
+        import glob
+        import os
+        from django.conf import settings
+        loop = re.compile(r'{%\s*for\s+\w+\s+in\s+messages\s*%}')
+        # Standalone pages without the main.html banner
+        allowed = {'elements/banners.html', 'program/modules/studentonsite/webapp.html'}
+        root = os.path.join(settings.PROJECT_ROOT, 'templates')
+        repeats = []
+        for path in glob.glob(os.path.join(root, '**', '*.html'), recursive=True):
+            name = os.path.relpath(path, root)
+            with open(path, encoding='utf-8') as f:
+                if name not in allowed and loop.search(f.read()):
+                    repeats.append(name)
+        self.assertEqual(repeats, [])
