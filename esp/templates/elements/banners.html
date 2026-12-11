@@ -50,6 +50,7 @@ Status banners shown above page content. Included by esp/templates/main.html and
 {% endif %}
 {% if messages %}
 {% for message in messages %}
-<div class="alert alert-{{ message.tags }}">{{ message }}</div>
+{# Bootstrap calls the error style "danger" #}
+<div role="alert" class="alert alert-{% if message.level_tag == 'error' %}danger{% else %}{{ message.level_tag|default:'info' }}{% endif %}">{{ message }}</div>
 {% endfor %}
 {% endif %}
