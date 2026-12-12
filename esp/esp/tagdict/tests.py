@@ -81,7 +81,7 @@ class DifficultyChoicesTest(TestCase):
         self.assertIsNone(Tag.getDifficultyDescription('**'))
 
     def test_invalid_tag_uses_default(self):
-        for value in ['not json', '{"*": "Easy"}', '[]', '[["*"]]']:
+        for value in ['not json', '{"*": "Easy"}', '[]', '[["*"]]', '[' * 100000 + ']' * 100000]:
             Tag.setTag('teacherreg_difficulty_choices', value=value)
             with self.assertLogs('esp.tagdict.models', level='WARNING'):
                 self.assertEqual(Tag.getDifficultyChoices(),

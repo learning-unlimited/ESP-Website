@@ -37,7 +37,7 @@ def parse_difficulty_choices(value):
     """
     try:
         choices = json.loads(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         raise ValueError('Enter a valid JSON value.')
     if not isinstance(choices, list) or not choices:
         raise ValueError('Enter a list of [rating, description] pairs.')
