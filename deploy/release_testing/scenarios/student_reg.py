@@ -9,7 +9,7 @@ from decimal import Decimal
 from scenarios import scenario
 from scenarios.program_management import PROG, class_by_code, flush_cache, program
 from scenarios.support import modules_enabled, new_rows_removed, program_accounting, tags_set, temp_student
-from scenarios.teacher_reg import dialogs, submit
+from scenarios.teacher_reg import submit
 
 LEARN = f'/learn/{PROG}'
 
@@ -273,81 +273,66 @@ def phase_zero(run):
                    'copy of a real program.')
 
 
-def open_slot(page, sec):
-    """Opens the lottery accordion panel holding sec's radio button."""
-    name = page.locator(f'#class_radio_{sec.id}').get_attribute('name')
-    page.locator('#lsr_content .header', has_text=name.removesuffix('_priority')).click()
-    page.locator(f'#class_radio_{sec.id}').wait_for()
+def twophase_rows():
+    """The tables two-phase registration adds to."""
+    from esp.program.models import StudentRegistration, StudentSubjectInterest
+    from esp.users.models import Record
+    return new_rows_removed(Record, StudentRegistration, StudentSubjectInterest)
 
 
-def choose_and_save(run, student, h1, x2, shots=False):
-    """Picks H1 as the priority and X2 as interested, saves, and returns what the page and the database show."""
-    from esp.program.models import StudentRegistration
-    page = run.page
-    seen = dialogs(run)
-    run.goto(f'{LEARN}/lotterystudentreg')
-    page.locator('#lsr_content').wait_for()
-    page.wait_for_load_state('networkidle')
-    if shots:
-        run.shot('The class lottery page')
-    open_slot(page, h1)
-    page.locator(f'#class_radio_{h1.id}').check()
-    page.locator(f'#interested_{x2.id}').check()
-    if shots:
-        run.shot('H1 chosen as the priority for its slot, X2 ticked as interested', full_page=False)
-    page.locator('#lsr_content .header', has_text='View and Save Preferences').click()
-    page.locator('#submit_button').wait_for()
-    if shots:
-        run.shot('The preferences summary before saving', full_page=False)
-    reply = []
-
-    def keep(route):
-        answer = route.fetch()
-        reply.append(answer.text())
-        route.fulfill(response=answer)
-    page.route('**/lsr_submit', keep)
-    page.locator('#submit_button').click()
-    page.wait_for_url('**/studentreg', timeout=20000)
-    page.unroute('**/lsr_submit')
-    regs = StudentRegistration.objects.filter(user=student)
-    return seen, ''.join(reply), regs
+def catalog_entry(page, sec):
+    """The two-phase catalog's entry for sec's class, once the catalog has loaded."""
+    page.locator('#catalog-loading').wait_for(state='hidden')
+    return page.locator('.catalog-entry', has=page.locator('.catalog-entry-title',
+                                                            has_text=sec.parent_class.emailcode() + ':'))
 
 
 @scenario('Student registration > Class lottery signup')
 def class_lottery(run):
-    from esp.program.modules.program_settings import StudentClassRegModuleInfo
+    """The class lottery in two-phase student registration (StudentRegTwoPhase). The older
+    LotteryStudentRegModule isn't covered; see #6340."""
+    from esp.program.models import StudentRegistration, StudentSubjectInterest
+    from esp.users.models import Record
     prog = program()
     h1, x2 = section('H1s1'), section('X2s1')
-    info = StudentClassRegModuleInfo.objects.get(program=prog)
-    saved_limit = info.priority_limit
-    with temp_student('relstudent', prog) as student, reg_rows(), modules_enabled(prog, 'LotteryStudentRegModule'):
+    slot = h1.get_meeting_times().order_by('start')[0]
+    with temp_student('relstudent', prog) as student, twophase_rows(), \
+            modules_enabled(prog, 'StudentRegTwoPhase'):
         run.login_as(student.username)
         page = run.page
-        # Priority registration off but a limit above 1 (the model default is 3): the page shows the
-        # Splash lottery, but the server reads the reply in the HSSP format.
-        seen, reply, regs = choose_and_save(run, student, h1, x2)
-        run.note(f'With use_priority off and priority_limit {saved_limit}, the page said: '
-                 + ' / '.join(seen) + f'; the server answered {reply}')
-        run.check(f'With priority_limit {saved_limit}, saving stores the choices', regs.exists(),
-                  'nothing was stored, but the page said the preferences were saved')
-        try:
-            StudentClassRegModuleInfo.objects.filter(id=info.id).update(priority_limit=1)
-            flush_cache()
-            seen, reply, regs = choose_and_save(run, student, h1, x2, shots=True)
-            run.check('With priority_limit 1, the priority is saved',
-                      regs.filter(section=h1, relationship__name='Priority/1').exists(),
-                      list(regs.values_list('section_id', 'relationship__name')))
-            run.check('and the interest', regs.filter(section=x2, relationship__name='Interested').exists())
-            run.goto(f'{LEARN}/lotterystudentreg')
-            page.locator('#lsr_content').wait_for()
-            page.wait_for_load_state('networkidle')
-            open_slot(page, h1)
-            run.check('Coming back shows the saved choices', page.locator(f'#class_radio_{h1.id}').is_checked()
-                      and page.locator(f'#interested_{x2.id}').is_checked())
-            run.shot('Coming back to the lottery page', full_page=False)
-        finally:
-            StudentClassRegModuleInfo.objects.filter(id=info.id).update(priority_limit=saved_limit)
-            flush_cache()
+        run.goto(f'{LEARN}/studentreg2phase')
+        run.shot('The two-phase registration page')
+
+        # Phase 1: star classes
+        run.goto(f'{LEARN}/mark_classes')
+        for sec in (h1, x2):
+            catalog_entry(page, sec).locator('a.star').click()
+        run.shot('Phase 1: H1 and X2 starred', full_page=False)
+        submit(run, page.locator('.save-button input.save'))
+        starred = set(StudentSubjectInterest.valid_objects().filter(user=student)
+                      .values_list('subject_id', flat=True))
+        run.check('Saving phase 1 stores both starred classes',
+                  starred == {h1.parent_class_id, x2.parent_class_id}, sorted(starred))
+
+        # Phase 2: rank H1 first in its time block
+        run.goto(f'{LEARN}/rank_classes/{slot.id}')
+        catalog_entry(page, h1).locator('button').first.click()
+        run.shot("Phase 2: H1 set as the first choice for its time block", full_page=False)
+        submit(run, page.locator('.save-button input.save'))
+        regs = StudentRegistration.valid_objects().filter(user=student)
+        run.check('Saving phase 2 stores H1 as the first priority',
+                  regs.filter(section=h1, relationship__name='Priority/1').exists(),
+                  list(regs.values_list('section_id', 'relationship__name')))
+
+        run.goto(f'{LEARN}/studentreg2phase')
+        row = page.locator('#program_form tr', has_text=h1.parent_class.title)
+        run.check("Coming back, the page lists H1 under its time block's choices", row.count() > 0)
+        run.shot('Coming back to the two-phase registration page')
+
+        submit(run, page.locator('form[action$="confirm_registration"] [type=submit]'))
+        run.check('"Send Me a Confirmation Email" records the registration as done',
+                  Record.objects.filter(user=student, event__name='twophase_reg_done', program=prog).exists())
+        run.shot('After "Send Me a Confirmation Email"')
 
 
 def lunch_form(run, slots, enforce):
