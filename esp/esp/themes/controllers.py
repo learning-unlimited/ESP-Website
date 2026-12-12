@@ -34,6 +34,7 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
+import colorsys
 import datetime
 import logging
 logger = logging.getLogger(__name__)
@@ -470,6 +471,12 @@ class ThemeController(object):
         return cls._rgb_to_hex(tuple(a[i]*weight + b[i]*(1 - weight) for i in range(3)))
 
     @classmethod
+    def _adjust_lightness_hex(cls, color, amount):
+        """Sass darken()/lighten(): shift HSL lightness by amount (-1..1)."""
+        h, l, s = colorsys.rgb_to_hls(*(c / 255 for c in cls._hex_to_rgb(color)))
+        return cls._rgb_to_hex(c * 255 for c in colorsys.hls_to_rgb(h, min(1, max(0, l + amount)), s))
+
+    @classmethod
     def _shade_hex(cls, color, weight):
         """Sass shade-color($color, $weight): mix black into color by weight (0..1)."""
         return cls._mix_hex('#000000', color, weight)
@@ -515,6 +522,13 @@ class ThemeController(object):
             # Pure variable reference: $other-var
             if re.fullmatch(r'\$[a-zA-Z0-9_-]+', val):
                 return _resolve(val[1:], depth + 1)
+            # darken()/lighten() of a variable (e.g. morph's $link-color).
+            m = re.fullmatch(r'(darken|lighten)\(\s*\$([a-zA-Z0-9_-]+)\s*,\s*([0-9.]+)%\s*\)', val)
+            if m:
+                base = self._norm_hex(_resolve(m.group(2), depth + 1))
+                if base:
+                    amount = float(m.group(3)) / 100
+                    return self._adjust_lightness_hex(base, -amount if m.group(1) == 'darken' else amount)
             return val
 
         resolved = {name: _resolve(name) for name in raw}
@@ -533,7 +547,8 @@ class ThemeController(object):
         light      = norm(resolved.get('light'))      or '#f8f9fa'
         dark       = norm(resolved.get('dark'))       or '#212529'
         body_bg    = norm(resolved.get('body-bg'))    or '#ffffff'
-        body_color = norm(resolved.get('body-color')) or '#212529'
+        # Bootstrap's $body-color defaults to $gray-900, which some themes override.
+        body_color = norm(resolved.get('body-color')) or norm(resolved.get('gray-900')) or '#212529'
         link_color = norm(resolved.get('link-color')) or primary
         link_hover = norm(resolved.get('link-hover-color')) or self._shade_hex(link_color, 0.2)
         # $headings-color styles <h*> (and content page titles).  It is a real

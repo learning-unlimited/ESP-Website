@@ -898,6 +898,17 @@ class BigpictureSidebarBootswatchVarsTest(TestCase):
         result = self._derive({'body-bg': '#ffffff', 'body-color': '#212529', 'primary': '#2c3e50'})
         self.assertEqual(result['sidebarHeader'], '#2c3e50')
 
+    def test_body_color_falls_back_to_gray_900(self):
+        # Bootstrap's $body-color defaults to $gray-900 (e.g. journal sets #222).
+        result = self._derive({'gray-900': '#222', 'primary': '#eb6864'})
+        self.assertEqual(result['textColor'], '#222222')
+
+    def test_darkened_link_color_is_resolved(self):
+        # morph: $link-color: darken($body-color, 20%)
+        result = self._derive({'body-color': '#7b8ab8', 'primary': '#378dfc',
+                               'link-color': 'darken($body-color, 20%)'})
+        self.assertEqual(result['linkColor'], '#485785')
+
 
 class CompileScssErrorPathTest(TestCase):
     """Tests for compile_scss error handling."""
