@@ -294,19 +294,18 @@ class ProgramModuleObj(ExpirableModel):
     @staticmethod
     def _initial_defaults(prog, mod, old_prog = None):
         """ Field values to use when creating a new ProgramModuleObj row."""
+        defaults = {'seq': mod.seq, 'required': mod.required}
+
         # If an old program is specified, use the seq and required values from that program
         if old_prog is not None:
             old_pmo = list(ProgramModuleObj.objects.filter(program = old_prog, module = mod)[:2])
             if len(old_pmo) == 1:
-                return {'seq': old_pmo[0].seq,
-                        'required': old_pmo[0].required,
-                        'required_label': old_pmo[0].required_label,
-                        'start_date': old_pmo[0].start_date,
-                        'end_date': old_pmo[0].end_date}
+                defaults = {'seq': old_pmo[0].seq,
+                            'required': old_pmo[0].required,
+                            'required_label': old_pmo[0].required_label}
 
-        defaults = {'seq': mod.seq, 'required': mod.required}
-
-        # Populate initial start_date and end_date from program permission records
+        # Populate initial start_date and end_date from program permission records,
+        # even when copying: the old program's dates may already have passed
         try:
             handler_cls = mod.getPythonClass()
             perm_types = getattr(handler_cls, 'permission_types', ())

@@ -729,7 +729,6 @@ def newprogram(request):
     if 'template_prog' in request.GET and (int(request.GET["template_prog"])) != 0:  # user might select `None` whose value is 0, we need to check for 0.
         template_prog_id = int(request.GET["template_prog"])
         tprogram = Program.objects.get(id=template_prog_id)
-        request.session['template_prog'] = template_prog_id
         template_prog = {}
         template_prog.update(model_to_dict(tprogram))
         del template_prog["id"]
