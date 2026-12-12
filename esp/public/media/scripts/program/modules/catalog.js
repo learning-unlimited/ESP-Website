@@ -1,13 +1,5 @@
-// Inject difficulty data from the tag to support custom difficulties; without the
-// tag, list the default ratings with no description, as class listings show them
-let DIFFICULTIES = [["*", ""], ["**", ""], ["***", ""], ["****", ""]];
-if (INJECTED_DIFFICULTIES && INJECTED_DIFFICULTIES !== "None") {
-    try {
-        DIFFICULTIES = JSON.parse(INJECTED_DIFFICULTIES);
-    } catch (e) {
-        console.error("Could not parse the teacherreg_difficulty_choices tag:", e);
-    }
-}
+// Difficulty choices from the teacherreg_difficulty_choices tag, injected by the template
+const DIFFICULTIES = JSON.parse(document.getElementById("difficulty_choices").textContent);
 
 const MODIFIED_COLOR = "#0066ff22";
 

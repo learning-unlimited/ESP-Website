@@ -20,6 +20,49 @@ class JSONValidatedCharField(forms.CharField):
     default_validators = [validate_JSON]
     widget = forms.Textarea(attrs={'rows': 3})
 
+# The class difficulty ratings used when teacherreg_difficulty_choices isn't set
+DEFAULT_DIFFICULTY_CHOICES = [
+    ["*", "Should be understandable to everyone in the class."],
+    ["**", "Should not be too difficult for most students."],
+    ["***", "Will move quickly and will have many difficult parts."],
+    ["****", "You should not expect to be able to understand most of this class."],
+]
+
+def parse_difficulty_choices(value):
+    """Parse a teacherreg_difficulty_choices value into (rating, description) pairs.
+
+    Raises ValueError, with a message for the admin, if it isn't a non-empty
+    JSON list of [rating, description] pairs with distinct ratings.
+    """
+    try:
+        choices = json.loads(value)
+    except (TypeError, ValueError):
+        raise ValueError('Enter a valid JSON value.')
+    if not isinstance(choices, list) or not choices:
+        raise ValueError('Enter a list of [rating, description] pairs.')
+    pairs = []
+    for choice in choices:
+        if (not isinstance(choice, list) or len(choice) != 2
+                or isinstance(choice[0], bool)
+                or not isinstance(choice[0], (str, int))
+                or not isinstance(choice[1], str)):
+            raise ValueError('Each choice must be a [rating, description] pair, '
+                             'such as ["**", "Medium"]; %s is not.' % json.dumps(choice))
+        pairs.append((str(choice[0]), choice[1]))
+    ratings = [rating for rating, _ in pairs]
+    if len(set(ratings)) != len(ratings):
+        raise ValueError('Each rating may only be listed once.')
+    return pairs
+
+def validate_difficulty_choices(value):
+    try:
+        parse_difficulty_choices(value)
+    except ValueError as e:
+        raise ValidationError(str(e))
+
+class DifficultyChoicesField(JSONValidatedCharField):
+    default_validators = [validate_difficulty_choices]
+
 class TimeOfDayField(forms.CharField):
     """A time of day, picked with a time input and stored as 24-hour HH:MM.
        The control shows whatever the viewer's locale uses (AM/PM in the US).
@@ -322,11 +365,11 @@ all_global_tags = {
     },
     'teacherreg_difficulty_choices': {
         'is_boolean': False,
-        'help_text': 'This controls the choices of the \'Difficulty\' field on the class creation/editing form. This should be a JSON-formatted list of 2-element lists. Example: [[1, "Easy"], [2, "Medium"], [3, "Hard"]]',
-        'default': None,
+        'help_text': 'This controls the choices of the \'Difficulty\' field on the class creation/editing form, and the difficulty filter and descriptions in the catalog. This should be a JSON-formatted list of [rating, description] pairs, each with a different rating. Example: [[1, "Easy"], [2, "Medium"], [3, "Hard"]]',
+        'default': json.dumps(DEFAULT_DIFFICULTY_CHOICES),
         'category': 'teach',
         'is_setting': True,
-        'field': JSONValidatedCharField(),
+        'field': DifficultyChoicesField(),
     },
     'class_style_choices': {
         'is_boolean': False,
