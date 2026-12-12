@@ -625,6 +625,17 @@ class DropletsFooterStylingTest(TestCase):
                 'the theme editor will render it as a plain text field, not a color picker',
             )
 
+    def test_theme_rule_files_declare_no_editor_variables(self):
+        """Every `$name:` in a theme's SCSS becomes an editor field, so rule files
+        must not assign variables: a duplicate of a built-in field (e.g. bigpicture's
+        sidebarLink) is submitted twice and the later copy discards the admin's edit."""
+        for theme in self.tc.get_theme_names():
+            if not self.tc.has_scss(theme):
+                continue
+            for filename, variables in self.tc.find_theme_variables(theme, theme_only=True).items():
+                if not os.path.basename(filename).startswith('variables'):
+                    self.assertEqual(variables, {}, f'{theme}: {filename} declares editor variables')
+
 
 class RecompileThemeCommandTest(TestCase):
     """recompile_theme management command must resolve names before retry."""

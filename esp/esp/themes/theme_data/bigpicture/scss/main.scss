@@ -133,104 +133,111 @@ div.navbar-collapse.collapse {
 }
 
 
-// Under Bootswatch only the sidebar fields in $esp-overridden are substituted,
-// so derive the untouched ones from the active palette.  Keep in sync with the
-// 'bigpicture' branch of ThemeController.get_bootswatch_esp_vars().
-@if $bootswatch-active {
-    @if not index($esp-overridden, 'sidebarBackground') {
-        $sidebarBackground: mix($body-color, $body-bg, 5%) !global;
-    }
-    @if not index($esp-overridden, 'sidebarText') {
-        $sidebarText: $body-color !global;
-    }
-    @if not index($esp-overridden, 'sidebarLink') {
-        $sidebarLink: $link-color !global;
-    }
-    @if not index($esp-overridden, 'sidebarLinkHover') {
-        $sidebarLinkHover: $sidebarLink !global;
-    }
-    @if not index($esp-overridden, 'sidebarHeader') {
-        $sidebarHeader: if(contrast-ratio($sidebarBackground, $primary) >= 4.5, $primary, $body-color) !global;
-    }
-    @if not index($esp-overridden, 'sidebarHover') {
-        $sidebarHover: mix($body-color, $body-bg, 12%) !global;
-    }
-    @if not index($esp-overridden, 'sidebarActiveBackground') {
-        $sidebarActiveBackground: $primary !global;
-    }
-    @if not index($esp-overridden, 'sidebarActive') {
-        $sidebarActive: color-contrast($sidebarActiveBackground) !global;
-    }
+// The editor turns every `$name:` in this file into a field, so derived colours
+// are passed as function/mixin arguments instead of assigned (see fruitsalad).
+
+// Under Bootswatch, a sidebar field the admin left untouched takes its colour
+// from the palette.  Keep in sync with ThemeController.get_bootswatch_esp_vars().
+@function sidebar-color($name, $value, $derived) {
+    @return if($bootswatch-active and not index($esp-overridden, $name), $derived, $value);
 }
 
-.sidebar {
-    color: $sidebarText;
-    background: $sidebarBackground;
-    margin-bottom: 2em;
+// Ignores an admin "Links" edit, which has its own field.
+@function theme-link-color() {
+    @return if($esp-theme-link-color, $esp-theme-link-color, $primary);
+}
 
-    .nav-header,
-    .dropdown-header {
-        color: $sidebarHeader;
-        font-weight: bold;
-        text-transform: uppercase;
-        font-size: 13px;
-        padding: 12px 18px 6px;
-        margin-top: 6px;
+@mixin sidebar($bg, $text, $link, $link-hover, $header, $hover, $active-bg, $active) {
+    .sidebar {
+        color: $text;
+        background: $bg;
+        margin-bottom: 2em;
 
-        &:first-child {
-            margin-top: 0;
-            padding-top: 10px;
-        }
+        .nav-header,
+        .dropdown-header {
+            color: $header;
+            font-weight: bold;
+            text-transform: uppercase;
+            font-size: 13px;
+            padding: 12px 18px 6px;
+            margin-top: 6px;
 
-        a {
-            color: inherit;
-            text-decoration: none;
-            display: block;
+            &:first-child {
+                margin-top: 0;
+                padding-top: 10px;
+            }
 
-            &:hover, &:focus {
-                color: $sidebarLinkHover;
+            a {
+                color: inherit;
+                text-decoration: none;
+                display: block;
+
+                &:hover, &:focus {
+                    color: $link-hover;
+                }
             }
         }
-    }
-    li:not(.dropdown-header, .nav-header) > a,
-    &#nav_accordion .card-header > a {
-        display: block;
-        padding: 10px 18px;
-        font-size: 17px;
-        text-decoration: none;
-    }
-    // .active is excluded so these colours never override the active item's.
-    li:not(.dropdown-header, .nav-header, .active) > a,
-    &#nav_accordion .card-header > a {
-        color: $sidebarLink;
+        li:not(.dropdown-header, .nav-header) > a,
+        &#nav_accordion .card-header > a {
+            display: block;
+            padding: 10px 18px;
+            font-size: 17px;
+            text-decoration: none;
+        }
+        // .active is excluded so these colours never override the active item's.
+        li:not(.dropdown-header, .nav-header, .active) > a,
+        &#nav_accordion .card-header > a {
+            color: $link;
 
-        &:hover, &:focus {
-            color: $sidebarLinkHover;
-            background-color: $sidebarHover;
+            &:hover, &:focus {
+                color: $link-hover;
+                background-color: $hover;
+            }
         }
-    }
-    // A header's padding is on the <li>, so highlight the whole row.
-    .dropdown-header.active,
-    .nav-header.active {
-        &, a, a:hover, a:focus {
-            color: $sidebarActive;
-            background-color: $sidebarActiveBackground;
+        // A header's padding is on the <li>, so highlight the whole row.
+        .dropdown-header.active,
+        .nav-header.active {
+            &, a, a:hover, a:focus {
+                color: $active;
+                background-color: $active-bg;
+            }
         }
-    }
-    li.active:not(.dropdown-header, .nav-header) > a {
-        &, &:hover, &:focus {
-            color: $sidebarActive;
-            background-color: $sidebarActiveBackground;
+        li.active:not(.dropdown-header, .nav-header) > a {
+            &, &:hover, &:focus {
+                color: $active;
+                background-color: $active-bg;
+            }
         }
-    }
-    .active .bi {
-        color: $sidebarActive;
-    }
-    .bi {
-        vertical-align: baseline;
-        margin-right: 6px;
+        .active .bi {
+            color: $active;
+        }
+        .bi {
+            vertical-align: baseline;
+            margin-right: 6px;
+        }
     }
 }
+
+// Fields that other fields' defaults depend on are resolved first.
+@mixin sidebar-from($bg, $link, $active-bg) {
+    @include sidebar(
+        $bg,
+        sidebar-color('sidebarText', $sidebarText, $body-color),
+        $link,
+        sidebar-color('sidebarLinkHover', $sidebarLinkHover, theme-link-color()),
+        sidebar-color('sidebarHeader', $sidebarHeader,
+                      if(contrast-ratio($bg, $primary) >= 4.5, $primary, $body-color)),
+        sidebar-color('sidebarHover', $sidebarHover, mix($body-color, $body-bg, 12%)),
+        $active-bg,
+        sidebar-color('sidebarActive', $sidebarActive, color-contrast($active-bg))
+    );
+}
+
+@include sidebar-from(
+    sidebar-color('sidebarBackground', $sidebarBackground, mix($body-color, $body-bg, 5%)),
+    sidebar-color('sidebarLink', $sidebarLink, theme-link-color()),
+    sidebar-color('sidebarActiveBackground', $sidebarActiveBackground, $primary)
+);
 
 #nav_accordion {
     & {
