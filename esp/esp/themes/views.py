@@ -480,8 +480,13 @@ def editor(request):
     if tc.has_scss(current_theme):
         current_bootswatch = Tag.getTag('bootswatch_theme', default='')
 
+    current_params = tc.get_current_params()
     #   Bootswatch-derived ESP variable values (empty dict when no BW theme selected).
-    bw_vars = tc.get_bootswatch_esp_vars(current_bootswatch, esp_theme=current_theme) if current_bootswatch else {}
+    bw_vars = tc.get_bootswatch_esp_vars(
+        current_bootswatch,
+        esp_theme=current_theme,
+        sidebar_link_override=current_params.get('sidebarLink'),
+    ) if current_bootswatch else {}
 
     #   Build editor context in priority order (lowest → highest):
     #     1. SCSS file defaults
@@ -489,7 +494,7 @@ def editor(request):
     #     3. Admin's explicitly saved overrides (highest priority)
     context = tc.find_theme_variables(flat=True)
     context.update(bw_vars)
-    context.update(tc.get_current_params())
+    context.update(current_params)
     context['palette'] = tc.get_palette()
     context['theme_name'] = current_theme
 
@@ -514,7 +519,10 @@ def editor(request):
         #   autoescaping applied to it (" -> &quot;), producing a JS syntax
         #   error that silently left `bootswatch_esp_vars` undefined, which
         #   broke every dropdown-driven colour update client-side.
-        context['bootswatch_vars'] = tc.get_all_bootswatch_esp_vars(esp_theme=current_theme)
+        context['bootswatch_vars'] = tc.get_all_bootswatch_esp_vars(
+            esp_theme=current_theme,
+            sidebar_link_override=current_params.get('sidebarLink'),
+        )
         #   Raw ESP-default swatches (Bootswatch-unaware), so the dropdown
         #   change handler can rebuild the "Built-in Theme Palette" when the
         #   admin switches back to "None" without a server round-trip.

@@ -481,7 +481,7 @@ class ThemeController(object):
         """Sass shade-color($color, $weight): mix black into color by weight (0..1)."""
         return cls._mix_hex('#000000', color, weight)
 
-    def get_bootswatch_esp_vars(self, bootswatch_theme, esp_theme=None):
+    def get_bootswatch_esp_vars(self, bootswatch_theme, esp_theme=None, sidebar_link_override=None):
         """Return ESP-variable-name→value dict derived from a Bootswatch theme.
 
         Reads the Bootswatch _variables.scss, resolves simple variable
@@ -522,16 +522,25 @@ class ThemeController(object):
             # Pure variable reference: $other-var
             if re.fullmatch(r'\$[a-zA-Z0-9_-]+', val):
                 return _resolve(val[1:], depth + 1)
-            # darken()/lighten() of a variable (e.g. morph's $link-color).
-            m = re.fullmatch(r'(darken|lighten)\(\s*\$([a-zA-Z0-9_-]+)\s*,\s*([0-9.]+)%\s*\)', val)
-            if m:
-                base = self._norm_hex(_resolve(m.group(2), depth + 1))
-                if base:
-                    amount = float(m.group(3)) / 100
-                    return self._adjust_lightness_hex(base, -amount if m.group(1) == 'darken' else amount)
             return val
 
         resolved = {name: _resolve(name) for name in raw}
+
+        def _resolve_sidebar_color(name, depth=0):
+            if depth > 10:
+                return None
+            val = raw.get(name)
+            if val is None:
+                return None
+            if re.fullmatch(r'\$[a-zA-Z0-9_-]+', val):
+                return _resolve_sidebar_color(val[1:], depth + 1)
+            m = re.fullmatch(r'(darken|lighten)\(\s*\$([a-zA-Z0-9_-]+)\s*,\s*([0-9.]+)%\s*\)', val)
+            if m:
+                base = self._norm_hex(_resolve_sidebar_color(m.group(2), depth + 1))
+                if base:
+                    amount = float(m.group(3)) / 100
+                    return self._adjust_lightness_hex(base, -amount if m.group(1) == 'darken' else amount)
+            return _resolve(name, depth)
 
         # Base Bootstrap palette as normalized hex, with Bootstrap 5 default
         # fallbacks so a value is always available to derive from (light
@@ -547,8 +556,7 @@ class ThemeController(object):
         light      = norm(resolved.get('light'))      or '#f8f9fa'
         dark       = norm(resolved.get('dark'))       or '#212529'
         body_bg    = norm(resolved.get('body-bg'))    or '#ffffff'
-        # Bootstrap's $body-color defaults to $gray-900, which some themes override.
-        body_color = norm(resolved.get('body-color')) or norm(resolved.get('gray-900')) or '#212529'
+        body_color = norm(resolved.get('body-color')) or '#212529'
         link_color = norm(resolved.get('link-color')) or primary
         link_hover = norm(resolved.get('link-hover-color')) or self._shade_hex(link_color, 0.2)
         # $headings-color styles <h*> (and content page titles).  It is a real
@@ -622,14 +630,17 @@ class ThemeController(object):
             put('navbarText', contrast(primary))
             put('navbarLinkColor', contrast(primary))
             put('navbarLinkColorHover', contrast(primary))
-            sidebar_bg = self._mix_hex(body_color, body_bg, 0.05)
+            sidebar_body_color = norm(resolved.get('body-color')) or norm(resolved.get('gray-900')) or '#212529'
+            sidebar_link_color = norm(_resolve_sidebar_color('link-color')) or primary
+            effective_sidebar_link = norm(sidebar_link_override) or sidebar_link_color
+            sidebar_bg = self._mix_hex(sidebar_body_color, body_bg, 0.05)
             put('sidebarBackground', sidebar_bg)
-            put('sidebarText', body_color)
-            put('sidebarLink', link_color)
+            put('sidebarText', sidebar_body_color)
+            put('sidebarLink', sidebar_link_color)
             put('sidebarHeader', primary
-                if self._contrast_ratio(sidebar_bg, primary) >= 4.5 else body_color)
-            put('sidebarLinkHover', link_color)
-            put('sidebarHover', self._mix_hex(body_color, body_bg, 0.12))
+                if self._contrast_ratio(sidebar_bg, primary) >= 4.5 else sidebar_body_color)
+            put('sidebarLinkHover', effective_sidebar_link)
+            put('sidebarHover', self._mix_hex(sidebar_body_color, body_bg, 0.12))
             put('sidebarActive', contrast(primary))
             put('sidebarActiveBackground', primary)
             # $accent1/$accent2 are gated behind `@if not $bootswatch-active`
@@ -656,7 +667,7 @@ class ThemeController(object):
 
         return result
 
-    def get_all_bootswatch_esp_vars(self, esp_theme=None):
+    def get_all_bootswatch_esp_vars(self, esp_theme=None, sidebar_link_override=None):
         """Return {bootswatch_theme: esp_vars_dict} for every available theme.
 
         Used to pre-populate the client-side JS dict so the colour pickers
@@ -664,7 +675,9 @@ class ThemeController(object):
         without a round-trip to the server.
         """
         return {
-            theme: self.get_bootswatch_esp_vars(theme, esp_theme=esp_theme)
+            theme: self.get_bootswatch_esp_vars(
+                theme, esp_theme=esp_theme, sidebar_link_override=sidebar_link_override
+            )
             for theme in self.get_bootswatch_themes()
         }
 
@@ -746,7 +759,11 @@ class ThemeController(object):
         effective_defaults = dict(scss_defaults)
         if bootswatch_theme and bootswatch_theme in self.get_bootswatch_themes():
             effective_defaults.update(
-                self.get_bootswatch_esp_vars(bootswatch_theme, esp_theme=theme_name)
+                self.get_bootswatch_esp_vars(
+                    bootswatch_theme,
+                    esp_theme=theme_name,
+                    sidebar_link_override=self.get_current_params().get('sidebarLink'),
+                )
             )
         return effective_defaults
 

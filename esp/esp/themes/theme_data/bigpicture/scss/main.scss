@@ -177,7 +177,7 @@ div.navbar-collapse.collapse {
                 }
             }
         }
-        li:not(.dropdown-header, .nav-header) > a,
+        li:not(.dropdown-header):not(.nav-header) > a,
         &#nav_accordion .card-header > a {
             display: block;
             padding: 10px 18px;
@@ -185,7 +185,7 @@ div.navbar-collapse.collapse {
             text-decoration: none;
         }
         // .active is excluded so these colours never override the active item's.
-        li:not(.dropdown-header, .nav-header, .active) > a,
+        li:not(.dropdown-header):not(.nav-header):not(.active) > a,
         &#nav_accordion .card-header > a {
             color: $link;
 
@@ -224,7 +224,7 @@ div.navbar-collapse.collapse {
         $bg,
         sidebar-color('sidebarText', $sidebarText, $body-color),
         $link,
-        sidebar-color('sidebarLinkHover', $sidebarLinkHover, theme-link-color()),
+        sidebar-color('sidebarLinkHover', $sidebarLinkHover, $link),
         sidebar-color('sidebarHeader', $sidebarHeader,
                       if(contrast-ratio($bg, $primary) >= 4.5, $primary, $body-color)),
         sidebar-color('sidebarHover', $sidebarHover, mix($body-color, $body-bg, 12%)),

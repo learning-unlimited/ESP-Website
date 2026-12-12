@@ -334,6 +334,63 @@ class ThemesTest(TestCase):
                 pass
             Tag.unSetTag('bootswatch_theme')
 
+    def testBigpictureSidebarLinkCanBeSavedWithoutHoverOverride(self):
+        tc = ThemeController()
+        bootswatch_theme = tc.get_bootswatch_themes()[0]
+        save_name = f'bigpicture_sidebar_{random.randint(0, 1 << 24):06x}'
+        tc.clear_theme()
+        tc.load_theme('bigpicture')
+        Tag.setTag('bootswatch_theme', value=bootswatch_theme)
+        self.client.login(username=self.admin.username, password='password')
+        try:
+            response = self.client.get('/themes/customize/')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                len(re.findall(r'<input[^>]*\bname="sidebarLink"', str(response.content, encoding='UTF-8'))),
+                1,
+            )
+            advanced = tc.find_theme_variables('bigpicture', theme_only=True)
+            self.assertFalse(any(
+                key.startswith('sidebar') for variables in advanced.values() for key in variables
+            ))
+            initial_hover = response.context['sidebarLinkHover']
+
+            sidebar_link = '#123456'
+            response = self.client.post('/themes/customize/', {
+                'save': True,
+                'saveThemeName': save_name,
+                'bootswatch_theme': bootswatch_theme,
+                'sidebarLink': sidebar_link,
+                'sidebarLinkHover': initial_hover,
+            }, follow=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(tc.get_current_params().get('sidebarLink'), sidebar_link)
+            self.assertNotIn('sidebarLinkHover', tc.get_current_params())
+            self.assertEqual(response.context['sidebarLinkHover'], sidebar_link)
+            self.assertEqual(response.context['variable_defaults']['sidebarLinkHover'], sidebar_link)
+
+            saved_vars, _, _ = tc.load_customizations(save_name)
+            self.assertEqual(saved_vars['sidebarLink'], sidebar_link)
+
+            explicit_hover = '#abcdef'
+            response = self.client.post('/themes/customize/', {
+                'apply': True,
+                'bootswatch_theme': bootswatch_theme,
+                'sidebarLink': sidebar_link,
+                'sidebarLinkHover': explicit_hover,
+            }, follow=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(tc.get_current_params().get('sidebarLinkHover'), explicit_hover)
+            self.assertEqual(response.context['sidebarLinkHover'], explicit_hover)
+            self.assertEqual(response.context['variable_defaults']['sidebarLinkHover'], sidebar_link)
+        finally:
+            self.client.logout()
+            try:
+                tc.delete_customizations(save_name)
+            except OSError:
+                pass
+            Tag.unSetTag('bootswatch_theme')
+
     def testRecompileThemeCreatesMissingCustomization(self):
         """ Check that recompile_theme does not crash and leaves the system in a consistent state
             by creating the customization file if it is missing. """
@@ -882,7 +939,7 @@ class BigpictureSidebarBootswatchVarsTest(TestCase):
     """bigpicture's Bootswatch-derived sidebar colours must stay legible and
     mirror the `@if $bootswatch-active` derivation in bigpicture/scss/main.scss."""
 
-    def _derive(self, variables):
+    def _derive(self, variables, sidebar_link_override=None):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         os.makedirs(os.path.join(tmp, 'fake'))
@@ -891,7 +948,9 @@ class BigpictureSidebarBootswatchVarsTest(TestCase):
         tc = ThemeController()
         with mock.patch('esp.themes.controllers._BOOTSWATCH_DIST', tmp), \
                 mock.patch.object(ThemeController, 'get_bootswatch_themes', return_value=['fake']):
-            return tc.get_bootswatch_esp_vars('fake', esp_theme='bigpicture')
+            return tc.get_bootswatch_esp_vars(
+                'fake', esp_theme='bigpicture', sidebar_link_override=sidebar_link_override
+            )
 
     def test_contrast_ratio(self):
         self.assertAlmostEqual(ThemeController._contrast_ratio('#ffffff', '#000000'), 21)
@@ -909,16 +968,21 @@ class BigpictureSidebarBootswatchVarsTest(TestCase):
         result = self._derive({'body-bg': '#ffffff', 'body-color': '#212529', 'primary': '#2c3e50'})
         self.assertEqual(result['sidebarHeader'], '#2c3e50')
 
-    def test_body_color_falls_back_to_gray_900(self):
-        # Bootstrap's $body-color defaults to $gray-900 (e.g. journal sets #222).
+    def test_gray_900_fallback_is_limited_to_sidebar(self):
         result = self._derive({'gray-900': '#222', 'primary': '#eb6864'})
-        self.assertEqual(result['textColor'], '#222222')
+        self.assertEqual(result['textColor'], '#212529')
+        self.assertEqual(result['sidebarText'], '#222222')
 
-    def test_darkened_link_color_is_resolved(self):
-        # morph: $link-color: darken($body-color, 20%)
+    def test_darkened_link_color_is_resolved_only_for_sidebar(self):
         result = self._derive({'body-color': '#7b8ab8', 'primary': '#378dfc',
                                'link-color': 'darken($body-color, 20%)'})
-        self.assertEqual(result['linkColor'], '#485785')
+        self.assertEqual(result['linkColor'], '#378dfc')
+        self.assertEqual(result['sidebarLink'], '#485785')
+
+    def test_sidebar_hover_default_uses_link_override(self):
+        result = self._derive({'link-color': '#123456'}, sidebar_link_override='#654321')
+        self.assertEqual(result['sidebarLink'], '#123456')
+        self.assertEqual(result['sidebarLinkHover'], '#654321')
 
 
 class CompileScssErrorPathTest(TestCase):
