@@ -13,7 +13,8 @@
         font-weight: normal;
         margin-bottom: 0.5em;
     }
-    h2 {
+    // Accordion headers must stay margin-free to sit flush with their panel.
+    h2:where(:not(.accordion-header)) {
         @if not $bootswatch-active { color: $accent2; }
         font-size: $h2FontSize;
         font-weight: normal;
