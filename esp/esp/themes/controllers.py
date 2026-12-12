@@ -120,6 +120,22 @@ _BOOTSWATCH_DIST = os.path.join(
     _THEME_EDITOR_DIR, 'node_modules', 'bootswatch', 'dist'
 ).replace('\\', '/')
 
+_SHORT_HEX_COLOUR_RE = re.compile(r'^#([0-9a-f]{3,4})$')
+
+
+def _normalized_scss_value(value):
+    """Trim and lower-case a variable value, writing short hex colours in full (#abc -> #aabbcc).
+
+    The editor's colour pickers always submit six-digit colours, so this keeps an
+    unchanged default such as #333 from counting as an override.
+    """
+    value = str(value).strip().lower()
+    match = _SHORT_HEX_COLOUR_RE.match(value)
+    if match:
+        value = '#' + ''.join(c * 2 for c in match.group(1))
+    return value
+
+
 # Strings first so a `/*` or `//` inside one is kept; `://` is a URL, not a comment
 _SCSS_COMMENT_RE = re.compile(r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|/\*.*?\*/|(?<!:)//[^\n]*', re.DOTALL)
 
@@ -780,8 +796,8 @@ class ThemeController(object):
                 name for name in scss_defaults
                 if name in variable_data
                 and re.match(r'^[a-zA-Z0-9_]+$', name)
-                and str(variable_data[name]).strip().lower()
-                    != str(effective_defaults.get(name, scss_defaults[name])).strip().lower()
+                and _normalized_scss_value(variable_data[name])
+                    != _normalized_scss_value(effective_defaults.get(name, scss_defaults[name]))
             ]
             esp_overridden = '(' + ''.join("'%s', " % n for n in overridden) + ')'
             scss_data = ('$bootswatch-active: true;\n'
@@ -1106,7 +1122,7 @@ class ThemeController(object):
         vars_diff = {}
         for key in vars:
             if (key in vars_available and len(vars[key].strip()) > 0
-                    and str(vars[key]).strip().lower() != str(vars_available[key]).strip().lower()):
+                    and _normalized_scss_value(vars[key]) != _normalized_scss_value(vars_available[key])):
                 logger.debug('Customizing: %s -> %s', key, vars[key])
                 vars_diff[key] = vars[key]
         logger.debug('Customized %d variables for theme %s', len(vars_diff), theme_name)

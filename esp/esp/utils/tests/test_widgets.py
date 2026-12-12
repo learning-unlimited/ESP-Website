@@ -92,6 +92,15 @@ class UtilsWidgetsTests(SimpleTestCase):
         test_date = datetime.date(2026, 3, 27)
         self.assertEqual(widget.decompress(test_date), [3, 27, 2026])
 
+    def test_link_widgets_set_input_values_with_val(self):
+        """Saved text goes in with .val(), so an apostrophe (e.g. "Parents' night") isn't cut off."""
+        for widget in (ContactFieldsWidget(), NavStructureWidget()):
+            with self.subTest(widget=type(widget).__name__):
+                html = widget.render('links', [{'text': "Parents' night", 'link': '/p', 'header': 'H',
+                                                'header_link': '/h', 'links': []}], attrs={})
+                self.assertNotIn("value='\" +", html)
+                self.assertIn('.val(data.text)', html)
+
     def test_nav_structure_json(self):
         """Test JSON encoding/decoding for navigation structures."""
         widget = NavStructureWidget()
