@@ -110,8 +110,17 @@ function populate_get()
 {
     //  Populate fields with GET parameters
     var items = location.search.substr(1).split("&").filter(Boolean);
+    //  Set the recipient type first and reset the filters as choosing it by hand
+    //  does, so a teacher link doesn't keep the student grade defaults
+    var type_val = items.map(function (item) { return item.split("="); })
+        .filter(function (key_val) { return key_val[0] == "recipient_type" && key_val.length == 2; });
+    if (type_val.length && $j("#tabs [name=recipient_type]").length) {
+        $j("#tabs [name=recipient_type]").val(type_val[0][1]);
+        recipient_type_change(true);
+    }
     for (var index = 0; index < items.length; index++) {
         var key_val = items[index].split("=");
+        if (key_val[0] == "recipient_type") continue;
         var field = $j("#tabs [name='" + key_val[0] + "']");
         if(field.length >= 1){
             switch (field[0].type) {
@@ -124,7 +133,6 @@ function populate_get()
                 default:
                     if(key_val.length == 2){
                         field.val(key_val[1].split(","));
-                        if(key_val[0] == "recipient_type") recipient_type_change(clear = false);
                     } else {
                         // skip it and keep going if a value wasn't specified
                         break;

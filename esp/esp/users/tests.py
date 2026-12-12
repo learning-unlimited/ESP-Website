@@ -2130,6 +2130,30 @@ class DisableAccountPostOnlyTest(TestCase):
         self.assertTrue(self.user.is_active)
 
 
+class MorphWelcomeCookieTest(TestCase):
+    """The welcome box reads cur_* cookies, which the morph responses must set for the new user."""
+
+    def setUp(self):
+        user_role_setup()
+        self.admin = ESPUser.objects.create_user(username='morph_admin', password='password', first_name='Ada')
+        self.admin.makeAdmin()
+        self.student = ESPUser.objects.create_user(username='morph_student', password='password', first_name='Sam')
+        self.student.makeRole('Student')
+        self.assertTrue(self.client.login(username='morph_admin', password='password'))
+
+    def test_morph_and_switch_back_set_cookies_for_the_new_user(self):
+        response = self.client.post(reverse('morph_into_user'), {'morph_user': self.student.id})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.cookies['cur_username'].value, 'morph_student')
+        self.assertEqual(response.cookies['cur_first_name'].value, 'Sam')
+        self.assertEqual(response.cookies['cur_other_user'].value, '1')
+
+        response = self.client.get(reverse('myesp_switchback'))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.cookies['cur_username'].value, 'morph_admin')
+        self.assertEqual(response.cookies['cur_first_name'].value, 'Ada')
+
+
 class UserViewTeacherBioLinkTest(TestCase):
     def test_bio_link_is_for_the_viewed_teacher(self):
         """"Go to teacher bio" on /manage/userview links to that teacher, not the admin viewing it."""
