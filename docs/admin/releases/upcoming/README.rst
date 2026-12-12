@@ -34,6 +34,29 @@ A new ``Teacher/Classes/Schedule`` deadline controls whether teachers and modera
 
 The deadline is created default-open for new programs, and is backfilled default-open for existing programs, so nothing changes until an administrator closes it. Close it while scheduling is in progress to keep teachers from seeing assignments that may still change, and re-open it when the schedule is final. Note that ``Teacher/All`` and ``Teacher/Classes/All`` imply this permission, so they must not be open at the same time for it to have any effect.
 
+Registration Layout
+===================
+
+The student and teacher registration main pages and the pages of their registration steps (for students: profile, custom form, acknowledgement, extra costs, lunch selection, applications, medical forms, donations, payment, surveys and the two-phase lottery page; for teachers: profile, biography, availability, acknowledgement, moderator signup, teacher events, custom forms and quizzes, and surveys) have a new layout. When the checklist is enabled, it (along with any other registration requirements) is shown in a column beside the page content when the theme's content area is wide enough, or above the content otherwise (for example on phones and in the fruitsalad theme), so students and teachers can see their progress from any step. In the bigpicture theme, the list is instead shown in the theme's left sidebar, below the navigation links; this can be turned off with the new "Registration checklist in sidebar" theme setting, in which case the list is shown above the page content. The checklist starts with a progress bar counting the required steps and other registration requirements that are done, and a link to the next one. While "Force show required modules" is on and a student or teacher still has required modules to finish, the steps in the checklist are not links, so the required modules are completed in order rather than skipped. Wherever the checklist is shown above the page content, the list of steps starts collapsed behind a "Show all steps" button, so the page content stays near the top. The steps are listed in the order students and teachers go through them: while "Force show required modules" is on, the required steps come first, then the optional ones; otherwise all steps are listed in their module order. Finished steps are no longer moved to the top. Registration no longer uses the old image-based progress bar: the student and teacher "Progress mode" setting 2 (progress bar) now shows the same checklist as setting 1.
+
+Nothing about how the modules work has changed.
+
+.. figure:: ../../images/teacherreg/checklist_beside_content.png
+
+   Figure 1: Checklist beside the page content (droplets theme)
+
+.. figure:: ../../images/teacherreg/checklist_bigpicture_sidebar.png
+
+   Figure 2: Checklist in the bigpicture theme's sidebar
+
+.. figure:: ../../images/teacherreg/checklist_collapsed_phone.png
+
+   Figure 3: Checklist collapsed above the page content on a phone
+
+.. figure:: ../../images/studentreg/checklist_student_mainpage.png
+
+   Figure 4: Checklist on the student registration main page (droplets theme)
+
 Scheduling Check Legends
 ========================
 
@@ -82,6 +105,14 @@ styling, related fields (first and last name, city/state/ZIP, home and cell
 phone) sit side by side on wider screens and stack on phones, every address
 field has its own label, and fields with errors are highlighted.
 
+Collapsible Management Sections
+===============================
+
+The collapsible sections on the program settings, tag settings, deadlines,
+module management, resources, survey management, onsite attendance, lottery
+management, class categories and flags, and redirects pages now use the site's
+theme's accordion styling.
+
 Bug Fixes
 =========
 
@@ -92,6 +123,7 @@ Bug Fixes
 - Logged-in users who can't use the custom form builder (such as students and volunteers) now see an "Access Denied" page on the ``/customforms/`` pages. Previously they were sent to the login page, which sent them straight back, in an endless redirect loop.
 - Director email addresses and outgoing "From" addresses now accept ``learningu.org`` at any subdomain depth. The rule previously allowed at most one subdomain label, so an address like ``info@a.b.learningu.org`` was rejected even though the director email help text has always described any valid subdomain as acceptable. This applies to the program creation and program settings forms, the ``director_email`` model validator, and the "From" address checks used by the comm panel and automated mail.
 - On the student profile, the "Use my parents as my emergency contact" button is now shown only when the parent/guardian section is on the page, and it copies only the parent/guardian and home address fields that are shown. Previously, with the parent/guardian section turned off (``student_profile_show_guardian_info``) or some of its fields hidden (``student_profile_hide_fields``), clicking the button cleared the matching emergency contact fields.
+- The PDF course catalog (``/learn/<program>/catalog_pdf``) now works for students and logged-out visitors while the catalog is open. It previously sent everyone except administrators to the login page or an "access denied" page, because it was generated through the admin-only course catalog printable.
 - Changing a student's grade, and approving or rejecting a grade change request, on the admin user view page now requires a POST request.
 - Teachers can now edit their class website pages inline. Inline editing controls and the "Edit this page" button were previously only shown to administrators, even though teachers of a class have permission to edit its pages. Logged-in non-admins now see the editing controls for any page or inline text block they have permission to edit, and nothing else.
 - Several AJAX endpoints (QSD preview, the AJAX scheduler's change log, and class details on teacher check-in) and the theme overwrite confirmation page now answer a request with missing or invalid input with an error response or a redirect, instead of crashing. The unused ``set_donation_amount`` JSON endpoint, which changed a student's donation even on a plain page visit, has been removed.
@@ -100,6 +132,16 @@ Bug Fixes
 - Charts (such as on the big board, onsite attendance, statistics, accounting and map pages) now load Highcharts' accessibility module, which adds keyboard navigation and screen reader descriptions and removes a Highcharts warning from the browser console.
 - Opening a later step of a multi-step admin tool directly (for example from a bookmark or the browser's back button) now takes you back to the tool's first step instead of showing an error. This covers batch class registration, filter permissions, group texts, user groups, user records, mass deactivation and the communications panel. Errors from incomplete or out-of-date submissions of these tools, and from links to missing printable jobs, are no longer reported to the web team as server errors.
 - The onsite scrolling class list now crosses out classes that fill up (or are cancelled) while it scrolls, checking at the configured refresh interval, instead of showing them as open until the end of the scroll cycle.
+- Applying colours in the theme editor (``/themes/customize``) no longer saves unchanged colours as overrides. The colour pickers turn short defaults such as ``#333`` into ``#333333``, which counted as a change.
+- Contact links and navigation tabs in theme setup (``/themes/setup``) keep text with an apostrophe (for example "Parents' night") when the page is reopened, instead of cutting it off at the apostrophe.
+- After morphing into a user, the welcome box on the page you land on names the user you morphed into, instead of still naming you until you opened another page. Switching back works the same way.
+- Error messages on custom forms filled in during registration (for example "Enter a valid phone number") are white on their red box again, instead of red text on red.
+- The charts on the multi-program statistics page (``/manage/statistics/``) now show a point for each program, so visualizing statistics for a single program now works.
+- The "commonly used searches" for teachers and volunteers on the communications panel and list generator no longer include grade filters.
+- The "Not a Teacher!" page now puts a space between the organization name and "teacher" (for example "Splash teacher", not "Splashteacher").
+- On the lunch period page during student registration, a lunch choice that can't be saved now shows its reason with that day's choices, instead of in a list of messages for every day above the form.
+- On the custom form builder, "Create from previous form" keeps the form being built if the copy fails, and shows an error message. A copy now also clears "Anonymous Form" when the copied form isn't anonymous.
+- On the nametag options page, a title edited under "Other" is kept when switching to "Blank".
 - The comm panel now warns you when embedded (pasted) images are removed from an email.
 
 Developer Notes
@@ -107,3 +149,4 @@ Developer Notes
 
 - Upgraded Django from 4.2.30 to 5.2.14 (LTS).
 - Updated dependencies for Django 5.2 compatibility: ``django-debug-toolbar`` 5.1.0 → 5.2.0.
+- Student and teacher registration main and step templates extend ``program/modules/module_base.html`` (content goes in the ``module_content`` block; the main pages also use ``module_header``), which holds the shared registration layout. The checklist context for the main pages and module pages comes from ``esp.program.modules.checklist.get_checklist_context``, and templates get it from the ``registration_checklist`` template tag. Themes can show the checklist in their own sidebar by adding a ``sidebar_extra`` block to their ``main.html`` and a ``checklist_in_sidebar`` field to their theme settings form, as bigpicture does.

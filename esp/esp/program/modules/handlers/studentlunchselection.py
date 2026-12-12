@@ -126,21 +126,21 @@ class StudentLunchSelection(ProgramModuleObj):
         if request.method == 'POST':
             forms = [StudentLunchSelectionForm(prog, user, dates[i], request.POST, prefix='day%d' % i) for i in range(len(dates))]
             all_valid = True
-            success = True
             for form in forms:
                 if not form.is_valid():
                     all_valid = False
             if all_valid:
-                context['messages'] = []
-                for form in forms:
-                    (result, msg) = form.save_data()
-                    if not result:
-                        success = False
-                    context['messages'] += [msg]
+                results = [form.save_data() for form in forms]
+                success = all(result for (result, msg) in results)
                 if success:
                     rt = RecordType.objects.get(name="lunch_selected")
                     rec, created = Record.objects.get_or_create(user=user, program=prog, event=rt)
                     return self.goToCore(tl)
+                # Show each refusal with its own day's choices
+                for form, (result, msg) in zip(forms, results):
+                    if not result:
+                        form.add_error('timeslot', msg)
+                context['errors'] = True
             else:
                 context['errors'] = True
         else:

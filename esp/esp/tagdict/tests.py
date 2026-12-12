@@ -1008,6 +1008,17 @@ class TagSearchMarkupTest(ProgramFrameworkTest):
             self.assertIn('/media/scripts/utils/search_filter.js', content)
             self.assertIn('/media/scripts/tag_search.js', content)
 
+    def test_categories_are_bootstrap_accordion_items(self):
+        """tag_search.js finds each category's button and panel via its .accordion-item."""
+        for url in self._urls():
+            content = self._get_page(url)
+            self.assertIn('class="accordion mb-3"', content)
+            self.assertIn('class="accordion-item"', content)
+            self.assertIn('class="accordion-header"', content)
+            self.assertIn('class="accordion-body"', content)
+            self.assertNotIn('dsphead', content)
+            self.assertNotIn('expand_display', content)
+
     def test_rows_are_searchable_by_tag_name(self):
         """Each visible setting is a search row keyed by its raw tag name.
 
