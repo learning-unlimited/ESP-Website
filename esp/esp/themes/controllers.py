@@ -399,6 +399,14 @@ class ThemeController(object):
             return c/12.92 if c <= 0.03928 else ((c + 0.055)/1.055) ** 2.4
         return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
 
+    @classmethod
+    def _contrast_ratio(cls, hex1, hex2):
+        """WCAG contrast ratio of two '#rrggbb' colours (Bootstrap contrast-ratio()), or 1 if unparseable."""
+        l1, l2 = cls._relative_luminance(hex1), cls._relative_luminance(hex2)
+        if l1 is None or l2 is None:
+            return 1
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+
     # Mirror Bootstrap's color-contrast($background): iterate the candidate
     # foregrounds (light/white first, then dark/black) and return the FIRST whose
     # contrast ratio exceeds $min-contrast-ratio (4.5).  This is NOT a simple
@@ -465,11 +473,6 @@ class ThemeController(object):
     def _shade_hex(cls, color, weight):
         """Sass shade-color($color, $weight): mix black into color by weight (0..1)."""
         return cls._mix_hex('#000000', color, weight)
-
-    @classmethod
-    def _tint_hex(cls, color, weight):
-        """Sass tint-color($color, $weight): mix white into color by weight (0..1)."""
-        return cls._mix_hex('#ffffff', color, weight)
 
     def get_bootswatch_esp_vars(self, bootswatch_theme, esp_theme=None):
         """Return ESP-variable-name→value dict derived from a Bootswatch theme.
@@ -597,19 +600,21 @@ class ThemeController(object):
             put('navbarInverseBrandColor', contrast(primary))
         elif esp_theme == 'bigpicture':
             # bigpicture's admin navbar renders on $primary with
-            # color-contrast($primary) foregrounds; the sidebar is NOT gated by
-            # $bootswatch-active, so derive its colours from the palette too.
+            # color-contrast($primary) foregrounds.  The sidebar colours mirror
+            # the `@if $bootswatch-active` derivation in bigpicture/scss/main.scss.
             put('navbarBackground', primary)
             put('navbarBackgroundHighlight', self._shade_hex(primary, 0.15))
             put('navbarText', contrast(primary))
             put('navbarLinkColor', contrast(primary))
             put('navbarLinkColorHover', contrast(primary))
-            put('sidebarBackground', light)
+            sidebar_bg = self._mix_hex(body_color, body_bg, 0.05)
+            put('sidebarBackground', sidebar_bg)
             put('sidebarText', body_color)
             put('sidebarLink', link_color)
-            put('sidebarHeader', primary)
-            put('sidebarLinkHover', link_hover)
-            put('sidebarHover', self._tint_hex(primary, 0.9))
+            put('sidebarHeader', primary
+                if self._contrast_ratio(sidebar_bg, primary) >= 4.5 else body_color)
+            put('sidebarLinkHover', link_color)
+            put('sidebarHover', self._mix_hex(body_color, body_bg, 0.12))
             put('sidebarActive', contrast(primary))
             put('sidebarActiveBackground', primary)
             # $accent1/$accent2 are gated behind `@if not $bootswatch-active`

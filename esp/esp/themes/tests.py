@@ -867,6 +867,38 @@ class SanitizeScssValueTest(TestCase):
             self.assertIsNone(self._fn('color', '{color: red}'))
 
 
+class BigpictureSidebarBootswatchVarsTest(TestCase):
+    """bigpicture's Bootswatch-derived sidebar colours must stay legible and
+    mirror the `@if $bootswatch-active` derivation in bigpicture/scss/main.scss."""
+
+    def _derive(self, variables):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        os.makedirs(os.path.join(tmp, 'fake'))
+        with open(os.path.join(tmp, 'fake', '_variables.scss'), 'w') as f:
+            f.write(''.join('$%s: %s !default;\n' % kv for kv in variables.items()))
+        tc = ThemeController()
+        with mock.patch('esp.themes.controllers._BOOTSWATCH_DIST', tmp), \
+                mock.patch.object(ThemeController, 'get_bootswatch_themes', return_value=['fake']):
+            return tc.get_bootswatch_esp_vars('fake', esp_theme='bigpicture')
+
+    def test_contrast_ratio(self):
+        self.assertAlmostEqual(ThemeController._contrast_ratio('#ffffff', '#000000'), 21)
+        self.assertEqual(ThemeController._contrast_ratio('#123456', '#123456'), 1)
+
+    def test_dark_theme_sidebar_follows_body(self):
+        result = self._derive({'body-bg': '#222222', 'body-color': '#ffffff', 'primary': '#375a7f'})
+        self.assertEqual(result['sidebarBackground'], ThemeController._mix_hex('#ffffff', '#222222', 0.05))
+        self.assertEqual(result['sidebarText'], '#ffffff')
+        # $primary is unreadable on the dark sidebar, so headers use the body colour.
+        self.assertEqual(result['sidebarHeader'], '#ffffff')
+        self.assertEqual(result['sidebarActiveBackground'], '#375a7f')
+
+    def test_light_theme_keeps_primary_header(self):
+        result = self._derive({'body-bg': '#ffffff', 'body-color': '#212529', 'primary': '#2c3e50'})
+        self.assertEqual(result['sidebarHeader'], '#2c3e50')
+
+
 class CompileScssErrorPathTest(TestCase):
     """Tests for compile_scss error handling."""
 

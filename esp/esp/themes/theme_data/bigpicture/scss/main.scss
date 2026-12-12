@@ -24,12 +24,7 @@
         means the exclusions add no specificity. */
     a:where(:not(.btn, .module_link_large, .link_button)) {
         @if not $bootswatch-active { color: $accent2; }
-        text-decoration: none;
-        
-        &:hover {
-            @if not $bootswatch-active { color: darken($accent2, 15%); }
-            text-decoration: underline;
-        }
+        text-decoration: underline;
     }
     .btn {
         background-image: none;
@@ -138,16 +133,41 @@ div.navbar-collapse.collapse {
 }
 
 
-.sidebar {
-    & {
-        color: $navbarText;
-        background: $sidebarBackground;
-        margin-bottom: 2em;
+// Under Bootswatch only the sidebar fields in $esp-overridden are substituted,
+// so derive the untouched ones from the active palette.  Keep in sync with the
+// 'bigpicture' branch of ThemeController.get_bootswatch_esp_vars().
+@if $bootswatch-active {
+    @if not index($esp-overridden, 'sidebarBackground') {
+        $sidebarBackground: mix($body-color, $body-bg, 5%) !global;
+    }
+    @if not index($esp-overridden, 'sidebarText') {
+        $sidebarText: $body-color !global;
+    }
+    @if not index($esp-overridden, 'sidebarLink') {
+        $sidebarLink: $link-color !global;
+    }
+    @if not index($esp-overridden, 'sidebarLinkHover') {
+        $sidebarLinkHover: $sidebarLink !global;
+    }
+    @if not index($esp-overridden, 'sidebarHeader') {
+        $sidebarHeader: if(contrast-ratio($sidebarBackground, $primary) >= 4.5, $primary, $body-color) !global;
+    }
+    @if not index($esp-overridden, 'sidebarHover') {
+        $sidebarHover: mix($body-color, $body-bg, 12%) !global;
+    }
+    @if not index($esp-overridden, 'sidebarActiveBackground') {
+        $sidebarActiveBackground: $primary !global;
+    }
+    @if not index($esp-overridden, 'sidebarActive') {
+        $sidebarActive: color-contrast($sidebarActiveBackground) !global;
     }
 }
 
-.sidebar,
-#sidebar {
+.sidebar {
+    color: $sidebarText;
+    background: $sidebarBackground;
+    margin-bottom: 2em;
+
     .nav-header,
     .dropdown-header {
         color: $sidebarHeader;
@@ -169,37 +189,42 @@ div.navbar-collapse.collapse {
 
             &:hover, &:focus {
                 color: $sidebarLinkHover;
-                text-decoration: none;
             }
         }
     }
-    li:not(.dropdown-header):not(.nav-header) > a,
-    #nav_accordion .card-header > a {
+    li:not(.dropdown-header, .nav-header) > a,
+    &#nav_accordion .card-header > a {
         display: block;
         padding: 10px 18px;
-        color: $sidebarLink;
         font-size: 17px;
         text-decoration: none;
+    }
+    // .active is excluded so these colours never override the active item's.
+    li:not(.dropdown-header, .nav-header, .active) > a,
+    &#nav_accordion .card-header > a {
+        color: $sidebarLink;
 
         &:hover, &:focus {
             color: $sidebarLinkHover;
             background-color: $sidebarHover;
-            text-decoration: none;
         }
     }
-
-    > .active > a,
-    li.active > a {
+    // A header's padding is on the <li>, so highlight the whole row.
+    .dropdown-header.active,
+    .nav-header.active {
+        &, a, a:hover, a:focus {
+            color: $sidebarActive;
+            background-color: $sidebarActiveBackground;
+        }
+    }
+    li.active:not(.dropdown-header, .nav-header) > a {
         &, &:hover, &:focus {
             color: $sidebarActive;
             background-color: $sidebarActiveBackground;
-            text-decoration: none;
         }
     }
-    .active {
-        .bi {
-            color: $sidebarActive;
-        }
+    .active .bi {
+        color: $sidebarActive;
     }
     .bi {
         vertical-align: baseline;
@@ -237,71 +262,6 @@ div.navbar-collapse.collapse {
     }
     #nav_accordion {
         display: none;
-    }
-}
-
-@if $bootswatch-active {
-    // The theme editor shows Bootswatch-derived sidebar colours, but only
-    // customizer values changed from those defaults are substituted at compile
-    // time. Use the active Bootstrap palette for untouched fields and retain
-    // explicit sidebar customizations when present.
-    .sidebar {
-        color: if(index($esp-overridden, 'sidebarText'), $sidebarText, $body-color);
-        background: if(index($esp-overridden, 'sidebarBackground'), $sidebarBackground, $light);
-    }
-
-    .sidebar .nav-header,
-    .sidebar .dropdown-header,
-    #sidebar .nav-header,
-    #sidebar .dropdown-header {
-        color: if(index($esp-overridden, 'sidebarHeader'), $sidebarHeader, $primary);
-    }
-
-    .sidebar .nav-header a:hover,
-    .sidebar .nav-header a:focus,
-    .sidebar .dropdown-header a:hover,
-    .sidebar .dropdown-header a:focus,
-    #sidebar .nav-header a:hover,
-    #sidebar .nav-header a:focus,
-    #sidebar .dropdown-header a:hover,
-    #sidebar .dropdown-header a:focus {
-        color: if(index($esp-overridden, 'sidebarLinkHover'), $sidebarLinkHover, $link-hover-color);
-    }
-
-    .sidebar li:not(.dropdown-header):not(.nav-header) > a,
-    #sidebar li:not(.dropdown-header):not(.nav-header) > a,
-    #sidebar #nav_accordion .card-header > a {
-        color: if(index($esp-overridden, 'sidebarLink'), $sidebarLink, $link-color);
-    }
-
-    .sidebar li:not(.dropdown-header):not(.nav-header) > a:hover,
-    .sidebar li:not(.dropdown-header):not(.nav-header) > a:focus,
-    #sidebar li:not(.dropdown-header):not(.nav-header) > a:hover,
-    #sidebar li:not(.dropdown-header):not(.nav-header) > a:focus,
-    #sidebar #nav_accordion .card-header > a:hover,
-    #sidebar #nav_accordion .card-header > a:focus {
-        color: if(index($esp-overridden, 'sidebarLinkHover'), $sidebarLinkHover, $link-hover-color);
-        background-color: if(index($esp-overridden, 'sidebarHover'), $sidebarHover, tint-color($primary, 90%));
-    }
-
-    .sidebar > .active > a,
-    #sidebar > .active > a,
-    .sidebar li.active > a,
-    #sidebar li.active > a,
-    .sidebar > .active > a:hover,
-    .sidebar > .active > a:focus,
-    #sidebar > .active > a:hover,
-    #sidebar > .active > a:focus,
-    .sidebar li.active > a:hover,
-    .sidebar li.active > a:focus,
-    #sidebar li.active > a:hover,
-    #sidebar li.active > a:focus {
-        color: if(index($esp-overridden, 'sidebarActive'), $sidebarActive, color-contrast($primary));
-        background-color: if(index($esp-overridden, 'sidebarActiveBackground'), $sidebarActiveBackground, $primary);
-    }
-
-    #sidebar .active .bi {
-        color: if(index($esp-overridden, 'sidebarActive'), $sidebarActive, color-contrast($primary));
     }
 }
 
