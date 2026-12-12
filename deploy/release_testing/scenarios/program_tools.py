@@ -85,6 +85,12 @@ def splash_teachers():
                               'teacher_survey') for u in lists[name]}
 
 
+def wait_for_chart(page):
+    """Let a chart on the page finish its drawing animation, which hides the lines at first."""
+    if page.locator('.highcharts-container').count():
+        page.wait_for_timeout(1500)
+
+
 @scenario('Multi-program statistics page: /manage/statistics/')
 def statistics(run):
     run.login_as('admin')
@@ -109,17 +115,18 @@ def statistics(run):
             matched = text.split(' users were matched')[0].strip()
             run.check('The teacher query matches as many users as Splash Dev has teachers',
                       matched == str(len(splash_teachers())), f'{matched} matched, {len(splash_teachers())} teachers')
+        wait_for_chart(page)
         run.shot(f'{label} (Splash Dev)', locator=result if result.count() else None)
     run.check('Each query returns results for Splash Dev', not failed, failed)
-    run.note('The charts on this page draw no visible line for a single program (each line is one point, and '
-             'the chart template turns point markers off), and with several programs a line near the top can '
-             'sit under the legend. The numbers are in the tables above the charts.')
+    run.note('With several programs, a line near the top of a chart can sit under the legend. '
+             'The numbers are in the tables above the charts.')
     run.goto('/manage/statistics/')
     run.page.select_option('[name=query]', 'student_reg')
     run.page.wait_for_load_state('networkidle')
     if not run.page.is_checked('[name=program_type_all]'):
         run.page.check('[name=program_type_all]')
     submit(run, run.page.locator('input[value="Go!"]'))
+    wait_for_chart(run.page)
     text = run.page.locator('#result').inner_text()
     run.shot('How many students registered, across all programs', locator=run.page.locator('#result'))
     run.check('Across all programs, both Splash Dev and Spark Dev are listed',
