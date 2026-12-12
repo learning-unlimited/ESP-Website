@@ -603,6 +603,16 @@ class TeacherRegTest(StatisticsTestBase):
         result, _ = self._call(teachers=self.empty_users, profiles=self.empty_profiles, rd={})
         self.assertIsInstance(result, str)
 
+    def test_chart_shows_point_markers(self):
+        # One point per program; without markers a single program's chart is blank
+        result, _ = self._call(rd={})
+        self.assertIn('marker: {enabled: true}', result)
+
+    def test_big_board_chart_keeps_markers_off(self):
+        from django.template.loader import render_to_string
+        result = render_to_string('program/modules/bigboardmodule/bigboard_graph.html', {'left_axis_data': []})
+        self.assertIn('marker: {enabled: false}', result)
+
 
 # ===========================================================================
 # class_reg()
