@@ -372,6 +372,22 @@ class ThemesTest(TestCase):
             saved_vars, _, _ = tc.load_customizations(save_name)
             self.assertEqual(saved_vars['sidebarLink'], sidebar_link)
 
+            response = self.client.post('/themes/customize/', {
+                'apply': True,
+                'bootswatch_theme': bootswatch_theme,
+                'sidebarLink': '#999999',
+                'sidebarLinkHover': '#777777',
+            }, follow=True)
+            self.assertEqual(response.status_code, 200)
+            response = self.client.post('/themes/customize/', {
+                'load': True,
+                'loadThemeName': save_name,
+            }, follow=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(tc.get_current_params().get('sidebarLink'), sidebar_link)
+            self.assertNotIn('sidebarLinkHover', tc.get_current_params())
+            self.assertEqual(response.context['sidebarLinkHover'], sidebar_link)
+
             explicit_hover = '#abcdef'
             response = self.client.post('/themes/customize/', {
                 'apply': True,
@@ -383,6 +399,23 @@ class ThemesTest(TestCase):
             self.assertEqual(tc.get_current_params().get('sidebarLinkHover'), explicit_hover)
             self.assertEqual(response.context['sidebarLinkHover'], explicit_hover)
             self.assertEqual(response.context['variable_defaults']['sidebarLinkHover'], sidebar_link)
+
+            sidebar_background = '#123456'
+            explicit_header = '#abcdef'
+            response = self.client.post('/themes/customize/', {
+                'apply': True,
+                'bootswatch_theme': bootswatch_theme,
+                'sidebarBackground': sidebar_background,
+                'sidebarHeader': explicit_header,
+            }, follow=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.context['sidebarHeader'], explicit_header)
+            expected_header_default = tc.get_bootswatch_esp_vars(
+                bootswatch_theme,
+                esp_theme='bigpicture',
+                sidebar_background_override=sidebar_background,
+            )['sidebarHeader']
+            self.assertEqual(response.context['variable_defaults']['sidebarHeader'], expected_header_default)
         finally:
             self.client.logout()
             try:
@@ -939,7 +972,7 @@ class BigpictureSidebarBootswatchVarsTest(TestCase):
     """bigpicture's Bootswatch-derived sidebar colours must stay legible and
     mirror the `@if $bootswatch-active` derivation in bigpicture/scss/main.scss."""
 
-    def _derive(self, variables, sidebar_link_override=None):
+    def _derive(self, variables, sidebar_link_override=None, sidebar_background_override=None):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp)
         os.makedirs(os.path.join(tmp, 'fake'))
@@ -949,7 +982,10 @@ class BigpictureSidebarBootswatchVarsTest(TestCase):
         with mock.patch('esp.themes.controllers._BOOTSWATCH_DIST', tmp), \
                 mock.patch.object(ThemeController, 'get_bootswatch_themes', return_value=['fake']):
             return tc.get_bootswatch_esp_vars(
-                'fake', esp_theme='bigpicture', sidebar_link_override=sidebar_link_override
+                'fake',
+                esp_theme='bigpicture',
+                sidebar_link_override=sidebar_link_override,
+                sidebar_background_override=sidebar_background_override,
             )
 
     def test_contrast_ratio(self):
@@ -983,6 +1019,30 @@ class BigpictureSidebarBootswatchVarsTest(TestCase):
         result = self._derive({'link-color': '#123456'}, sidebar_link_override='#654321')
         self.assertEqual(result['sidebarLink'], '#123456')
         self.assertEqual(result['sidebarLinkHover'], '#654321')
+
+    def test_sidebar_header_uses_effective_background_override(self):
+        palette = {'body-bg': '#ffffff', 'body-color': '#ffffff', 'primary': '#123456'}
+        default = self._derive(palette)
+        overridden = self._derive(palette, sidebar_background_override='#123456')
+        self.assertEqual(default['sidebarHeader'], '#123456')
+        self.assertEqual(overridden['sidebarHeader'], '#ffffff')
+
+    def test_effective_defaults_use_saved_values_not_live_parameters(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        os.makedirs(os.path.join(tmp, 'fake'))
+        with open(os.path.join(tmp, 'fake', '_variables.scss'), 'w') as f:
+            f.write('$link-color: #123456 !default;\n')
+        tc = ThemeController()
+        tc.get_current_params = lambda: {'sidebarLink': '#abcdef'}
+        with mock.patch('esp.themes.controllers._BOOTSWATCH_DIST', tmp), \
+                mock.patch.object(ThemeController, 'get_bootswatch_themes', return_value=['fake']):
+            defaults = tc.get_effective_defaults(
+                'bigpicture',
+                'fake',
+                sidebar_defaults={'sidebarLink': '#654321'},
+            )
+        self.assertEqual(defaults['sidebarLinkHover'], '#654321')
 
 
 class CompileScssErrorPathTest(TestCase):

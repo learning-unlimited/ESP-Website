@@ -481,7 +481,10 @@ class ThemeController(object):
         """Sass shade-color($color, $weight): mix black into color by weight (0..1)."""
         return cls._mix_hex('#000000', color, weight)
 
-    def get_bootswatch_esp_vars(self, bootswatch_theme, esp_theme=None, sidebar_link_override=None):
+    def get_bootswatch_esp_vars(
+        self, bootswatch_theme, esp_theme=None, sidebar_link_override=None,
+        sidebar_background_override=None,
+    ):
         """Return ESP-variable-name→value dict derived from a Bootswatch theme.
 
         Reads the Bootswatch _variables.scss, resolves simple variable
@@ -634,11 +637,12 @@ class ThemeController(object):
             sidebar_link_color = norm(_resolve_sidebar_color('link-color')) or primary
             effective_sidebar_link = norm(sidebar_link_override) or sidebar_link_color
             sidebar_bg = self._mix_hex(sidebar_body_color, body_bg, 0.05)
+            effective_sidebar_bg = norm(sidebar_background_override) or sidebar_bg
             put('sidebarBackground', sidebar_bg)
             put('sidebarText', sidebar_body_color)
             put('sidebarLink', sidebar_link_color)
             put('sidebarHeader', primary
-                if self._contrast_ratio(sidebar_bg, primary) >= 4.5 else sidebar_body_color)
+                if self._contrast_ratio(effective_sidebar_bg, primary) >= 4.5 else sidebar_body_color)
             put('sidebarLinkHover', effective_sidebar_link)
             put('sidebarHover', self._mix_hex(sidebar_body_color, body_bg, 0.12))
             put('sidebarActive', contrast(primary))
@@ -667,7 +671,9 @@ class ThemeController(object):
 
         return result
 
-    def get_all_bootswatch_esp_vars(self, esp_theme=None, sidebar_link_override=None):
+    def get_all_bootswatch_esp_vars(
+        self, esp_theme=None, sidebar_link_override=None, sidebar_background_override=None,
+    ):
         """Return {bootswatch_theme: esp_vars_dict} for every available theme.
 
         Used to pre-populate the client-side JS dict so the colour pickers
@@ -676,7 +682,10 @@ class ThemeController(object):
         """
         return {
             theme: self.get_bootswatch_esp_vars(
-                theme, esp_theme=esp_theme, sidebar_link_override=sidebar_link_override
+                theme,
+                esp_theme=esp_theme,
+                sidebar_link_override=sidebar_link_override,
+                sidebar_background_override=sidebar_background_override,
             )
             for theme in self.get_bootswatch_themes()
         }
@@ -740,7 +749,7 @@ class ThemeController(object):
         # get_scss_names() — no user-derived content reaches a subprocess.
         return self.find_scss_variables(theme_name, flat=True)
 
-    def get_effective_defaults(self, theme_name, bootswatch_theme):
+    def get_effective_defaults(self, theme_name, bootswatch_theme, sidebar_defaults=None):
         """Return {variable_name: value} defaults a customizer field should be
         diffed against: the theme's raw SCSS defaults, overlaid with the
         active Bootswatch theme's derived colours (if any).
@@ -762,12 +771,16 @@ class ThemeController(object):
                 self.get_bootswatch_esp_vars(
                     bootswatch_theme,
                     esp_theme=theme_name,
-                    sidebar_link_override=self.get_current_params().get('sidebarLink'),
+                    sidebar_link_override=(sidebar_defaults or {}).get('sidebarLink'),
+                    sidebar_background_override=(sidebar_defaults or {}).get('sidebarBackground'),
                 )
             )
         return effective_defaults
 
-    def compile_css(self, theme_name, variable_data, output_filename, bootswatch_theme=None):
+    def compile_css(
+        self, theme_name, variable_data, output_filename, bootswatch_theme=None,
+        sidebar_defaults=None,
+    ):
         if theme_name not in _SCSS_THEMES:
             raise ValueError(
                 f'Theme {theme_name!r} has no SCSS sources.'
@@ -828,7 +841,9 @@ class ThemeController(object):
             #   filtered to plain identifiers, so nothing user-tainted is
             #   interpolated into the stylesheet.
             scss_defaults = self.find_scss_variables(theme_name, flat=True)
-            effective_defaults = self.get_effective_defaults(theme_name, bootswatch_theme)
+            effective_defaults = self.get_effective_defaults(
+                theme_name, bootswatch_theme, sidebar_defaults
+            )
             overridden = [
                 name for name in scss_defaults
                 if name in variable_data
@@ -941,7 +956,7 @@ class ThemeController(object):
         if self.has_scss(theme_name):
             Tag.setTag('bootswatch_theme', value=bootswatch_theme)
         if vars:
-            self.customize_theme(vars)
+            self.customize_theme(vars, sidebar_defaults=vars)
         if palette:
             self.set_palette(palette)
 
@@ -1136,10 +1151,14 @@ class ThemeController(object):
         #   Clear the Varnish cache
         varnish.purge_all()
 
-    def customize_theme(self, vars):
+    def customize_theme(self, vars, sidebar_defaults=None):
         logger.debug('Customizing theme with variables: %s', vars)
         theme_name = self.get_current_theme()
-        self.compile_css(theme_name, vars, self.css_filename)
+        if sidebar_defaults is None:
+            sidebar_defaults = self.get_current_params()
+        self.compile_css(
+            theme_name, vars, self.css_filename, sidebar_defaults=sidebar_defaults
+        )
 
         #   Diff against the same baseline compile_css uses to decide
         #   $esp-overridden: under an active Bootswatch theme that is the SCSS
@@ -1155,7 +1174,9 @@ class ThemeController(object):
         if self.has_scss(theme_name):
             bootswatch_theme = Tag.getTag('bootswatch_theme', default='')
             if bootswatch_theme:
-                vars_available = self.get_effective_defaults(theme_name, bootswatch_theme)
+                vars_available = self.get_effective_defaults(
+                    theme_name, bootswatch_theme, sidebar_defaults
+                )
         vars_diff = {}
         for key in vars:
             if (key in vars_available and len(vars[key].strip()) > 0
