@@ -4,7 +4,7 @@ from django.template.loader import render_to_string
 from argcache import cache_function, wildcard
 from esp.utils.cache_inclusion_tag import cache_inclusion_tag
 from esp.qsdmedia.models import Media as QSDMedia
-from esp.program.models import ClassSubject, ClassSection, StudentAppQuestion
+from esp.program.models import ClassSubject, ClassSection, Program, StudentAppQuestion
 from esp.tagdict.models import Tag
 
 register = template.Library()
@@ -45,9 +45,41 @@ render_class_core.cached_function.depend_on_m2m(ClassSection, 'meeting_times', l
 render_class_core.cached_function.depend_on_row(StudentAppQuestion, lambda ques: {'cls': ques.subject})
 render_class_core.cached_function.depend_on_m2m(ClassSubject, 'teachers', lambda cls, user: {'cls': cls})
 render_class_core.cached_function.depend_on_row(QSDMedia, lambda media: {'cls': media.owner}, lambda media: isinstance(media.owner, ClassSubject))
-render_class_core.cached_function.depend_on_model('modules.StudentClassRegModuleInfo')
-render_class_core.cached_function.depend_on_model('modules.ClassRegModuleInfo')
-render_class_core.cached_function.depend_on_model('tagdict.Tag')
+def _program_class_key_sets(program_id):
+    """Return argcache key sets for every class belonging to a program."""
+    if program_id is None:
+        return {}
+    return [{'cls': c} for c in ClassSubject.objects.filter(parent_program_id=program_id)]
+
+
+def _tag_class_key_sets(tag):
+    """Map a Tag save/delete to the affected class key sets for render_class_core.
+
+    Global (untargeted) tags such as teacherreg_difficulty_choices can affect
+    every program's rendered class fragments, so they evict globally ({}).
+    Program-targeted tags (such as collapse_full_classes) only affect that
+    program's classes. Tags targeted at other models do not affect
+    render_class_core.
+    """
+    if tag.content_type_id is None:
+        return {}
+    if isinstance(tag.target, Program):
+        return _program_class_key_sets(tag.object_id)
+    return []
+
+
+render_class_core.cached_function.depend_on_row(
+    'modules.StudentClassRegModuleInfo',
+    lambda modinfo: _program_class_key_sets(modinfo.program_id),
+)
+render_class_core.cached_function.depend_on_row(
+    'modules.ClassRegModuleInfo',
+    lambda modinfo: _program_class_key_sets(modinfo.program_id),
+)
+render_class_core.cached_function.depend_on_row(
+    'tagdict.Tag',
+    _tag_class_key_sets,
+)
 
 
 @cache_inclusion_tag(register, 'inclusion/program/class_catalog.html')
@@ -153,5 +185,8 @@ render_class_row.cached_function.depend_on_row(ClassSection, lambda sec: {'cls':
 render_class_row.cached_function.depend_on_cache(ClassSection.num_students, lambda self=wildcard, **kwargs: {'cls': self.parent_class})
 render_class_row.cached_function.depend_on_m2m(ClassSubject, 'teachers', lambda cls, user: {'cls': cls})
 render_class_row.cached_function.depend_on_m2m(ClassSection, 'meeting_times', lambda sec, ts: {'cls': sec.parent_class})
-render_class_row.cached_function.depend_on_model('modules.StudentClassRegModuleInfo')
+render_class_row.cached_function.depend_on_row(
+    'modules.StudentClassRegModuleInfo',
+    lambda modinfo: _program_class_key_sets(modinfo.program_id),
+)
 render_class_row.cached_function.depend_on_row('resources.ResourceAssignment', lambda ra: {'cls': ra.target.parent_class})
