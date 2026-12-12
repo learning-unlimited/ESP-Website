@@ -6,12 +6,7 @@
 {% block content %}
 <h1>{% trans "Grade Change Request Form" %}</h1>
 
-{% if messages %}
-	{% for message in messages %}
-	<div role="alert" class="alert alert-{% if message.SUCCESS %}success{% else %}danger{% endif %}"> <strong>{{ message.type }}{{ message }}</strong>
-	</div>
-	{% endfor %}
-{% else %}
+{% if not messages %}
 <div role="alert" class="alert alert-info" id="id-grade-change-request-info">
 	<p>
 		{% blocktrans %}

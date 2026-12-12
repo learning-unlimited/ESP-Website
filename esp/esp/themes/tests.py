@@ -649,6 +649,38 @@ class RecompileThemeCommandTest(TestCase):
         tc.get_current_customization.assert_called_once()
 
 
+class ShortHexOverrideTest(TestCase):
+    """Colour pickers submit #333 as #333333; an unchanged default must not become an override."""
+
+    def setUp(self):
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+        self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+        self.tc.load_theme('fruitsalad')
+        Tag.unSetTag('bootswatch_theme')
+
+    def tearDown(self):
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(self.css_filename):
+            os.remove(self.css_filename)
+        Tag.setTag('current_theme_params', value='{}')
+
+    def test_normalized_scss_value(self):
+        from esp.themes.controllers import _normalized_scss_value
+        self.assertEqual(_normalized_scss_value(' #3A3 '), '#33aa33')
+        self.assertEqual(_normalized_scss_value('#08cf'), '#0088ccff')
+        self.assertEqual(_normalized_scss_value('#123456'), '#123456')
+        self.assertEqual(_normalized_scss_value('14px'), '14px')
+
+    def test_six_digit_form_of_short_default_is_not_an_override(self):
+        defaults = self.tc.find_theme_variables('fruitsalad', flat=True)
+        self.assertEqual(defaults['textColor'], '#333')
+        submitted = dict(defaults, textColor='#333333', linkColor='#c0392b')
+        self.tc.customize_theme(submitted)
+        self.assertEqual(self.tc.get_current_params(), {'linkColor': '#c0392b'})
+
+
 class EspOverriddenBehaviorTest(TestCase):
     """Guarantees around the $esp-overridden set when a Bootswatch theme is
     active: fields matching the displayed (Bootswatch-derived) default must
@@ -784,6 +816,25 @@ class FindScssVariablesSecurityTest(TestCase):
             result = self.tc.find_theme_variables('barebones')
         mock_scss.assert_called_once()
         self.assertEqual(result, {'x': '1'})
+
+
+class FindScssVariablesCommentsTest(TestCase):
+    """find_scss_variables ignores `$name: value;` text in SCSS comments."""
+
+    def test_fruitsalad_comment_is_not_a_variable(self):
+        variables = ThemeController().find_scss_variables('fruitsalad', flat=True)
+        self.assertIn('tabcolor0_base_color', variables)
+        self.assertNotIn('name', variables)
+
+    def test_line_comments_are_skipped(self):
+        variables = ThemeController().find_scss_variables('barebones', flat=True)
+        self.assertNotIn('x', variables)
+
+    def test_block_comment_start_inside_line_comment_is_ignored(self):
+        from esp.themes.controllers import _strip_scss_comments
+        scss = '// see /* note\n$brand: #123456;\n/* $fake: 1; */\n$url: url(http://a/b.png);\n$q: "a//b /* c";\n'
+        variables = dict(re.findall(r'\$([a-zA-Z0-9_-]+):\s*(.*?);', _strip_scss_comments(scss)))
+        self.assertEqual(variables, {'brand': '#123456', 'url': 'url(http://a/b.png)', 'q': '"a//b /* c"'})
 
 
 class SanitizeScssValueTest(TestCase):
