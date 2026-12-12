@@ -233,50 +233,6 @@ class ProgramPrintables(ProgramModuleObj):
         classes = [cls for cls in classes
                    if cls.isAccepted() ]
 
-        if 'ids' in request.GET and 'op' in request.GET and \
-           'clsid' in request.GET:
-            try:
-                clsid = int(request.GET['clsid'])
-                cls   = ClassSubject.objects.get(parent_program = self.program,
-                                          id             = clsid)
-            except (ValueError, ClassSubject.DoesNotExist):
-                raise ESPError('Could not get the class object.')
-
-            cls_dict = {}
-            for cur_cls in classes:
-                cls_dict[str(cur_cls.id)] = cur_cls
-
-            clsids = request.GET['ids'].split(',')
-            found  = False
-
-            if request.GET['op'] == 'up':
-                for i in range(1, len(clsids)):
-                    if not found and str(clsids[i]) == request.GET['clsid']:
-                        tmp         = str(clsids[i-1])
-                        clsids[i-1] = str(clsids[i])
-                        clsids[i]   = tmp
-                        found       = True
-
-            elif request.GET['op'] == 'down':
-                for i in range(len(clsids)-1):
-                    if not found and str(clsids[i]) == request.GET['clsid']:
-                        tmp         = str(clsids[i])
-                        clsids[i]   = str(clsids[i+1])
-                        clsids[i+1] = tmp
-                        found       = True
-            else:
-                raise ESPError('Received invalid operation for class list.')
-
-            classes = []
-
-            for clsid in clsids:
-                classes.append(cls_dict[clsid])
-
-            clsids = ','.join(clsids)
-            return render_to_response(self.baseDir()+'catalog_order.html',
-                                      request,
-                                      {'clsids': clsids, 'classes': classes, 'sorting_options': list(cmp_fn.keys()), 'sort_name_list': ",".join(sort_name_list), 'sort_name_list_orig': sort_name_list, 'category_options': category_options, 'grade_options': grade_options, 'grade_min_orig': grade_min, 'grade_max_orig': grade_max, 'categories_orig': categories })
-
         if "only_nonfull" in request.GET:
             classes = [x for x in classes if not x.isFull()]
 
@@ -295,38 +251,66 @@ class ProgramPrintables(ProgramModuleObj):
     @needs_admin
     def coursecatalog(self, request, tl, one, two, module, extra, prog):
         " This renders the course catalog in LaTeX. "
+        if extra is None or len(str(extra).strip()) == 0:
+            extra = 'pdf'
+        return self.render_course_catalog(
+            mingrade=int(request.GET['mingrade']) if 'mingrade' in request.GET else None,
+            maxgrade=int(request.GET['maxgrade']) if 'maxgrade' in request.GET else None,
+            open_only='open' in request.GET,
+            sort_order=request.GET['sort_name_list'].split(',') if request.GET.get('sort_name_list') else None,
+            clsids=request.GET['clsids'].split(',') if 'clsids' in request.GET else None,
+            file_type=extra)
+
+    @staticmethod
+    def catalog_sort_fields(sort_order):
+        """Turn catalog sort fields (the catalog_sort_fields tag, or the admin's
+        sort_name_list) into fields this printable can order classes by."""
+        from esp.program.models.class_ import CATALOG_UNSORTABLE_FIELDS
+        fields = []
+        for field in (f.strip() for f in sort_order):
+            name = field.lstrip('-')
+            #   NOTE: Other catalogs can filter by _num_students but this one can't.
+            if not name or name == '_num_students' or name in CATALOG_UNSORTABLE_FIELDS:
+                continue
+            #   Replace time sort fields ('timeblock', and the web catalog's 'earliest_start'
+            #   and its legacy form) with sorting by meeting times start field.
+            if name in ('timeblock', 'earliest_start', 'sections__meeting_times__start'):
+                field = field[:len(field) - len(name)] + 'meeting_times__start'
+            fields.append(field)
+        return fields or ['category']
+
+    def render_course_catalog(self, mingrade=None, maxgrade=None, open_only=False, sort_order=None,
+                              clsids=None, file_type='pdf', public=False):
+        """Render the course catalog with LaTeX.
+
+        Does no access checks: the public PDF catalog (StudentClassRegModule.catalog_pdf)
+        calls it with public=True, which, like the web catalog, leaves out classes that
+        aren't accepted (such as hidden ones).
+        """
         from django.conf import settings
         classes = ClassSubject.objects.filter(parent_program = self.program)
 
-        if 'mingrade' in request.GET:
-            mingrade=int(request.GET['mingrade'])
+        if mingrade is not None:
             classes = classes.filter(grade_max__gte=mingrade)
 
-        if 'maxgrade' in request.GET:
-            maxgrade=int(request.GET['maxgrade'])
+        if maxgrade is not None:
             classes = classes.filter(grade_min__lte=maxgrade)
 
-        if 'open' in request.GET:
-            classes = [cls for cls in classes if not cls.isFull()]
-
-        if request.GET.get('sort_name_list'):
-            sort_order = request.GET['sort_name_list'].split(',')
-        else:
-            sort_order = Tag.getProgramTag('catalog_sort_fields', prog, default='category').split(',')
+        if not sort_order:
+            sort_order = Tag.getProgramTag('catalog_sort_fields', self.program, default='category').split(',')
 
         #   Perform sorting based on specified order rules
-        #   NOTE: Other catalogs can filter by _num_students but this one can't.
-        if '_num_students' in sort_order:
-            sort_order.remove('_num_students')
-        #   Replace incorrect 'timeblock' sort field with sorting by meeting times start field.
-        for i in range(len(sort_order)):
-            if sort_order[i] == 'timeblock':
-                sort_order[i] = 'meeting_times__start'
+        sort_order = self.catalog_sort_fields(sort_order)
         classes = classes.order_by(*sort_order)
+
+        #   Done after ordering, since it turns the QuerySet into a list
+        if open_only:
+            classes = [cls for cls in classes if not cls.isFull()]
 
         #   Filter out classes that are not scheduled
         classes = [cls for cls in classes
-                   if cls.isAccepted() and cls.sections.all().filter(meeting_times__isnull=False).exists() ]
+                   if (cls.status == ClassStatus.ACCEPTED if public else cls.isAccepted())
+                   and cls.sections.all().filter(meeting_times__isnull=False).exists() ]
 
         #   Filter out duplicate classes in case sort order causes extra results
         unique_classes = []
@@ -337,9 +321,8 @@ class ProgramPrintables(ProgramModuleObj):
                 ids_existing.append(cls.id)
         classes = unique_classes
 
-        #   Reorder classes if an ordering was specified by request.GET['clsids']
-        if 'clsids' in request.GET:
-            clsids = request.GET['clsids'].split(',')
+        #   Reorder classes if an ordering was specified
+        if clsids is not None:
             cls_dict = {}
             for cls in classes:
                 cls_dict[str(cls.id)] = cls
@@ -358,14 +341,11 @@ class ProgramPrintables(ProgramModuleObj):
             template_name = 'catalog_timeblock.tex'
             sections = []
             for cls in classes:
-                sections += list(x for x in cls.sections.all().filter(status__gt=0, meeting_times__isnull=False).distinct() if not ('open' in request.GET and x.isFull()))
+                sections += list(x for x in cls.sections.all().filter(status__gt=0, meeting_times__isnull=False).distinct() if not (open_only and x.isFull()))
             sections.sort(key=lambda x: x.start_time())
             context['sections'] = sections
 
-        if extra is None or len(str(extra).strip()) == 0:
-            extra = 'pdf'
-
-        return render_to_latex(self.baseDir()+template_name, context, extra)
+        return render_to_latex(self.baseDir()+template_name, context, file_type)
 
     @aux_call
     @needs_admin
@@ -1208,18 +1188,14 @@ class ProgramPrintables(ProgramModuleObj):
 
     @aux_call
     @needs_admin
-    def student_financial_spreadsheet(self, request, tl, one, two, module, extra, prog, onsite=False):
-        if onsite:
-            students = [ESPUser.objects.get(id=request.GET['userid'])]
-        else:
-            filterObj, found = UserSearchController().create_filter(request, self.program, add_to_context = {'module': 'Student Financial Spreadsheet'})
+    def student_financial_spreadsheet(self, request, tl, one, two, module, extra, prog):
+        filterObj, found = UserSearchController().create_filter(request, self.program, add_to_context = {'module': 'Student Financial Spreadsheet'})
 
-            if not found:
-                return filterObj
+        if not found:
+            return filterObj
 
-            students = list(ESPUser.objects.filter(filterObj.get_Q()).distinct())
+        students = list(ESPUser.objects.filter(filterObj.get_Q()).distinct())
 
-        from django.http import HttpResponse
         response = HttpResponse(content_type='text/csv')
         writer = csv.writer(response)
         writer.writerow(('Control ID', 'Student ID', 'Last name', 'First name', 'Total cost', 'Finaid grant', 'Amount paid', 'Amount owed'))
@@ -1256,28 +1232,25 @@ class ProgramPrintables(ProgramModuleObj):
 
     @aux_call
     @needs_onsite_no_switchback
-    def studentschedules(self, request, tl, one, two, module, extra, prog, onsite=False):
+    def studentschedules(self, request, tl, one, two, module, extra, prog):
 
         context = {'module': self }
 
-        if onsite:
-            students = [ESPUser.objects.get(id=request.GET['userid'])]
+        if extra:
+            file_type = extra.strip()
+        elif 'img_format' in request.GET:
+            file_type = request.GET['img_format']
         else:
-            if extra:
-                file_type = extra.strip()
-            elif 'img_format' in request.GET:
-                file_type = request.GET['img_format']
-            else:
-                file_type = 'pdf'
-            filterObj, found = UserSearchController().create_filter(request, self.program, target_path = request.get_full_path(), add_to_context = {'module': "Student Schedules (" + file_type + ")", 'default_user_type': 'Student'})
+            file_type = 'pdf'
+        filterObj, found = UserSearchController().create_filter(request, self.program, target_path = request.get_full_path(), add_to_context = {'module': "Student Schedules (" + file_type + ")", 'default_user_type': 'Student'})
 
-            if not found:
-                return filterObj
+        if not found:
+            return filterObj
 
-            students = list(ESPUser.objects.filter(filterObj.get_Q(restrict_to_active=False)).distinct())
+        students = list(ESPUser.objects.filter(filterObj.get_Q(restrict_to_active=False)).distinct())
 
         students.sort()
-        if len(students) > 1 and file_type == 'pdf' and not onsite:
+        if len(students) > 1 and file_type == 'pdf':
             from django.http import HttpResponseRedirect
             from django.db import close_old_connections
 
@@ -1329,7 +1302,7 @@ class ProgramPrintables(ProgramModuleObj):
             printable_job_executor.submit(run_job, job.id, student_ids, prog.id, file_type)
             return HttpResponseRedirect('/manage/%s/printable_job_status/%s/' % (prog.url, job.id))
 
-        return ProgramPrintables.get_student_schedules(request, students, prog, extra, onsite)
+        return ProgramPrintables.get_student_schedules(request, students, prog, extra)
 
     @staticmethod
     def get_student_schedules(request, students, prog, extra='', onsite=False):
@@ -1536,7 +1509,7 @@ class ProgramPrintables(ProgramModuleObj):
         try:
             job = PrintableJob.objects.get(id=extra, program=prog)
         except (PrintableJob.DoesNotExist, ValueError, ValidationError):
-            raise ESPError("Job not found.")
+            raise ESPError("Job not found.", log=False)
         if job.status == 'COMPLETED' and job.file and request.GET.get('download'):
             job.file.open('rb')
             content_type = mimetypes.guess_type(job.file.name)[0] or 'application/octet-stream'

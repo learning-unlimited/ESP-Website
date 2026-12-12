@@ -53,6 +53,7 @@ from urllib.parse import quote, unquote
 from django.conf import settings
 from django.core.exceptions import SuspiciousFileOperation
 from django.template.loader import render_to_string
+from django.utils.html import format_html
 
 from esp.utils.models import TemplateOverride
 from esp.utils.template import Loader as TemplateOverrideLoader
@@ -118,6 +119,31 @@ _BOOTSTRAP5_SCSS = os.path.join(
 _BOOTSWATCH_DIST = os.path.join(
     _THEME_EDITOR_DIR, 'node_modules', 'bootswatch', 'dist'
 ).replace('\\', '/')
+
+_SHORT_HEX_COLOUR_RE = re.compile(r'^#([0-9a-f]{3,4})$')
+
+
+def _normalized_scss_value(value):
+    """Trim and lower-case a variable value, writing short hex colours in full (#abc -> #aabbcc).
+
+    The editor's colour pickers always submit six-digit colours, so this keeps an
+    unchanged default such as #333 from counting as an override.
+    """
+    value = str(value).strip().lower()
+    match = _SHORT_HEX_COLOUR_RE.match(value)
+    if match:
+        value = '#' + ''.join(c * 2 for c in match.group(1))
+    return value
+
+
+# Strings first so a `/*` or `//` inside one is kept; `://` is a URL, not a comment
+_SCSS_COMMENT_RE = re.compile(r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|/\*.*?\*/|(?<!:)//[^\n]*', re.DOTALL)
+
+
+def _strip_scss_comments(scss_data):
+    """Remove /* */ and // comments from SCSS source, leaving quoted strings intact."""
+    return _SCSS_COMMENT_RE.sub(lambda m: m.group(1) or '', scss_data)
+
 
 def _sanitize_scss_value(variable_name, value):
     """Return value if it is safe to embed in a SCSS declaration; log and return None otherwise.
@@ -322,6 +348,8 @@ class ThemeController(object):
             logger.debug('find_scss_variables: including file %s', safe_filename)
             with open(safe_filename) as f:
                 scss_data = f.read()
+            # Skip comments, which can quote `$name: value;` examples
+            scss_data = _strip_scss_comments(scss_data)
             for item in re.findall(r'\$([a-zA-Z0-9_-]+):\s*(.*?);', scss_data):
                 local_results[item[0]] = item[1]
             if flat:
@@ -647,11 +675,17 @@ class ThemeController(object):
         if sass_process.returncode != 0:
             sass_output = err_data.decode('UTF-8', errors='replace')
             raise ESPError(
-                f'The stylesheet compiler (sass) returned error code {sass_process.returncode}. '
-                f'Please check the SCSS sources and settings you are using to generate the theme, '
-                f'or contact the <a href="mailto:{settings.DEFAULT_EMAIL_ADDRESSES["support"]}">Web support team</a>.'
-                f'<br />SCSS compile command was: <pre>{" ".join(sass_args)}</pre>'
-                f'<br />Sass output: <pre>{sass_output}</pre>',
+                format_html(
+                    'The stylesheet compiler (sass) returned error code {}. '
+                    'Please check the SCSS sources and settings you are using to generate the theme, '
+                    'or contact the <a href="mailto:{}">Web support team</a>.'
+                    '<br />SCSS compile command was: <pre>{}</pre>'
+                    '<br />Sass output: <pre>{}</pre>',
+                    sass_process.returncode,
+                    settings.DEFAULT_EMAIL_ADDRESSES["support"],
+                    " ".join(sass_args),
+                    sass_output,
+                ),
                 log=True,
             )
         return css_data
@@ -762,8 +796,8 @@ class ThemeController(object):
                 name for name in scss_defaults
                 if name in variable_data
                 and re.match(r'^[a-zA-Z0-9_]+$', name)
-                and str(variable_data[name]).strip().lower()
-                    != str(effective_defaults.get(name, scss_defaults[name])).strip().lower()
+                and _normalized_scss_value(variable_data[name])
+                    != _normalized_scss_value(effective_defaults.get(name, scss_defaults[name]))
             ]
             esp_overridden = '(' + ''.join("'%s', " % n for n in overridden) + ')'
             scss_data = ('$bootswatch-active: true;\n'
@@ -780,11 +814,29 @@ class ThemeController(object):
             #   compiled CSS just because the form was submitted.
             allowed_substitutions = set(overridden)
         else:
-            scss_data = (var_data
+            #   Without Bootswatch every supplied variable is still substituted
+            #   (the legacy behaviour, where the editor values are the source of
+            #   truth), but $esp-overridden is injected here too, diffed against
+            #   the theme's own SCSS defaults.  A rule that must only take effect
+            #   when the admin genuinely edited a field — e.g. the footer colors,
+            #   which otherwise have to keep inheriting the navbar — cannot tell
+            #   "left at the default" from "deliberately set to the default"
+            #   without it.  Names come from the theme's own SCSS and are
+            #   filtered to plain identifiers, so nothing user-tainted is
+            #   interpolated into the stylesheet.
+            scss_defaults = self.find_scss_variables(theme_name, flat=True)
+            overridden = [
+                name for name in scss_defaults
+                if name in variable_data
+                and re.match(r'^[a-zA-Z0-9_]+$', name)
+                and str(variable_data[name]).strip().lower()
+                    != str(scss_defaults[name]).strip().lower()
+            ]
+            esp_overridden = '(' + ''.join("'%s', " % n for n in overridden) + ')'
+            scss_data = (f'$esp-overridden: {esp_overridden};\n'
+                         + var_data
                          + f'\n@import "{_BOOTSTRAP5_SCSS}";\n'
                          + css_data_pre)
-            #   No Bootswatch theme: substitute every supplied variable (the
-            #   legacy behaviour, where the editor values are the source of truth).
             allowed_substitutions = None
 
         #   Replace all SCSS variable declarations for which we have a value defined.
@@ -1070,7 +1122,7 @@ class ThemeController(object):
         vars_diff = {}
         for key in vars:
             if (key in vars_available and len(vars[key].strip()) > 0
-                    and str(vars[key]).strip().lower() != str(vars_available[key]).strip().lower()):
+                    and _normalized_scss_value(vars[key]) != _normalized_scss_value(vars_available[key])):
                 logger.debug('Customizing: %s -> %s', key, vars[key])
                 vars_diff[key] = vars[key]
         logger.debug('Customized %d variables for theme %s', len(vars_diff), theme_name)
