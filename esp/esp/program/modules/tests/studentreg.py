@@ -684,6 +684,20 @@ class StudentRegTest(ProgramFrameworkTest):
         self.assertEqual(response['Cache-Control'], 'no-store')
         self.assertIsInstance(json.loads(response.content), list)
 
+    def test_catalog_difficulty_choices(self):
+        """The catalog gets its difficulty filter choices from the tag."""
+        Tag.setTag('teacherreg_difficulty_choices', value='[[1, "Easy"], [2, "Hard"]]')
+        self.addCleanup(Tag.unSetTag, 'teacherreg_difficulty_choices')
+        student = random.choice(self.students)
+        self.assertTrue(self.client.login(username=student.username, password='password'))
+        response = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            '<script id="difficulty_choices" type="application/json">'
+            '[["1", "Easy"], ["2", "Hard"]]</script>',
+            html=False)
+
     def test_catalog_deadline_is_configurable(self):
         """Admins must be able to create the Student/Catalog deadline."""
         from esp.program.modules.handlers.admincore import NewDeadlineForm

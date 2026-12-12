@@ -1,12 +1,5 @@
-// Inject difficulty data from the tag to support custom difficulties
-const DIFFICULTIES = INJECTED_DIFFICULTIES !== "None" 
-    ? JSON.parse(INJECTED_DIFFICULTIES)
-    : [
-        ["*", "This Shouldn't Appear!"],
-        ["**", "This Shouldn't Appear!"],
-        ["***", "This Shouldn't Appear!"],
-        ["****", "This Shouldn't Appear!"]
-    ];
+// Difficulty choices from the teacherreg_difficulty_choices tag, injected by the template
+const DIFFICULTIES = JSON.parse(document.getElementById("difficulty_choices").textContent);
 
 const MODIFIED_COLOR = "#0066ff22";
 

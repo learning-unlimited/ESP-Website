@@ -14,6 +14,8 @@ from esp.tagdict import (
     is_visible,
     preserve_current_choice,
     validate_page_url,
+    DEFAULT_DIFFICULTY_CHOICES,
+    DifficultyChoicesField,
     JSONValidatedCharField,
     MonthDayWidget,
     MultilineCharField,
@@ -55,6 +57,42 @@ all_program_tags['test_bool'] = {
     'category': 'manage',
     'is_setting': True,
 }
+
+class DifficultyChoicesTest(TestCase):
+    """The teacherreg_difficulty_choices tag, its default and its validation."""
+
+    def tearDown(self):
+        # Clears the tag's cached value, which outlives the test's database rollback
+        Tag.unSetTag('teacherreg_difficulty_choices')
+
+    def test_default_choices(self):
+        choices = Tag.getDifficultyChoices()
+        self.assertEqual([rating for rating, _ in choices], ['*', '**', '***', '****'])
+        self.assertEqual(choices, [tuple(c) for c in DEFAULT_DIFFICULTY_CHOICES])
+        self.assertEqual(Tag.getDifficultyDescription('**'),
+                         'Should not be too difficult for most students.')
+
+    def test_custom_choices(self):
+        Tag.setTag('teacherreg_difficulty_choices', value='[[1, "Easy"], [2, "Hard"]]')
+        self.assertEqual(Tag.getDifficultyChoices(), [('1', 'Easy'), ('2', 'Hard')])
+        self.assertEqual(Tag.getDifficultyDescription(2), 'Hard')
+        self.assertIsNone(Tag.getDifficultyDescription('**'))
+
+    def test_invalid_tag_uses_default(self):
+        for value in ['not json', '{"*": "Easy"}', '[]', '[["*"]]']:
+            Tag.setTag('teacherreg_difficulty_choices', value=value)
+            with self.assertLogs('esp.tagdict.models', level='WARNING'):
+                self.assertEqual(Tag.getDifficultyChoices(),
+                                 [tuple(c) for c in DEFAULT_DIFFICULTY_CHOICES], value)
+
+    def test_field_validation(self):
+        field = DifficultyChoicesField()
+        self.assertEqual(field.clean('[["*", "Easy"], [2, "Hard"]]'), '[["*", "Easy"], [2, "Hard"]]')
+        for value in ['not json', '{"*": "Easy"}', '[]', '[["*"]]', '[["*", "Easy", "x"]]',
+                      '[["*", 1]]', '[[true, "Easy"]]', '[["*", "Easy"], ["*", "Hard"]]']:
+            with self.assertRaises(ValidationError, msg=value):
+                field.clean(value)
+
 
 class TagTest(TestCase):
     def testTagGetSet(self):
