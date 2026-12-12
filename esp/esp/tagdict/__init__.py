@@ -4,6 +4,7 @@ from django.core.validators import RegexValidator, URLValidator
 from django.core.exceptions import ValidationError
 from decimal import Decimal
 import datetime
+import math
 import re
 
 from esp.users.forms import _states
@@ -44,7 +45,8 @@ def parse_difficulty_choices(value):
     for choice in choices:
         if (not isinstance(choice, list) or len(choice) != 2
                 or isinstance(choice[0], bool)
-                or not isinstance(choice[0], (str, int))
+                or not isinstance(choice[0], (str, int, float))
+                or (isinstance(choice[0], float) and not math.isfinite(choice[0]))
                 or not isinstance(choice[1], str)):
             raise ValueError('Each choice must be a [rating, description] pair, '
                              'such as ["**", "Medium"]; %s is not.' % json.dumps(choice))

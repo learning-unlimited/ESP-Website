@@ -76,6 +76,8 @@ class DifficultyChoicesTest(TestCase):
         Tag.setTag('teacherreg_difficulty_choices', value='[[1, "Easy"], [2, "Hard"]]')
         self.assertEqual(Tag.getDifficultyChoices(), [('1', 'Easy'), ('2', 'Hard')])
         self.assertEqual(Tag.getDifficultyDescription(2), 'Hard')
+        Tag.setTag('teacherreg_difficulty_choices', value='[[1.5, "Intermediate"]]')
+        self.assertEqual(Tag.getDifficultyChoices(), [('1.5', 'Intermediate')])
         self.assertIsNone(Tag.getDifficultyDescription('**'))
 
     def test_invalid_tag_uses_default(self):
@@ -88,8 +90,10 @@ class DifficultyChoicesTest(TestCase):
     def test_field_validation(self):
         field = DifficultyChoicesField()
         self.assertEqual(field.clean('[["*", "Easy"], [2, "Hard"]]'), '[["*", "Easy"], [2, "Hard"]]')
+        self.assertEqual(field.clean('[[1.5, "Intermediate"]]'), '[[1.5, "Intermediate"]]')
         for value in ['not json', '{"*": "Easy"}', '[]', '[["*"]]', '[["*", "Easy", "x"]]',
-                      '[["*", 1]]', '[[true, "Easy"]]', '[["*", "Easy"], ["*", "Hard"]]']:
+                      '[["*", 1]]', '[[true, "Easy"]]', '[["*", "Easy"], ["*", "Hard"]]',
+                      '[[NaN, "Easy"]]', '[[Infinity, "Easy"]]']:
             with self.assertRaises(ValidationError, msg=value):
                 field.clean(value)
 
