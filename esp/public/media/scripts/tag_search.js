@@ -86,6 +86,10 @@
         // Closed or filtered-out categories and rows aren't rendered, so the browser can't
         // show their validation errors; reveal the category holding the bad field.
         container.addEventListener("invalid", function(event) {
+            // Django's two-column selector calls checkValidity() on load to set up its buttons.
+            if (event.target.closest(".selector")) {
+                return;
+            }
             var row = event.target.closest(ROW_SELECTOR);
             var item = event.target.closest(".accordion-item");
             if (row) {

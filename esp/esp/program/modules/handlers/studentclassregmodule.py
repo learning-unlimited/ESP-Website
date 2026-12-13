@@ -780,6 +780,7 @@ class StudentClassRegModule(ProgramModuleObj):
             class_blobs.append(render_class_direct(cls))
             class_blobs.append('<br />')
         context['class_descs'] = ''.join(class_blobs)
+        context['difficulty_choices'] = Tag.getDifficultyChoices()
         #   Include the program explicitly; this is a cached page, without RequestContext
         context['program'] = self.program
 
