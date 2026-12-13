@@ -8,7 +8,7 @@ import time
 from scenarios import scenario
 from scenarios.teacher_reg import submit
 
-FOLDER = 'uploaded'
+FOLDER = 'images'
 
 
 def png():
@@ -32,11 +32,14 @@ def upload_and_delete(run):
         run.login_as('admin')
         page = run.page
         run.goto('/')
+        # Since #4525 the toolbar link opens the Site Media Manager, which links to the file browser
         with page.expect_navigation():
             page.locator('#adminbar').get_by_role('link', name='Manage media files').click()
-        run.check('The admin toolbar\'s "Manage media files" opens the file browser',
-                  '/admin/filebrowser/browse' in page.url, f'it opens {page.url}')
+        run.check('The admin toolbar\'s "Manage media files" opens the Site Media Manager',
+                  '/manage/site_media' in page.url, f'it opens {page.url}')
         run.shot('Where "Manage media files" in the admin toolbar leads')
+        link = page.locator('#content a[href*="/admin/filebrowser/browse"]')
+        run.check('The Site Media Manager links to the file browser', link.count() > 0)
         run.goto('/admin/filebrowser/browse/')
         run.shot('The file browser')
         run.goto(f'/admin/filebrowser/upload/?dir={FOLDER}')
