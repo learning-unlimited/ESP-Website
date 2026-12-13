@@ -113,6 +113,19 @@ module management, resources, survey management, onsite attendance, lottery
 management, class categories and flags, and redirects pages now use the site's
 theme's accordion styling.
 
+Site Media Manager
+==================
+
+A new Site Media Manager page (``/manage/site_media/``) lets admins upload,
+rename and delete site-wide files that aren't tied to a program, such as team
+photos, campus maps and policy documents. Each file is listed by a title you
+choose.
+
+The admin toolbar's "Manage media files" link now opens this page instead of the
+file browser. The file browser (``/admin/filebrowser/browse/``) still manages all
+of the site's media files, including folders such as ``images``, and is linked
+from the Site Media Manager page.
+
 Bug Fixes
 =========
 
