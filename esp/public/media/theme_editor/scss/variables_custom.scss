@@ -54,18 +54,18 @@ $body-bg:                   $bodyBackground !default;
 // The theme's own link colour before an admin edit is forced below (null when
 // Bootstrap's default, $primary, applies); theme defaults derive from it.
 $esp-theme-link-color:      if(variable-exists('link-color'), $link-color, null);
-// Keep the custom text/link variables scoped to non-Bootswatch themes. The
-// Bootswatch editor applies explicit text/link overrides in theme_editor/scss/main.scss.
+// Under Bootswatch, untouched text/link fields fall through to Bootswatch's or
+// Bootstrap's own values (what the editor shows); edited links are forced.
 @if not $bootswatch-active {
     $body-color:            $textColor !default !global;
     $link-color:            $linkColor !default !global;
     $link-hover-color:      $linkColorHover !default !global;
-    @if index($esp-overridden, 'linkColor') {
-        $link-color:        $linkColor !global;
-    }
-    @if index($esp-overridden, 'linkColorHover') {
-        $link-hover-color:  $linkColorHover !global;
-    }
+}
+@if index($esp-overridden, 'linkColor') {
+    $link-color:            $linkColor !global;
+}
+@if index($esp-overridden, 'linkColorHover') {
+    $link-hover-color:      $linkColorHover !global;
 }
 // $font-family-sans-serif bridges the "Font Family" customizer field the same
 // way $link-color bridges "Links" above: Bootswatch's own $font-family-sans-serif

@@ -218,25 +218,18 @@ div.navbar-collapse.collapse {
     }
 }
 
-// Fields that other fields' defaults depend on are resolved first.
-@mixin sidebar-from($bg, $link, $active-bg) {
-    @include sidebar(
-        $bg,
-        sidebar-color('sidebarText', $sidebarText, $body-color),
-        $link,
-        sidebar-color('sidebarLinkHover', $sidebarLinkHover, $link),
-        sidebar-color('sidebarHeader', $sidebarHeader,
-                      if(contrast-ratio($bg, $primary) >= 4.5, $primary, $body-color)),
-        sidebar-color('sidebarHover', $sidebarHover, mix($body-color, $body-bg, 12%)),
-        $active-bg,
-        sidebar-color('sidebarActive', $sidebarActive, color-contrast($active-bg))
-    );
-}
-
-@include sidebar-from(
+// Each default depends only on the palette, never on another field's edit, so
+// the editor's displayed defaults always match what is compiled.
+@include sidebar(
     sidebar-color('sidebarBackground', $sidebarBackground, mix($body-color, $body-bg, 5%)),
+    sidebar-color('sidebarText', $sidebarText, $body-color),
     sidebar-color('sidebarLink', $sidebarLink, theme-link-color()),
-    sidebar-color('sidebarActiveBackground', $sidebarActiveBackground, $primary)
+    sidebar-color('sidebarLinkHover', $sidebarLinkHover, theme-link-color()),
+    sidebar-color('sidebarHeader', $sidebarHeader,
+                  if(contrast-ratio(mix($body-color, $body-bg, 5%), $primary) >= 4.5, $primary, $body-color)),
+    sidebar-color('sidebarHover', $sidebarHover, mix($body-color, $body-bg, 12%)),
+    sidebar-color('sidebarActiveBackground', $sidebarActiveBackground, $primary),
+    sidebar-color('sidebarActive', $sidebarActive, color-contrast($primary))
 );
 
 #nav_accordion {

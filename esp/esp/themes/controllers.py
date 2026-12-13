@@ -481,10 +481,7 @@ class ThemeController(object):
         """Sass shade-color($color, $weight): mix black into color by weight (0..1)."""
         return cls._mix_hex('#000000', color, weight)
 
-    def get_bootswatch_esp_vars(
-        self, bootswatch_theme, esp_theme=None, sidebar_link_override=None,
-        sidebar_background_override=None,
-    ):
+    def get_bootswatch_esp_vars(self, bootswatch_theme, esp_theme=None):
         """Return ESP-variable-name→value dict derived from a Bootswatch theme.
 
         Reads the Bootswatch _variables.scss, resolves simple variable
@@ -525,25 +522,16 @@ class ThemeController(object):
             # Pure variable reference: $other-var
             if re.fullmatch(r'\$[a-zA-Z0-9_-]+', val):
                 return _resolve(val[1:], depth + 1)
-            return val
-
-        resolved = {name: _resolve(name) for name in raw}
-
-        def _resolve_sidebar_color(name, depth=0):
-            if depth > 10:
-                return None
-            val = raw.get(name)
-            if val is None:
-                return None
-            if re.fullmatch(r'\$[a-zA-Z0-9_-]+', val):
-                return _resolve_sidebar_color(val[1:], depth + 1)
+            # darken()/lighten() of a variable (e.g. morph's $link-color).
             m = re.fullmatch(r'(darken|lighten)\(\s*\$([a-zA-Z0-9_-]+)\s*,\s*([0-9.]+)%\s*\)', val)
             if m:
-                base = self._norm_hex(_resolve_sidebar_color(m.group(2), depth + 1))
+                base = self._norm_hex(_resolve(m.group(2), depth + 1))
                 if base:
                     amount = float(m.group(3)) / 100
                     return self._adjust_lightness_hex(base, -amount if m.group(1) == 'darken' else amount)
-            return _resolve(name, depth)
+            return val
+
+        resolved = {name: _resolve(name) for name in raw}
 
         # Base Bootstrap palette as normalized hex, with Bootstrap 5 default
         # fallbacks so a value is always available to derive from (light
@@ -559,7 +547,8 @@ class ThemeController(object):
         light      = norm(resolved.get('light'))      or '#f8f9fa'
         dark       = norm(resolved.get('dark'))       or '#212529'
         body_bg    = norm(resolved.get('body-bg'))    or '#ffffff'
-        body_color = norm(resolved.get('body-color')) or '#212529'
+        # Bootstrap's $body-color defaults to $gray-900, which some themes override.
+        body_color = norm(resolved.get('body-color')) or norm(resolved.get('gray-900')) or '#212529'
         link_color = norm(resolved.get('link-color')) or primary
         link_hover = norm(resolved.get('link-hover-color')) or self._shade_hex(link_color, 0.2)
         # $headings-color styles <h*> (and content page titles).  It is a real
@@ -633,18 +622,14 @@ class ThemeController(object):
             put('navbarText', contrast(primary))
             put('navbarLinkColor', contrast(primary))
             put('navbarLinkColorHover', contrast(primary))
-            sidebar_body_color = norm(resolved.get('body-color')) or norm(resolved.get('gray-900')) or '#212529'
-            sidebar_link_color = norm(_resolve_sidebar_color('link-color')) or primary
-            effective_sidebar_link = norm(sidebar_link_override) or sidebar_link_color
-            sidebar_bg = self._mix_hex(sidebar_body_color, body_bg, 0.05)
-            effective_sidebar_bg = norm(sidebar_background_override) or sidebar_bg
+            sidebar_bg = self._mix_hex(body_color, body_bg, 0.05)
             put('sidebarBackground', sidebar_bg)
-            put('sidebarText', sidebar_body_color)
-            put('sidebarLink', sidebar_link_color)
+            put('sidebarText', body_color)
+            put('sidebarLink', link_color)
             put('sidebarHeader', primary
-                if self._contrast_ratio(effective_sidebar_bg, primary) >= 4.5 else sidebar_body_color)
-            put('sidebarLinkHover', effective_sidebar_link)
-            put('sidebarHover', self._mix_hex(sidebar_body_color, body_bg, 0.12))
+                if self._contrast_ratio(sidebar_bg, primary) >= 4.5 else body_color)
+            put('sidebarLinkHover', link_color)
+            put('sidebarHover', self._mix_hex(body_color, body_bg, 0.12))
             put('sidebarActive', contrast(primary))
             put('sidebarActiveBackground', primary)
             # $accent1/$accent2 are gated behind `@if not $bootswatch-active`
@@ -671,9 +656,7 @@ class ThemeController(object):
 
         return result
 
-    def get_all_bootswatch_esp_vars(
-        self, esp_theme=None, sidebar_link_override=None, sidebar_background_override=None,
-    ):
+    def get_all_bootswatch_esp_vars(self, esp_theme=None):
         """Return {bootswatch_theme: esp_vars_dict} for every available theme.
 
         Used to pre-populate the client-side JS dict so the colour pickers
@@ -681,12 +664,7 @@ class ThemeController(object):
         without a round-trip to the server.
         """
         return {
-            theme: self.get_bootswatch_esp_vars(
-                theme,
-                esp_theme=esp_theme,
-                sidebar_link_override=sidebar_link_override,
-                sidebar_background_override=sidebar_background_override,
-            )
+            theme: self.get_bootswatch_esp_vars(theme, esp_theme=esp_theme)
             for theme in self.get_bootswatch_themes()
         }
 
@@ -749,7 +727,7 @@ class ThemeController(object):
         # get_scss_names() — no user-derived content reaches a subprocess.
         return self.find_scss_variables(theme_name, flat=True)
 
-    def get_effective_defaults(self, theme_name, bootswatch_theme, sidebar_defaults=None):
+    def get_effective_defaults(self, theme_name, bootswatch_theme):
         """Return {variable_name: value} defaults a customizer field should be
         diffed against: the theme's raw SCSS defaults, overlaid with the
         active Bootswatch theme's derived colours (if any).
@@ -768,19 +746,11 @@ class ThemeController(object):
         effective_defaults = dict(scss_defaults)
         if bootswatch_theme and bootswatch_theme in self.get_bootswatch_themes():
             effective_defaults.update(
-                self.get_bootswatch_esp_vars(
-                    bootswatch_theme,
-                    esp_theme=theme_name,
-                    sidebar_link_override=(sidebar_defaults or {}).get('sidebarLink'),
-                    sidebar_background_override=(sidebar_defaults or {}).get('sidebarBackground'),
-                )
+                self.get_bootswatch_esp_vars(bootswatch_theme, esp_theme=theme_name)
             )
         return effective_defaults
 
-    def compile_css(
-        self, theme_name, variable_data, output_filename, bootswatch_theme=None,
-        sidebar_defaults=None,
-    ):
+    def compile_css(self, theme_name, variable_data, output_filename, bootswatch_theme=None):
         if theme_name not in _SCSS_THEMES:
             raise ValueError(
                 f'Theme {theme_name!r} has no SCSS sources.'
@@ -841,9 +811,7 @@ class ThemeController(object):
             #   filtered to plain identifiers, so nothing user-tainted is
             #   interpolated into the stylesheet.
             scss_defaults = self.find_scss_variables(theme_name, flat=True)
-            effective_defaults = self.get_effective_defaults(
-                theme_name, bootswatch_theme, sidebar_defaults
-            )
+            effective_defaults = self.get_effective_defaults(theme_name, bootswatch_theme)
             overridden = [
                 name for name in scss_defaults
                 if name in variable_data
@@ -956,7 +924,7 @@ class ThemeController(object):
         if self.has_scss(theme_name):
             Tag.setTag('bootswatch_theme', value=bootswatch_theme)
         if vars:
-            self.customize_theme(vars, sidebar_defaults=vars)
+            self.customize_theme(vars)
         if palette:
             self.set_palette(palette)
 
@@ -1151,14 +1119,10 @@ class ThemeController(object):
         #   Clear the Varnish cache
         varnish.purge_all()
 
-    def customize_theme(self, vars, sidebar_defaults=None):
+    def customize_theme(self, vars):
         logger.debug('Customizing theme with variables: %s', vars)
         theme_name = self.get_current_theme()
-        if sidebar_defaults is None:
-            sidebar_defaults = self.get_current_params()
-        self.compile_css(
-            theme_name, vars, self.css_filename, sidebar_defaults=sidebar_defaults
-        )
+        self.compile_css(theme_name, vars, self.css_filename)
 
         #   Diff against the same baseline compile_css uses to decide
         #   $esp-overridden: under an active Bootswatch theme that is the SCSS
@@ -1174,9 +1138,7 @@ class ThemeController(object):
         if self.has_scss(theme_name):
             bootswatch_theme = Tag.getTag('bootswatch_theme', default='')
             if bootswatch_theme:
-                vars_available = self.get_effective_defaults(
-                    theme_name, bootswatch_theme, sidebar_defaults
-                )
+                vars_available = self.get_effective_defaults(theme_name, bootswatch_theme)
         vars_diff = {}
         for key in vars:
             if (key in vars_available and len(vars[key].strip()) > 0
