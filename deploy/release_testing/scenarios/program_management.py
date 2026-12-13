@@ -565,6 +565,8 @@ def commpanel(run):
     run.shot('Recipients: teachers with an approved class in the program', full_page=False)
     submit(run, page.locator('#recipient_list_done'))
     run.shot('Step 2: writing the message, with the recipient count')
+    count = page.locator('p:has-text("distinct users in your query") strong').first.inner_text()
+    run.check(f'Step 2 shows the recipient count ({teachers.count()} teachers)', count == str(teachers.count()), count)
 
     body = ('<p>Hello {{user.first_name}},</p><p>Your schedule:</p>{{program.teacher_schedule}}'
             f'<p>Sent by the release check {stamp}.</p>')
@@ -573,9 +575,9 @@ def commpanel(run):
     page.evaluate('html => { editor.value = html; }', body)
     submit(run, page.locator('input[value="Go To Preview"]'))
     run.shot('The preview')
-    text = page.inner_text('body')
-    run.check(f'The preview shows the recipient count ({teachers.count()} teachers)', str(teachers.count()) in text,
-              teachers.count())
+    heights = page.locator('iframe').first.evaluate('f => [f.clientHeight, f.contentDocument.body.scrollHeight]')
+    run.check('The preview frame is tall enough to show the whole email', heights[0] >= heights[1],
+              f'frame {heights[0]}px, email {heights[1]}px')
     submit(run, page.locator('form[name=mainfinal] [type=submit]'))
     run.shot('After "Send Message!"')
     req = MessageRequest.objects.filter(subject=subject).order_by('-id').first()

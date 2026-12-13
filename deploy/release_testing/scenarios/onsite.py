@@ -189,7 +189,8 @@ def attendance(run):
         run.goto(f'{ONSITE}/attendance/{ts.id}?when={today_query()}')
         text = page.inner_text('body')
         run.shot(f'Attendance for the {ts.short_description} timeslot')
-        for button in page.locator('button.dsphead, button.accordion-button.collapsed').all():
+        # Clicking removes .collapsed, so collect the buttons with a selector that clicking doesn't change
+        for button in page.locator('button.accordion-button').all():
             button.click()
         page.wait_for_timeout(400)
         run.shot('The same page with its lists opened')
