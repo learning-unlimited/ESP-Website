@@ -411,6 +411,77 @@ class RenderClassCoreScopeTest(TwoProgramCacheTest):
             "program B's render_class_direct should survive a program-A Tag save",
         )
 
+    def test_unrelated_tag_save_evicts_nothing(self):
+        """Tag saves for keys unrelated to class rendering should not evict any program."""
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+        )
+        from esp.tagdict.models import Tag
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+        self._warm(cls_a, cls_b)
+
+        Tag.objects.create(key='current_theme_version', value='42')
+        Tag.objects.create(
+            key='current_theme_version',
+            value='43',
+            target=self.program,
+        )
+
+        self.assertIsNotNone(
+            render_class_core.cached_function(cls_a, cache_only=True),
+            "program A's render_class_core should survive an unrelated Tag save",
+        )
+        self.assertIsNotNone(
+            render_class_core.cached_function(cls_b, cache_only=True),
+            "program B's render_class_core should survive an unrelated Tag save",
+        )
+        self.assertIsNotNone(
+            render_class_direct(cls_a, cache_only=True),
+            "program A's render_class_direct should survive an unrelated Tag save",
+        )
+        self.assertIsNotNone(
+            render_class_direct(cls_b, cache_only=True),
+            "program B's render_class_direct should survive an unrelated Tag save",
+        )
+
+    def test_template_transitive_program_tags_invalidate_only_target_program(self):
+        """Program-targeted tags read transitively by class_catalog_core.html
+        (friendly_times_with_date, increment_default_grade_levels) should
+        invalidate only the targeted program."""
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+        )
+        from esp.tagdict.models import Tag
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+
+        for key in ('friendly_times_with_date', 'increment_default_grade_levels'):
+            with self.subTest(key=key):
+                self._warm(cls_a, cls_b)
+                Tag.objects.create(key=key, value='true', target=self.program)
+
+                self.assertIsNone(
+                    render_class_core.cached_function(cls_a, cache_only=True),
+                    f"program A's render_class_core should be invalidated by {key}",
+                )
+                self.assertIsNotNone(
+                    render_class_core.cached_function(cls_b, cache_only=True),
+                    f"program B's render_class_core should survive program A's {key}",
+                )
+                self.assertIsNone(
+                    render_class_direct(cls_a, cache_only=True),
+                    f"program A's render_class_direct should be invalidated by {key}",
+                )
+                self.assertIsNotNone(
+                    render_class_direct(cls_b, cache_only=True),
+                    f"program B's render_class_direct should survive program A's {key}",
+                )
+
     def test_global_tag_save_still_evicts_all_programs(self):
         from esp.program.templatetags.class_render import (
             render_class_core,

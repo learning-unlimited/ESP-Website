@@ -45,40 +45,76 @@ render_class_core.cached_function.depend_on_m2m(ClassSection, 'meeting_times', l
 render_class_core.cached_function.depend_on_row(StudentAppQuestion, lambda ques: {'cls': ques.subject})
 render_class_core.cached_function.depend_on_m2m(ClassSubject, 'teachers', lambda cls, user: {'cls': cls})
 render_class_core.cached_function.depend_on_row(QSDMedia, lambda media: {'cls': media.owner}, lambda media: isinstance(media.owner, ClassSubject))
+# Tag keys whose values can change the rendered output of render_class_core or
+# the caches chained off it (render_class, render_class_webapp,
+# render_class_direct).  Filtering on this set avoids evicting anything for
+# unrelated Tag saves (themes, logos, custom forms, printables, etc.).
+_RENDER_CLASS_TAG_KEYS = frozenset({
+    # Direct in render_class_core / _render_class_helper:
+    'collapse_full_classes',
+    'teacherreg_difficulty_choices',
+    # Transitive via inclusion/program/class_catalog_core.html:
+    'friendly_times_with_date',         # class.friendly_times / sec.friendly_times
+    'increment_default_grade_levels',   # class.parent_program.incrementGrade
+    # Transitive via chained caches (_render_class_helper & class_catalog_webapp.html):
+    'open_class_category',              # cls.parent_program.open_class_category
+    'program_size_by_grade',            # cls.cannotAdd -> program.user_can_join
+    'switch_time_program_attendance',   # sec.isFullWebapp / cannotAdd(webapp=True)
+    'switch_lag_class_attendance',      # sec.isFullWebapp / cannotAdd(webapp=True)
+})
+
+
 def _program_class_key_sets(program_id):
-    """Return argcache key sets for every class belonging to a program."""
+    """Return argcache key sets for every class belonging to a program.
+
+    Falls back to {} (evict all) if program_id is missing or the lookup fails.
+    """
     if program_id is None:
         return {}
-    return [{'cls': c} for c in ClassSubject.objects.filter(parent_program_id=program_id)]
+    try:
+        return [{'cls': c} for c in ClassSubject.objects.filter(parent_program_id=program_id)]
+    except Exception:
+        return {}
+
+
+def _modinfo_class_key_sets(modinfo):
+    """Map a StudentClassRegModuleInfo or ClassRegModuleInfo to its program's classes."""
+    try:
+        return _program_class_key_sets(modinfo.program_id)
+    except Exception:
+        return {}
 
 
 def _tag_class_key_sets(tag):
     """Map a Tag save/delete to the affected class key sets for render_class_core.
 
-    Global (untargeted) tags such as teacherreg_difficulty_choices can affect
-    every program's rendered class fragments, so they evict globally ({}).
-    Program-targeted tags (such as collapse_full_classes) only affect that
-    program's classes. Tags targeted at other models do not affect
-    render_class_core.
+    Global (untargeted) tags can affect every program (either directly, like
+    teacherreg_difficulty_choices, or via getProgramTag's global fallback), so
+    they evict globally ({}).  Program-targeted tags only affect that program's
+    classes.  Tags targeted at other models do not affect render_class_core.
     """
-    if tag.content_type_id is None:
+    try:
+        if tag.content_type_id is None:
+            return {}
+        if isinstance(tag.target, Program):
+            return _program_class_key_sets(tag.object_id)
+        return []
+    except Exception:
         return {}
-    if isinstance(tag.target, Program):
-        return _program_class_key_sets(tag.object_id)
-    return []
 
 
 render_class_core.cached_function.depend_on_row(
     'modules.StudentClassRegModuleInfo',
-    lambda modinfo: _program_class_key_sets(modinfo.program_id),
+    _modinfo_class_key_sets,
 )
 render_class_core.cached_function.depend_on_row(
     'modules.ClassRegModuleInfo',
-    lambda modinfo: _program_class_key_sets(modinfo.program_id),
+    _modinfo_class_key_sets,
 )
 render_class_core.cached_function.depend_on_row(
     'tagdict.Tag',
     _tag_class_key_sets,
+    lambda tag: tag.key in _RENDER_CLASS_TAG_KEYS,
 )
 
 
@@ -187,6 +223,6 @@ render_class_row.cached_function.depend_on_m2m(ClassSubject, 'teachers', lambda 
 render_class_row.cached_function.depend_on_m2m(ClassSection, 'meeting_times', lambda sec, ts: {'cls': sec.parent_class})
 render_class_row.cached_function.depend_on_row(
     'modules.StudentClassRegModuleInfo',
-    lambda modinfo: _program_class_key_sets(modinfo.program_id),
+    _modinfo_class_key_sets,
 )
 render_class_row.cached_function.depend_on_row('resources.ResourceAssignment', lambda ra: {'cls': ra.target.parent_class})
