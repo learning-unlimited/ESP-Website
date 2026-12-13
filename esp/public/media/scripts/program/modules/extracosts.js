@@ -21,7 +21,8 @@ $j(function () {
   updateTotalCost();
   // anytime anything in the form is changed, update the costs
   $j("input[name*='-cost']").on("change", updateTotalCost);
-  $j("input[name*='-count']").on("change", updateTotalCost);
+  // quantities update while typing, so the balance reminder doesn't appear on blur and move Save away from a click
+  $j("input[name*='-count']").on("input change", updateTotalCost);
   $j("input[name*='-option']").on("change", function () {
     updateCustomAmountEnabled();
     updateTotalCost();
