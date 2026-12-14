@@ -83,8 +83,9 @@ $font-family-sans-serif:    $sansFontFamily !default;
 // vanish on a dark background — e.g. the "Theme Editor" title on Darkly/Slate/
 // Solar).  Themes that render content on a fixed white surface (fruitsalad) set
 // their content heading colour explicitly via $headingsColor, so are unaffected.
+// !global: without it the assignment is local to the @if block and never reaches Bootstrap.
 @if not $bootswatch-active {
-    $headings-color:        $headingsColor !default;
+    $headings-color:        $headingsColor !default !global;
 }
 $primary:                   $btnPrimaryBackground !default;
 $secondary:                 $btnInverseBackground !default;
