@@ -6,7 +6,10 @@ This handler processes POST requests to approve financial aid grants.
 Refs: #5044, #3780, #3773
 """
 
+from decimal import Decimal
 from unittest.mock import patch
+
+from django.core import mail
 
 from esp.accounting.models import FinancialAidGrant
 from esp.program.models import FinancialAidRequest
@@ -74,6 +77,105 @@ class FinAidApproveTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         self.request.refresh_from_db()
         self.assertTrue(self.request.approved)
         self.assertTrue(self.request.done)
+        grant = FinancialAidGrant.objects.get(request=self.request)
+        self.assertEqual(grant.amount_max_dec, Decimal('25.00'))
+        self.assertEqual(grant.percent, 100)
+        self.assertTrue(grant.finalized)
+        self.assertEqual(response.context['users_approved'], [self.student.name()])
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_post_with_blank_dollar_amount_grants_percent_only(self):
+        """The dollar amount is optional when a percent discount is given."""
+        self.login_as('admin')
+        self.client.post(self._url(), {
+            'user': [str(self.student.id)],
+            'amount_max_dec': '',
+            'percent': '50',
+        })
+        grant = FinancialAidGrant.objects.get(request=self.request)
+        self.assertIsNone(grant.amount_max_dec)
+        self.assertEqual(grant.percent, 50)
+
+    def test_post_with_blank_percent_grants_dollar_amount_only(self):
+        """The percent discount is optional when a dollar amount is given."""
+        self.login_as('admin')
+        self.client.post(self._url(), {
+            'user': [str(self.student.id)],
+            'amount_max_dec': '25.00',
+            'percent': '',
+        })
+        grant = FinancialAidGrant.objects.get(request=self.request)
+        self.assertEqual(grant.amount_max_dec, Decimal('25.00'))
+        self.assertIsNone(grant.percent)
+
+    def test_post_with_invalid_grant_terms_approves_no_one(self):
+        """Invalid grant terms are reported once, without approving or crashing."""
+        self.login_as('admin')
+        cases = [
+            ('not-a-dollar', '100', 'Dollar amount'),
+            ('-5', '100', 'Dollar amount'),
+            ('12345678901', '100', 'Dollar amount'),
+            ('1.005', '100', 'Dollar amount'),
+            ('nan', '100', 'Dollar amount'),
+            ('25.00', 'not-a-percent', 'Percent discount'),
+            ('25.00', '-5', 'Percent discount'),
+            ('25.00', '150', 'Percent discount'),
+            ('25.00', '12.5', 'Percent discount'),
+            ('', '', 'nonzero'),
+            ('0.00', '0', 'nonzero'),
+        ]
+        for amount, percent, message in cases:
+            with self.subTest(amount=amount, percent=percent):
+                response = self.client.post(self._url(), {
+                    'user': [str(self.student.id)],
+                    'approve_blanks': 'on',
+                    'amount_max_dec': amount,
+                    'percent': percent,
+                })
+
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('No requests were approved.', response.context['error'])
+                self.assertIn(message, response.context['error'])
+                self.assertEqual(response.context['users_approved'], [])
+                self.assertEqual(response.context['users_error'], [])
+                self.assertFalse(
+                    FinancialAidGrant.objects.filter(request=self.request).exists()
+                )
+
+    def test_post_approves_only_complete_requests_in_batch(self):
+        """Without approve_blanks, a batch approves the complete requests and skips the rest."""
+        blank_student = self.students[1]
+        blank_request = FinancialAidRequest.objects.create(
+            program=self.program,
+            user=blank_student,
+            household_income='',
+            extra_explaination='Need details.',
+        )
+        self.login_as('admin')
+
+        response = self.client.post(self._url(), {
+            'user': [str(self.student.id), str(blank_student.id)],
+            'amount_max_dec': '25.00',
+            'percent': '100',
+        })
+
+        self.assertTrue(FinancialAidGrant.objects.filter(request=self.request).exists())
+        self.assertFalse(FinancialAidGrant.objects.filter(request=blank_request).exists())
+        self.assertEqual(response.context['users_approved'], [self.student.name()])
+
+    def test_student_post_does_not_approve(self):
+        """Non-admin POST is rejected without creating a grant."""
+        self.login_as('student')
+        response = self.client.post(self._url(), {
+            'user': [str(self.student.id)],
+            'approve_blanks': 'on',
+            'amount_max_dec': '25.00',
+            'percent': '100',
+        })
+        self.assertTemplateUsed(response, 'errors/program/notanadmin.html')
+        self.assertFalse(
+            FinancialAidGrant.objects.filter(request=self.request).exists()
+        )
 
     def test_post_with_approve_blanks_approves_incomplete_request(self):
         """The approve_blanks option allows a request with missing answers."""
@@ -162,13 +264,13 @@ class FinAidApproveTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         )
 
     def test_post_records_approval_value_and_type_errors(self):
-        """Conversion errors from request approval are reported to the admin."""
+        """ValueError and TypeError raised by approve() are reported per request."""
         self.login_as('admin')
         post_data = {
             'user': [str(self.student.id)],
             'approve_blanks': 'on',
-            'amount_max_dec': 'not-a-dollar',
-            'percent': 'not-a-percent',
+            'amount_max_dec': '25.00',
+            'percent': '100',
         }
 
         for error in (ValueError, TypeError):
@@ -177,8 +279,8 @@ class FinAidApproveTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
                     response = self.client.post(self._url(), post_data)
 
                 approve.assert_called_once_with(
-                    dollar_amount='not-a-dollar',
-                    discount_percent='not-a-percent',
+                    dollar_amount=Decimal('25.00'),
+                    discount_percent=100,
                 )
                 self.assertEqual(response.context['users_approved'], [])
                 self.assertEqual(
