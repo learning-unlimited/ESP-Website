@@ -279,13 +279,13 @@ class AJAXSchedulingModule(ProgramModuleObj):
     @needs_admin
     @json_response()
     def ajax_change_log(self, request, tl, one, two, module, extra, prog):
-        cl = self.get_change_log(prog)
         try:
-            last_fetched_index = int(request.GET.get('last_fetched_index', 0))
-        except (ValueError, TypeError):
-            last_fetched_index = 0
+            last_fetched_index = int(request.GET['last_fetched_index'])
+        except (KeyError, ValueError):
+            return HttpResponse('Missing or invalid last_fetched_index.', status=400)
         if last_fetched_index < -_MAX_INT32 - 1 or last_fetched_index > _MAX_INT32:
-            last_fetched_index = 0
+            return HttpResponse('Missing or invalid last_fetched_index.', status=400)
+        cl = self.get_change_log(prog)
 
         #check whether we have a log entry at least as old as the last fetched time
         #if not, we return a command to reload instead of the log
