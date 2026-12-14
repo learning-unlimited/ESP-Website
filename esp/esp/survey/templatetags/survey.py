@@ -51,17 +51,29 @@ except ImportError:
 
 register = template.Library()
 
+def _is_program_answer(ans):
+    return ans.content_type == ContentType.objects.get_for_model(Program)
+
+def _program_answer_key_set(ans):
+    return {'survey': ans.question.survey}
+
+def _is_section_answer(ans):
+    return ans.content_type == ContentType.objects.get_for_model(ClassSection)
+
+def _section_answer_key_set(ans):
+    return {'survey': ans.question.survey, 'sec': ClassSection.objects.get(id=ans.object_id)}
+
 @cache_inclusion_tag(register, 'inclusion/survey/responses_for_program.html')
 def render_responses_for_program(survey):
     """Render the survey responses for admin review."""
     return _render_responses_for_program_helper(survey)
-render_responses_for_program.cached_function.depend_on_row('survey.Answer', lambda ans: {'survey': ans.question.survey}, filter=lambda ans: (ans.content_type == ContentType.objects.get_for_model(Program)))
+render_responses_for_program.cached_function.depend_on_row('survey.Answer', _program_answer_key_set, filter=_is_program_answer)
 
 @cache_inclusion_tag(register, 'inclusion/survey/responses_for_program.tex')
 def render_responses_for_program_pdf(survey):
     """Render the survey responses for admin review."""
     return _render_responses_for_program_helper(survey)
-render_responses_for_program_pdf.cached_function.depend_on_row('survey.Answer', lambda ans: {'survey': ans.question.survey}, filter=lambda ans: (ans.content_type == ContentType.objects.get_for_model(Program)))
+render_responses_for_program_pdf.cached_function.depend_on_row('survey.Answer', _program_answer_key_set, filter=_is_program_answer)
 
 def _render_responses_for_program_helper(survey):
     """Render the survey responses for admin review."""
@@ -73,13 +85,37 @@ def _render_responses_for_program_helper(survey):
 def render_responses_for_section(sec, survey, tl):
     """Render the survey responses for teacher review in HTML."""
     return _render_responses_for_section_helper(sec, survey, tl)
-render_responses_for_section.cached_function.depend_on_row('survey.Answer', lambda ans: {'survey': ans.question.survey, 'sec': ClassSection.objects.get(id=ans.object_id)}, filter=lambda ans: (ans.content_type == ContentType.objects.get_for_model(ClassSection)))
+render_responses_for_section.cached_function.depend_on_row('survey.Answer', _section_answer_key_set, filter=_is_section_answer)
 
 @cache_inclusion_tag(register, 'inclusion/survey/responses_for_section.tex')
 def render_responses_for_section_pdf(sec, survey):
     """Render the survey responses for teacher review in LaTeX."""
     return _render_responses_for_section_helper(sec, survey)
-render_responses_for_section_pdf.cached_function.depend_on_row('survey.Answer', lambda ans: {'survey': ans.question.survey, 'sec': ClassSection.objects.get(id=ans.object_id)}, filter=lambda ans: (ans.content_type == ContentType.objects.get_for_model(ClassSection)))
+render_responses_for_section_pdf.cached_function.depend_on_row('survey.Answer', _section_answer_key_set, filter=_is_section_answer)
+
+def invalidate_answer_caches(answers):
+    """Evict the cached reviews that show these answers.
+
+    The depend_on_row hooks above run when an answer is saved, which is before
+    the commit when answers are saved inside a transaction.  Call this from
+    transaction.on_commit() so a review rendered in between is not kept. """
+    seen = set()
+    for ans in answers:
+        if _is_program_answer(ans):
+            cached_tags = (render_responses_for_program, render_responses_for_program_pdf)
+            key_set_for = _program_answer_key_set
+        elif _is_section_answer(ans):
+            cached_tags = (render_responses_for_section, render_responses_for_section_pdf)
+            key_set_for = _section_answer_key_set
+        else:
+            continue
+        key = (ans.content_type_id, ans.question.survey_id, ans.object_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        key_set = key_set_for(ans)
+        for tag in cached_tags:
+            tag.cached_function.delete_key_set(key_set)
 
 def _render_responses_for_section_helper(sec, survey, tl = None):
     """Render the survey responses for teacher review."""
