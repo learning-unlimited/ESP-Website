@@ -342,6 +342,16 @@ class StudentOnsiteGradeRangeTest(StudentOnsiteBaseTest):
         response = self.client.get(self.url('studentonsite'))
         self.assertTemplateUsed(response, 'errors/program/wronggrade.html')
         self.assertTemplateNotUsed(response, 'program/modules/studentonsite/schedule.html')
+        self.assertContains(
+            response,
+            f'{self.program.niceName()} Student Registration Error',
+        )
+        self.assertContains(
+            response,
+            f'program session: {self.program.program_instance}',
+        )
+        self.assertContains(response, '11–12')
+        self.assertContains(response, 'href="/learn/index.html"')
 
     def test_student_outside_grade_range_cannot_add_a_class(self):
         section = self.program.sections().first()
