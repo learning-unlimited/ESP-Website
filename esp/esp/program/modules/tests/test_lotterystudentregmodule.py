@@ -151,6 +151,15 @@ class LotterySubmitModeConsistencyTest(ModuleHandlerTestMixin, ProgramFrameworkT
             ).exists()
         )
 
+        # Verify lottery_preferences JSON endpoint returns plain-lottery fields for reloading
+        prefs_resp = self.client.get(self.get_module_url('json', 'lottery_preferences'))
+        self.assertEqual(prefs_resp.status_code, 200)
+        prefs_by_id = {entry['id']: entry for entry in json.loads(prefs_resp.content)['sections']}
+        self.assertTrue(prefs_by_id[sec_flag.id]['lottery_priority'])
+        self.assertFalse(prefs_by_id[sec_flag.id]['lottery_interested'])
+        self.assertTrue(prefs_by_id[sec_interest.id]['lottery_interested'])
+        self.assertFalse(prefs_by_id[sec_interest.id]['lottery_priority'])
+
     def test_hssp_lottery_saves_when_use_priority_and_priority_limit_gt_1(self):
         """With use_priority=True and priority_limit>1, HSSP page and HSSP submit both run."""
         scrmi = self.program.studentclassregmoduleinfo
@@ -181,6 +190,14 @@ class LotterySubmitModeConsistencyTest(ModuleHandlerTestMixin, ProgramFrameworkT
                 user=self.student, section=section, relationship__name='Priority/2',
             ).exists()
         )
+
+        # Verify lottery_preferences JSON endpoint returns HSSP format without legacy fields
+        prefs_resp = self.client.get(self.get_module_url('json', 'lottery_preferences'))
+        self.assertEqual(prefs_resp.status_code, 200)
+        prefs_by_id = {entry['id']: entry for entry in json.loads(prefs_resp.content)['sections']}
+        self.assertTrue(prefs_by_id[section.id].get('Priority/2'))
+        self.assertNotIn('lottery_priority', prefs_by_id[section.id])
+        self.assertNotIn('lottery_interested', prefs_by_id[section.id])
 
     def test_use_priority_true_with_priority_limit_1_uses_plain_lottery(self):
         """With use_priority=True and priority_limit=1, plain page and plain submit both run."""
