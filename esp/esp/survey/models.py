@@ -156,6 +156,41 @@ class SurveyResponse(models.Model):
     def __str__(self):
         return f"Survey for {self.survey.program} filled out at {self.time_filled}"
 
+class SurveyCompletion(models.Model):
+    """ Marks that a user has filled out a survey.
+
+    SurveyResponse is anonymous, so this is the only place that records which
+    survey a user completed.  A blank section means the general (program-wide)
+    questions; otherwise it is the per-class questions for that section. """
+    user = AjaxForeignKey('users.ESPUser', on_delete=models.CASCADE)
+    survey = models.ForeignKey(Survey, on_delete=models.CASCADE)
+    section = AjaxForeignKey('program.ClassSection', blank=True, null=True, on_delete=models.CASCADE)
+    time = models.DateTimeField(default=datetime.datetime.now)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'survey'],
+                condition=models.Q(section__isnull=True),
+                name='unique_general_survey_completion',
+            ),
+            models.UniqueConstraint(
+                fields=['user', 'survey', 'section'],
+                condition=models.Q(section__isnull=False),
+                name='unique_section_survey_completion',
+            ),
+        ]
+
+    @classmethod
+    def user_completed(cls, user, survey, section=None):
+        """ Returns True if user has completed survey (for section, if given). """
+        return cls.objects.filter(user=user, survey=survey, section=section).exists()
+
+    def __str__(self):
+        if self.section_id:
+            return f"{self.user} completed {self.survey.name} for {self.section}"
+        return f"{self.user} completed {self.survey.name}"
+
 class QuestionType(models.Model):
     """ A type of question.
     Examples:
