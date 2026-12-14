@@ -23,6 +23,11 @@ li {
 	opacity:0.7;
 }
 
+/* forms.css colours #program_form error lists red, which hid the text on this red box */
+#cstform .field_list ul.errorlist li {
+	color: white;
+}
+
 .form_title {
 	font-size: 2em;
 	padding-bottom: 0;
@@ -168,5 +173,13 @@ ul {
     margin-left: 10px;
     margin-bottom: 0;
     padding-bottom: 0;
+}
+
+/* Wizard buttons: Next is first in the markup (so Enter submits it) but shown last. */
+.wizard-nav {
+	display: flex;
+	flex-direction: row-reverse;
+	justify-content: flex-end;
+	gap: 4px;
 }
 /* End of Form view*/

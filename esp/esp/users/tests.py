@@ -23,6 +23,7 @@ from esp.program.models import RegistrationProfile, Program
 from esp.program.tests import ProgramFrameworkTest
 from esp.tagdict.models import Tag
 from esp.tests.util import CacheFlushTestCase as TestCase, user_role_setup
+from esp.users.controllers.merge import merge_users
 from esp.users.forms.password_reset import PasswordResetForm
 from esp.users.forms.user_reg import AwaitingActivationEmailForm, ValidHostEmailField
 from esp.users.models import (
@@ -124,7 +125,7 @@ class ESPUserTest(TestCase):
         testGrade = 11
         curYear = ESPUser.current_schoolyear()
         gradYear = curYear + (12 - testGrade)
-        self.client.get("/manage/userview?username=student&graduation_year="+str(gradYear))
+        self.client.post("/manage/userview", {"username": "student", "graduation_year": gradYear})
         self.assertTrue(studentUser.getGrade() == testGrade, f"Grades don't match: {studentUser.getGrade()} {testGrade}")
 
         # Clean up
@@ -208,6 +209,112 @@ class ESPUserTest(TestCase):
             _ = user > "string"
         with self.assertRaises(TypeError):
             _ = user < "string"
+
+class UnsubscribeViewTest(TestCase):
+    """Unsubscribing must be authorized before the account is deactivated."""
+
+    def setUp(self):
+        super().setUp()
+        user_role_setup()
+        self.user = ESPUser.objects.create(username='unsubme', email='unsubme@example.com')
+        self.user.set_password('password')
+        self.user.save()
+        # the token is the part of the unsubscribe link after the username
+        self.token = [part for part in self.user.unsubscribe_link().split('/') if part][-1]
+        self.bad_token = 'not-a-real-token'
+
+    def oneclick_url(self, token):
+        return reverse('unsubscribe_oneclick', kwargs={'username': self.user.username, 'token': token})
+
+    def confirm_url(self, token):
+        return reverse('unsubscribe', kwargs={'username': self.user.username, 'token': token})
+
+    def login_as_someone_else(self):
+        other = ESPUser.objects.create(username='someoneelse')
+        other.set_password('password')
+        other.save()
+        self.assertTrue(self.client.login(username='someoneelse', password='password'))
+
+    def assertStillActive(self):
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+
+    def test_oneclick_with_invalid_token_does_not_deactivate(self):
+        response = self.client.post(self.oneclick_url(self.bad_token),
+                                    {'List-Unsubscribe': 'One-Click'})
+        # ESPError returns 500
+        self.assertEqual(response.status_code, 500)
+        self.assertStillActive()
+
+    def test_oneclick_ignores_the_session_of_a_logged_in_user(self):
+        # the one-click endpoint is CSRF-exempt, so a session must not
+        # authorize it -- any website could forge that POST
+        self.assertTrue(self.client.login(username='unsubme', password='password'))
+        response = self.client.post(self.oneclick_url(self.bad_token),
+                                    {'List-Unsubscribe': 'One-Click'})
+        self.assertEqual(response.status_code, 500)
+        self.assertStillActive()
+
+    def test_oneclick_without_the_one_click_body_does_not_deactivate(self):
+        response = self.client.post(self.oneclick_url(self.token))
+        self.assertEqual(response.status_code, 500)
+        self.assertStillActive()
+
+    def test_oneclick_with_valid_token_deactivates(self):
+        response = self.client.post(self.oneclick_url(self.token),
+                                    {'List-Unsubscribe': 'One-Click'})
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+
+        # the token stays valid for its lifetime, but a deactivated account
+        # can't be unsubscribed again
+        response = self.client.post(self.oneclick_url(self.token),
+                                    {'List-Unsubscribe': 'One-Click'})
+        self.assertEqual(response.status_code, 500)
+
+    def test_confirm_post_with_invalid_token_does_not_deactivate(self):
+        response = self.client.post(self.confirm_url(self.bad_token),
+                                    {'List-Unsubscribe': 'One-Click'})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse('login'), response['Location'])
+        self.assertStillActive()
+
+    def test_confirm_post_by_a_different_user_does_not_deactivate(self):
+        self.login_as_someone_else()
+        response = self.client.post(self.confirm_url(self.bad_token),
+                                    {'List-Unsubscribe': 'One-Click'})
+        self.assertEqual(response.status_code, 500)
+        self.assertStillActive()
+
+    def test_a_different_user_cannot_spend_someone_elses_token(self):
+        # they are told to log out rather than handed a confirmation page for
+        # an account that isn't theirs
+        self.login_as_someone_else()
+        response = self.client.post(self.confirm_url(self.token),
+                                    {'List-Unsubscribe': 'One-Click'})
+        self.assertEqual(response.status_code, 500)
+        self.assertStillActive()
+
+    def test_valid_token_shows_confirmation_page_without_deactivating(self):
+        response = self.client.get(self.confirm_url(self.token))
+        self.assertEqual(response.status_code, 200)
+        self.assertStillActive()
+
+    def test_confirm_post_with_valid_token_deactivates(self):
+        response = self.client.post(self.confirm_url(self.token),
+                                    {'List-Unsubscribe': 'One-Click'})
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+
+    def test_logged_in_user_can_confirm_without_a_token(self):
+        self.assertTrue(self.client.login(username='unsubme', password='password'))
+        response = self.client.post(self.confirm_url(self.bad_token),
+                                    {'List-Unsubscribe': 'One-Click'})
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
 
 class PasswordRecoveryTest(TestCase):
     """Test password recovery using Django's built-in token generator.
@@ -427,7 +534,7 @@ class UserForwarderTest(TestCase):
         self.users = [self.ua, self.ub, self.uc]
     def test_run(self):
         def fwd_info(user):
-            return f'{user.username} forwards by: {user.forwarders_out.all()}'
+            return f'{user.username} forwards by: {UserForwarder._get_forwarder(user)}'
         # Ensure that users have no forwarders by default
         for user in self.users:
             self.assertTrue(UserForwarder.follow(user) == (user, False), fwd_info(user))
@@ -449,6 +556,12 @@ class UserForwarderTest(TestCase):
         self.assertTrue(UserForwarder.follow(self.ua) == (self.ub, True), fwd_info(self.ua))
         self.assertTrue(UserForwarder.follow(self.ub) == (self.ub, False), fwd_info(self.ub))
         self.assertTrue(UserForwarder.follow(self.uc) == (self.ub, True), fwd_info(self.uc))
+    def test_merge_users(self):
+        # Merge A (which forwards to C) into B; A must still end up forwarded.
+        UserForwarder.forward(self.ua, self.uc)
+        merge_users(self.ub, self.ua)
+        ua = ESPUser.objects.get(pk=self.ua.pk)
+        self.assertEqual(UserForwarder.follow(ua), (self.uc, True))
 
 class MakeAdminTest(TestCase):
     def setUp(self):
@@ -903,6 +1016,26 @@ class TestChangeRequestModel(TestCase):
         self.assertIn(student.first_name, message)
         self.assertIn(student.last_name, message)
         self.assertIn(student.name(), subject)
+
+    def test_confirmation_email_sender_with_full_group_name(self):
+        """Verifies that send_confirmation_email includes email address when full_group_name is set."""
+        Tag.setTag('full_group_name', value='MIT Educational Studies Program')
+        student = ESPUser.objects.create_user(
+            'student_bob', email='student@example.com', first_name='bob', last_name='dobbs'
+        )
+        change_request = GradeChangeRequest.objects.create(
+            claimed_grade=12,
+            grade_before_request=8,
+            reason="hello",
+            requesting_student=student,
+        )
+        mail.outbox = []
+        change_request.send_confirmation_email()
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            mail.outbox[0].from_email,
+            f'MIT Educational Studies Program <info@{settings.SITE_INFO[1]}>',
+        )
 
 
 class TestChangeRequestView(TestCase):
@@ -1995,3 +2128,52 @@ class DisableAccountPostOnlyTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.user.refresh_from_db()
         self.assertTrue(self.user.is_active)
+
+
+class MorphWelcomeCookieTest(TestCase):
+    """The welcome box reads cur_* cookies, which the morph responses must set for the new user."""
+
+    def setUp(self):
+        user_role_setup()
+        self.admin = ESPUser.objects.create_user(username='morph_admin', password='password', first_name='Ada')
+        self.admin.makeAdmin()
+        self.student = ESPUser.objects.create_user(username='morph_student', password='password', first_name='Sam')
+        self.student.makeRole('Student')
+        self.assertTrue(self.client.login(username='morph_admin', password='password'))
+
+    def test_morph_and_switch_back_set_cookies_for_the_new_user(self):
+        response = self.client.post(reverse('morph_into_user'), {'morph_user': self.student.id})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.cookies['cur_username'].value, 'morph_student')
+        self.assertEqual(response.cookies['cur_first_name'].value, 'Sam')
+        self.assertEqual(response.cookies['cur_other_user'].value, '1')
+
+        response = self.client.get(reverse('myesp_switchback'))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.cookies['cur_username'].value, 'morph_admin')
+        self.assertEqual(response.cookies['cur_first_name'].value, 'Ada')
+
+
+class UserViewTeacherBioLinkTest(TestCase):
+    def test_bio_link_is_for_the_viewed_teacher(self):
+        """"Go to teacher bio" on /manage/userview links to that teacher, not the admin viewing it."""
+        user_role_setup()
+        admin = ESPUser.objects.create_user(username='bio_link_admin', password='password')
+        admin.makeAdmin()
+        teacher = ESPUser.objects.create_user(username='bio_link_teacher', password='password')
+        teacher.makeRole('Teacher')
+        self.assertTrue(self.client.login(username='bio_link_admin', password='password'))
+        response = self.client.get('/manage/userview', {'username': teacher.username})
+        self.assertContains(response, reverse('teacher_bio', kwargs={'tl': 'teach', 'username': teacher.username}))
+        self.assertNotContains(response, reverse('teacher_bio', kwargs={'tl': 'teach', 'username': admin.username}))
+
+    def test_page_renders_for_username_with_slash(self):
+        # Bulk-created accounts skip username validation, so a `/` can reach the template
+        user_role_setup()
+        admin = ESPUser.objects.create_user(username='bio_link_admin', password='password')
+        admin.makeAdmin()
+        teacher = ESPUser.objects.create_user(username='teach/er1', password='password')
+        teacher.makeRole('Teacher')
+        self.assertTrue(self.client.login(username='bio_link_admin', password='password'))
+        response = self.client.get('/manage/userview', {'username': teacher.username})
+        self.assertContains(response, '/teach/teachers/teach/er1/bio.html')

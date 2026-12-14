@@ -14,6 +14,8 @@ from esp.tagdict import (
     is_visible,
     preserve_current_choice,
     validate_page_url,
+    DEFAULT_DIFFICULTY_CHOICES,
+    DifficultyChoicesField,
     JSONValidatedCharField,
     MonthDayWidget,
     MultilineCharField,
@@ -55,6 +57,46 @@ all_program_tags['test_bool'] = {
     'category': 'manage',
     'is_setting': True,
 }
+
+class DifficultyChoicesTest(TestCase):
+    """The teacherreg_difficulty_choices tag, its default and its validation."""
+
+    def tearDown(self):
+        # Clears the tag's cached value, which outlives the test's database rollback
+        Tag.unSetTag('teacherreg_difficulty_choices')
+
+    def test_default_choices(self):
+        choices = Tag.getDifficultyChoices()
+        self.assertEqual([rating for rating, _ in choices], ['*', '**', '***', '****'])
+        self.assertEqual(choices, [tuple(c) for c in DEFAULT_DIFFICULTY_CHOICES])
+        self.assertEqual(Tag.getDifficultyDescription('**'),
+                         'Should not be too difficult for most students.')
+
+    def test_custom_choices(self):
+        Tag.setTag('teacherreg_difficulty_choices', value='[[1, "Easy"], [2, "Hard"]]')
+        self.assertEqual(Tag.getDifficultyChoices(), [('1', 'Easy'), ('2', 'Hard')])
+        self.assertEqual(Tag.getDifficultyDescription(2), 'Hard')
+        Tag.setTag('teacherreg_difficulty_choices', value='[[1.5, "Intermediate"]]')
+        self.assertEqual(Tag.getDifficultyChoices(), [('1.5', 'Intermediate')])
+        self.assertIsNone(Tag.getDifficultyDescription('**'))
+
+    def test_invalid_tag_uses_default(self):
+        for value in ['not json', '{"*": "Easy"}', '[]', '[["*"]]', '[' * 100000 + ']' * 100000]:
+            Tag.setTag('teacherreg_difficulty_choices', value=value)
+            with self.assertLogs('esp.tagdict.models', level='WARNING'):
+                self.assertEqual(Tag.getDifficultyChoices(),
+                                 [tuple(c) for c in DEFAULT_DIFFICULTY_CHOICES], value)
+
+    def test_field_validation(self):
+        field = DifficultyChoicesField()
+        self.assertEqual(field.clean('[["*", "Easy"], [2, "Hard"]]'), '[["*", "Easy"], [2, "Hard"]]')
+        self.assertEqual(field.clean('[[1.5, "Intermediate"]]'), '[[1.5, "Intermediate"]]')
+        for value in ['not json', '{"*": "Easy"}', '[]', '[["*"]]', '[["*", "Easy", "x"]]',
+                      '[["*", 1]]', '[[true, "Easy"]]', '[["*", "Easy"], ["*", "Hard"]]',
+                      '[[NaN, "Easy"]]', '[[Infinity, "Easy"]]']:
+            with self.assertRaises(ValidationError, msg=value):
+                field.clean(value)
+
 
 class TagTest(TestCase):
     def testTagGetSet(self):
@@ -1008,6 +1050,17 @@ class TagSearchMarkupTest(ProgramFrameworkTest):
             self.assertIn('/media/scripts/utils/search_filter.js', content)
             self.assertIn('/media/scripts/tag_search.js', content)
 
+    def test_categories_are_bootstrap_accordion_items(self):
+        """tag_search.js finds each category's button and panel via its .accordion-item."""
+        for url in self._urls():
+            content = self._get_page(url)
+            self.assertIn('class="accordion mb-3"', content)
+            self.assertIn('class="accordion-item"', content)
+            self.assertIn('class="accordion-header"', content)
+            self.assertIn('class="accordion-body"', content)
+            self.assertNotIn('dsphead', content)
+            self.assertNotIn('expand_display', content)
+
     def test_rows_are_searchable_by_tag_name(self):
         """Each visible setting is a search row keyed by its raw tag name.
 
@@ -1466,6 +1519,17 @@ class MonthDayWidgetTest(TestCase):
         self.assertEqual(
             datetime.datetime.strptime(str(cleaned), '%Y-%m-%d').date(), cleaned)
 
+    def test_a_submitted_querydict_is_read(self):
+        """A real POST is a QueryDict, whose values are stored as lists."""
+        from django.http import QueryDict
+
+        field = self._field()
+        data = QueryDict(
+            'grade_increment_date_month=7&grade_increment_date_day=31')
+        cleaned = field.clean(field.widget.value_from_datadict(
+            data, {}, 'grade_increment_date'))
+        self.assertEqual((cleaned.month, cleaned.day), (7, 31))
+
     def test_a_saved_date_is_stored_the_way_its_consumer_reads_it(self):
         from esp.program.forms import TagSettingsForm
         import datetime
@@ -1525,6 +1589,60 @@ class HiddenTagRowTest(ProgramFrameworkTest):
         self.assertTrue(rows, 'No hidden tag rows were rendered')
         for attrs in rows:
             self.assertIn('d-none', attrs)
+
+
+class HideFieldsSelectorTest(ProgramFrameworkTest):
+    """
+    Tests the two-column selector for the *_hide_fields settings.
+
+    It is the admin's FilteredSelectMultiple, which only works if the page
+    serves the JS and CSS it expects, none of which the admin site is doing
+    for us out here.
+    """
+
+    PROFILE_TAGS = (
+        'teacher_profile_hide_fields', 'student_profile_hide_fields',
+        'volunteer_profile_hide_fields', 'educator_profile_hide_fields',
+        'guardian_profile_hide_fields',
+    )
+
+    def setUp(self):
+        super().setUp()
+        self.assertTrue(
+            self.client.login(username=self.admins[0].username, password='password'),
+            'Could not login as %s' % self.admins[0].username)
+
+    def _page(self, url):
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200, 'GET %s' % url)
+        return str(response.content, encoding='UTF-8')
+
+    def test_hide_fields_tags_use_the_two_column_selector(self):
+        from django.contrib.admin.widgets import FilteredSelectMultiple
+        from esp.program.forms import TagSettingsForm
+        from esp.program.modules.forms.admincore import ProgramTagSettingsForm
+
+        checks = [(TagSettingsForm(), self.PROFILE_TAGS),
+                  (ProgramTagSettingsForm(program=self.program), ('teacherreg_hide_fields',))]
+        for form, keys in checks:
+            for key in keys:
+                self.assertIsInstance(form.fields[key].widget, FilteredSelectMultiple, key)
+
+    def test_the_pages_serve_what_the_widget_needs(self):
+        """Without any one of these the selector silently stays a plain select."""
+        for url in ('/manage/tags/', '/manage/%s/tags/' % self.program.getUrlBase()):
+            content = self._page(url)
+            for asset in ('admin/js/SelectFilter2.js',   # from {{ form.media }}
+                          'admin/css/widgets.css',
+                          '/media/styles/admin_selector.css',
+                          '/jsi18n/'):                   # gettext() and interpolate()
+                self.assertIn(asset, content, '%s is missing from %s' % (asset, url))
+
+    def test_the_selector_is_rendered(self):
+        content = self._page('/manage/tags/')
+        for key in self.PROFILE_TAGS:
+            self.assertRegex(
+                content, r'<select[^>]*name="%s"[^>]*class="selectfilter"' % key)
 
 
 class VisibleIfTest(TestCase):

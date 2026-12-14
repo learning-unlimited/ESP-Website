@@ -82,6 +82,15 @@ class PageTest(TestCase):
         self.assertStringContains(str(response.content, encoding='UTF-8'), "<html")
         self.assertNotStringContains(str(response.content, encoding='UTF-8'), "You're seeing this error because you have <code>DEBUG = True</code>")
 
+    def testSectionIndexRedirects(self):
+        """ Bare section URLs, which the default homepage links to, redirect to their index pages """
+        c = Client()
+        for section in ('learn', 'teach', 'volunteer'):
+            for path in (f'/{section}', f'/{section}/'):
+                response = c.get(path)
+                self.assertEqual(response.status_code, 301)
+                self.assertEqual(response['Location'], f'/{section}/index.html')
+
 class NavbarTest(TestCase):
 
     def get_navbar_titles(self, path='/'):
@@ -314,6 +323,20 @@ class JavascriptSyntaxTest(TestCase):
                 logger.info(line)
 
             self.assertEqual(num_errors, 0, 'Closure compiler detected Javascript syntax errors')
+
+
+class NotATeacherPageTest(TestCase):
+    def test_organization_name_and_teacher_are_separate_words(self):
+        """The "Not a Teacher!" page says e.g. "Splash teacher", not "Splashteacher"."""
+        from esp.users.models import ESPUser
+        from esp.tests.util import user_role_setup
+        user_role_setup()
+        student = ESPUser.objects.create_user(username='not_a_teacher', password='password')
+        student.makeRole('Student')
+        self.assertTrue(self.client.login(username='not_a_teacher', password='password'))
+        response = self.client.get('/teach/register/')
+        self.assertTemplateUsed(response, 'errors/program/notateacher.html')
+        self.assertContains(response, '%s teacher,' % settings.ORGANIZATION_SHORT_NAME)
 
 
 class TeacherBioUrlTest(ProgramFrameworkTest):
@@ -607,3 +630,32 @@ class MediaCacheVersionTest(TestCase):
             with patch('esp.utils.web.os.path.exists', return_value=False):
                 result = self._fn('images/theme/logo.png', 'current_logo_version')
         self.assertEqual(result, '')
+
+
+class MessageBannerTest(TestCase):
+    """Django messages are shown once, by elements/banners.html."""
+
+    def test_error_message_uses_bootstrap_danger_style(self):
+        from django.contrib.messages import constants
+        from django.contrib.messages.storage.base import Message
+        from django.template.loader import render_to_string
+        html = render_to_string('elements/banners.html', {'messages': [Message(constants.ERROR, 'Something failed')]})
+        self.assertIn('class="alert alert-danger"', html)
+        self.assertIn('Something failed', html)
+
+    def test_pages_do_not_repeat_messages(self):
+        """Pages that extend main.html get the banner, so they must not list messages again."""
+        import glob
+        import os
+        from django.conf import settings
+        loop = re.compile(r'{%\s*for\s+\w+\s+in\s+messages\s*%}')
+        # Standalone pages without the main.html banner
+        allowed = {'elements/banners.html', 'program/modules/studentonsite/webapp.html'}
+        root = os.path.join(settings.PROJECT_ROOT, 'templates')
+        repeats = []
+        for path in glob.glob(os.path.join(root, '**', '*.html'), recursive=True):
+            name = os.path.relpath(path, root)
+            with open(path, encoding='utf-8') as f:
+                if name not in allowed and loop.search(f.read()):
+                    repeats.append(name)
+        self.assertEqual(repeats, [])
