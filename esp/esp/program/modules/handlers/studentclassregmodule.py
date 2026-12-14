@@ -653,22 +653,22 @@ class StudentClassRegModule(ProgramModuleObj):
         # Is the catalog sorted by category? If so, by which aspect of category?
         # Default is to sort by category symbol
         catalog_sort = 'category__symbol'
-        program_sort_fields = Tag.getProgramTag('catalog_sort_fields', prog)
-        if program_sort_fields:
-            order_args = parse_catalog_sort_fields(program_sort_fields)
-            if order_args:
-                catalog_sort = order_args[0]
+        order_args = parse_catalog_sort_fields(Tag.getProgramTag('catalog_sort_fields', prog))
+        if order_args:
+            catalog_sort = order_args[0]
 
-        #   The sort field may carry a leading '-' (descending); strip it for
-        #   the category-key check and honor it when ordering the headings.
+        # A leading '-' sorts the categories in descending order, as it does the classes
         descending = catalog_sort.startswith('-')
-        catalog_sort_split = catalog_sort.lstrip('-').split('__')
-        if catalog_sort_split[0] == 'category' and len(catalog_sort_split) > 1 and catalog_sort_split[1] in ['id', 'category', 'symbol']:
-            sort_field = catalog_sort_split[1]
+        if descending:
+            catalog_sort = catalog_sort[1:]
+        # A bare 'category' sorts classes by category ID
+        if catalog_sort == 'category':
+            catalog_sort = 'category__id'
+        if catalog_sort in ['category__id', 'category__category', 'category__symbol']:
+            sort_field = catalog_sort.split('__')[1]
         elif force_sort:
             # Separate catalog pages always need a category list, even when class sorting
-            # is not category-based.  The '-' (if any) applied to a non-category
-            # field, so it does not govern this heading order.
+            # is not category-based.
             sort_field = 'symbol'
             descending = False
         else:

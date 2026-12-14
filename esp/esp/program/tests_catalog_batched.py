@@ -209,13 +209,28 @@ class CatalogSortFieldTagTest(ProgramFrameworkTest):
         self.assertEqual(class_ids, sorted(class_ids))
 
     def test_unresolvable_sort_field_falls_back_to_id(self):
-        """A field that isn't a real column at all shouldn't 500 the catalog
-        (issue #6043): it should fall back to id order like the removed-field
-        case above, rather than raising FieldError."""
+        """A field that doesn't exist shouldn't take the catalog down either."""
         Tag.setTag('catalog_sort_fields', target=self.program,
-                   value='not_a_real_field')
+                   value='category__symbol, no_such_field')
 
         catalog = self._catalog()
         self.assertTrue(len(catalog) > 0)
         class_ids = [cls.id for cls in catalog]
         self.assertEqual(class_ids, sorted(class_ids))
+
+        #   A bad field after a relation only fails when the SQL is built.
+        Tag.setTag('catalog_sort_fields', target=self.program,
+                   value='category__no_such_field')
+
+        catalog = self._catalog()
+        self.assertTrue(len(catalog) > 0)
+        class_ids = [cls.id for cls in catalog]
+        self.assertEqual(class_ids, sorted(class_ids))
+
+    def test_timeblock_sort_field(self):
+        """'timeblock' (which the PDF catalog accepts) sorts by earliest_start here too."""
+        Tag.setTag('catalog_sort_fields', target=self.program, value='-timeblock, id')
+
+        catalog = self._catalog()
+        self.assertTrue(len(catalog) > 0)
+        self.assertTrue(hasattr(catalog[0], 'earliest_start'))

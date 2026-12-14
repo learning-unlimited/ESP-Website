@@ -458,36 +458,35 @@ class StudentClassRegModuleTest(ProgramFrameworkTest):
         desc = module.studentDesc()
         self.assertIn('enrolled', desc)
 
-    def test_sort_categories_bare_category_field(self):
-        """A 'catalog_sort_fields' value of bare 'category' (no '__' suffix)
-        must not crash sort_categories() (issue #6043)."""
+    def test_sort_categories_catalog_sort_fields(self):
+        """sort_categories() follows the first catalog_sort_fields field, as written in the tag."""
         from esp.program.modules.handlers.studentclassregmodule import StudentClassRegModule
-        Tag.setTag('catalog_sort_fields', target=self.program, value='category')
-        classes = self.program.classes()
-        result = StudentClassRegModule.sort_categories(classes, self.program, force_sort=True)
-        self.assertIsNotNone(result)
+        classes = list(self.program.classes())
+        expected = {
+            'category': ('id', False),
+            ' category__id , id': ('id', False),
+            '-category__symbol': ('symbol', True),
+            '-category__category, id': ('category', True),
+        }
+        for value, (key, descending) in expected.items():
+            with self.subTest(catalog_sort_fields=value):
+                Tag.setTag('catalog_sort_fields', target=self.program, value=value)
+                categories = StudentClassRegModule.sort_categories(classes, self.program)
+                self.assertGreater(len(categories), 1)
+                keys = [cat[key] for cat in categories]
+                self.assertEqual(keys, sorted(keys, reverse=descending))
 
-    def test_sort_categories_whitespace_after_comma(self):
-        """Spaces after commas in 'catalog_sort_fields' must not break category
-        sorting (issue #6043)."""
+    def test_sort_categories_not_by_category(self):
+        """Without a category sort there are no headings, except on separate catalog pages, which sort them by symbol."""
         from esp.program.modules.handlers.studentclassregmodule import StudentClassRegModule
-        Tag.setTag('catalog_sort_fields', target=self.program, value='category__id, id')
-        classes = self.program.classes()
-        result = StudentClassRegModule.sort_categories(classes, self.program)
-        self.assertIsNotNone(result)
-        self.assertEqual([cat['id'] for cat in result], sorted(cat['id'] for cat in result))
-
-    def test_sort_categories_descending_prefix(self):
-        """A leading '-' on a category sort field must still be recognized and
-        should reverse the heading order (issue #6043 review)."""
-        from esp.program.modules.handlers.studentclassregmodule import StudentClassRegModule
-        Tag.setTag('catalog_sort_fields', target=self.program, value='-category__symbol')
-        classes = self.program.classes()
-        result = StudentClassRegModule.sort_categories(classes, self.program)
-        #   The sign must not defeat the category-key check (which would return None).
-        self.assertIsNotNone(result)
-        symbols = [cat['symbol'] for cat in result]
-        self.assertEqual(symbols, sorted(symbols, reverse=True))
+        classes = list(self.program.classes())
+        for value in ('-earliest_start, category__symbol', '--category__symbol', 'category__no_such_field'):
+            with self.subTest(catalog_sort_fields=value):
+                Tag.setTag('catalog_sort_fields', target=self.program, value=value)
+                self.assertIsNone(StudentClassRegModule.sort_categories(classes, self.program))
+                symbols = [cat['symbol'] for cat in
+                           StudentClassRegModule.sort_categories(classes, self.program, force_sort=True)]
+                self.assertEqual(symbols, sorted(symbols))
 
     def test_prepare_default_context_independent_across_calls(self):
         """Separate calls to prepare() without context must not share dictionary state."""

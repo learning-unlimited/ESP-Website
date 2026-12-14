@@ -46,7 +46,7 @@ import re
 from django.conf import settings
 from django.db import models, transaction
 from django.db.models.query import Q
-from django.db.models import Count, Min, OuterRef, Subquery, signals, Sum
+from django.db.models import Count, Min, OuterRef, Subquery, signals, Sum, Value
 from django.db.models.manager import Manager
 from django.core.exceptions import FieldError
 from django.dispatch import receiver
@@ -140,44 +140,35 @@ class ClassSizeRange(models.Model):
 #   not available to order_by().
 CATALOG_UNSORTABLE_FIELDS = frozenset(['media_count', '_index_qsd', '_studentapps_count'])
 
-#   Legacy/alias catalog_sort_fields values that mean "sort by each class's
-#   earliest scheduled meeting time"; see annotate_earliest_start() below.
+#   Legacy names for 'earliest_start' in the catalog_sort_fields tag.
 CATALOG_EARLIEST_START_ALIASES = frozenset(['sections__meeting_times__start', 'timeblock'])
 
 
-def parse_catalog_sort_fields(raw_value):
-    """Parse a 'catalog_sort_fields' tag value into order_by() arguments.
-
-    Shared by every catalog view that honors this tag, so that they all
-    tolerate the same formatting (the tag's help text shows spaces after
-    commas) and translate the same set of legacy/alias field names to
-    'earliest_start' rather than passing them straight through to the ORM.
-    """
-    fields = [f.strip() for f in (raw_value or '').split(',') if f.strip()]
-    translated = []
-    for f in fields:
-        sign, name = (f[0], f[1:]) if f.startswith('-') else ('', f)
+def parse_catalog_sort_fields(fields):
+    """Turn a catalog_sort_fields value (a comma-separated string, or a list of
+    fields) into order_by() arguments: strip whitespace, drop empty entries and
+    translate legacy time fields to 'earliest_start', keeping any '-' prefix."""
+    if not fields:
+        return []
+    if isinstance(fields, str):
+        fields = fields.split(',')
+    order_args = []
+    for field in (f.strip() for f in fields):
+        sign, name = ('-', field[1:]) if field.startswith('-') else ('', field)
+        if not name:
+            continue
         if name in CATALOG_EARLIEST_START_ALIASES:
             name = 'earliest_start'
-        translated.append(sign + name)
-    return translated
+        order_args.append(sign + name)
+    return order_args
 
 
-def catalog_sort_uses_earliest_start(order_args):
-    """Whether an order_by() argument list references 'earliest_start', and
-    so needs annotate_earliest_start() applied first."""
-    return any(f.lstrip('-') == 'earliest_start' for f in order_args)
-
-
-def annotate_earliest_start(queryset):
-    """Annotate a ClassSubject queryset with each class's earliest scheduled
-    (non-cancelled) section meeting time, as 'earliest_start'.
-
-    Computed via a correlated subquery so that the sections -> meeting_times
-    join does not multiply rows and corrupt any other aggregate annotation
-    already on the queryset (e.g. _num_students).
-    """
-    return queryset.annotate(
+def annotate_earliest_start(classes):
+    """Annotate a ClassSubject QuerySet with 'earliest_start', the start of each
+    class's earliest meeting time in a section that isn't cancelled."""
+    #   A correlated subquery, so that the sections → meeting_times join does
+    #   not multiply rows and corrupt other aggregates such as _num_students.
+    return classes.annotate(
         earliest_start=Subquery(
             ClassSubject.objects.filter(pk=OuterRef('pk'))
             .annotate(
@@ -189,6 +180,21 @@ def annotate_earliest_start(queryset):
             .values('_es')[:1]
         )
     )
+
+
+def unresolvable_catalog_sort_fields(order_args):
+    """The fields in order_args (from parse_catalog_sort_fields) that the
+    catalog can't order classes by."""
+    #   Building the SQL (without running it) checks each part of a field name;
+    #   order_by() alone only checks the first.
+    classes = annotate_earliest_start(ClassSubject.objects.annotate(_num_students=Value(0)))
+    unresolvable = []
+    for field in order_args:
+        try:
+            classes.order_by(field).query.sql_with_params()
+        except FieldError:
+            unresolvable.append(field)
+    return unresolvable
 
 
 class ClassManager(Manager):
@@ -254,9 +260,9 @@ class ClassManager(Manager):
             #   First check if there is an ordering specified for the program.
             program_sort_fields = Tag.getProgramTag('catalog_sort_fields', program)
             if program_sort_fields:
-                #   If you found one, use it. This also translates legacy
-                #   ordering fields to earliest_start so that older
-                #   configurations keep working with the new stable behavior.
+                #   If you found one, use it.
+                #   Legacy ordering fields are translated to earliest_start so that
+                #   older configurations keep working with the new stable behavior.
                 order_args = parse_catalog_sort_fields(program_sort_fields)
 
         #   A stale tag naming one of these should still render a catalog.
@@ -271,17 +277,20 @@ class ClassManager(Manager):
 
         #   Only add the earliest_start annotation when the ordering uses it,
         #   to avoid unnecessary aggregate + joins for other sort configurations.
-        if catalog_sort_uses_earliest_start(order_args):
+        if any(f.lstrip('-') == 'earliest_start' for f in order_args):
             classes = annotate_earliest_start(classes)
 
-        #   Order the QuerySet using the specified list.  A stale/invalid tag
-        #   value should still render a catalog rather than 500.
+        #   Order the QuerySet using the specified list.  A tag naming a field
+        #   that doesn't exist (e.g. a typo) should still render a catalog.
+        #   Evaluated here, since a bad field after a relation (e.g.
+        #   category__typo) only raises when the SQL is built.
         try:
             classes = list(classes.order_by(*order_args).distinct())
         except FieldError:
             logger.warning(
-                "Ignoring invalid catalog sort field(s) %s for program %s; falling back to id order.",
-                order_args, program,
+                "Ignoring catalog sort fields %s for program %s: not all of them can be sorted by.",
+                order_args,
+                program,
             )
             classes = list(classes.order_by('id').distinct())
 
