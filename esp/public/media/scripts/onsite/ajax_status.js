@@ -444,6 +444,9 @@ function set_current_student(student_id)
     {
         state.student_id = student_id;
         state.display_mode = "classchange";
+        //  Before the first data load (e.g. ?student_id= in the URL), handle_completed() shows this student
+        if (!data.students)
+            return;
         var schedule_resp = $j.ajax({
             url: program_base_url + "get_schedule_json?user=" + student_id,
             async: false,
