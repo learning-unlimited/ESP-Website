@@ -772,6 +772,17 @@ class HeadingsColorTest(TestCase):
             css = f.read()
         self.assertIn('--bs-heading-color: #0088cc;', css)
 
+    def test_untouched_headings_color_follows_text_color(self):
+        """The editor submits the #333 default as #333333; that must not count as set."""
+        self.tc.compile_css(
+            'droplets', {'headingsColor': '#333333', 'textColor': '#ffffff', 'bodyBackground': '#222222'},
+            self.css_filename,
+        )
+        with open(self.css_filename) as f:
+            css = f.read()
+        self.assertIn('--bs-heading-color: inherit;', css)
+        self.assertNotIn('--bs-heading-color: #333', css)
+
 
 class RecompileThemeCommandTest(TestCase):
     """recompile_theme management command must resolve names before retry."""
