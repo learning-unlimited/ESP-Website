@@ -14,8 +14,9 @@ function SectionCommentDialog(el, sections) {
         modal: true,
         buttons: {
             "Set Comment": function() {
-                this.doSetComment();
-                this.dialog.dialog("close");
+                if (this.doSetComment()) {
+                    this.dialog.dialog("close");
+                }
             }.bind(this),
             Cancel: function() {
                 this.dialog.dialog("close");
@@ -28,8 +29,9 @@ function SectionCommentDialog(el, sections) {
     //  Enter in the comment field submits the form; save instead of reloading.
     el.find('form').on("submit", function(evt) {
         evt.preventDefault();
-        this.doSetComment();
-        this.dialog.dialog("close");
+        if (this.doSetComment()) {
+            this.dialog.dialog("close");
+        }
     }.bind(this));
     this.sections = sections;
 
@@ -46,9 +48,15 @@ function SectionCommentDialog(el, sections) {
     }.bind(this);
 
     this.doSetComment = function() {
+        var comment = this.el.find('#commentDialog-comment').val();
+        if (comment.length > 256) {
+            alert("Comment must be 256 characters or fewer (currently " + comment.length + ").");
+            return false;
+        }
         var section = this.sections.sections_data[this.el.data('section')];
         this.sections.setComment(section,
-                                 this.el.find('#commentDialog-comment').val(),
+                                 comment,
                                  this.el.find('#commentDialog-lock').prop("checked"));
+        return true;
     }.bind(this);
 }

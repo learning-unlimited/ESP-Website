@@ -612,6 +612,52 @@ class AJAXSchedulingModuleTest(AJAXSchedulingModuleTestBase):
         self.assertTrue(own_sec.classrooms().exists())
         self.assertEqual(self.changelog.entries.count(), changelog_before)
 
+        # Explicitly confirm assignreg with trailing newline preserves schedule when room lacks coverage
+        r_assignreg_missing_cov = self.client.post(
+            self.schedule_class_url,
+            {
+                'action': 'assignreg',
+                'cls': own_sec.id,
+                'block_room_assignments': f'{times[0].id},{temp_room_at_ts1.id}\n',
+                'override': 'true',
+            },
+        )
+        self.assertEqual(r_assignreg_missing_cov.status_code, 200)
+        self.assertFalse(json.loads(r_assignreg_missing_cov.content)['ret'])
+        self.assertEqual(set(own_sec.get_meeting_times()), set(times[2:4]))
+        self.assertTrue(own_sec.classrooms().exists())
+        self.assertEqual(self.changelog.entries.count(), changelog_before)
+
+        # Explicitly confirm swap with omitted override rolls back cleanly when assignreg rejects
+        own_sec_2 = self.teachers[0].getTaughtSections(self.program)[1]
+        room1_ts0 = room1.identical_resources().filter(event=times[0]).first()
+        self.assertIsNotNone(room1_ts0)
+        r_sched_conflict = self.client.post(
+            self.schedule_class_url,
+            {
+                'action': 'assignreg',
+                'cls': own_sec_2.id,
+                'block_room_assignments': f'{times[0].id},{room1_ts0.identical_id()}',
+                'override': 'true',
+            },
+        )
+        self.assertTrue(json.loads(r_sched_conflict.content)['ret'])
+        changelog_before = self.changelog.entries.count()
+        r_swap_conflict = self.client.post(
+            self.schedule_class_url,
+            {
+                'action': 'swap',
+                'assignments': json.dumps([
+                    {'section': own_sec.id, 'timeslots': [times[0].id], 'room_id': room1_ts0.identical_id()},
+                ]),
+            },
+        )
+        self.assertEqual(r_swap_conflict.status_code, 200)
+        self.assertFalse(json.loads(r_swap_conflict.content)['ret'])
+        self.assertEqual(set(own_sec.get_meeting_times()), set(times[2:4]))
+        self.assertTrue(own_sec.classrooms().exists())
+        self.assertEqual(self.changelog.entries.count(), changelog_before)
+
         # Explicitly confirm non-list or missing timeslots with room_id: None return an error and preserve schedule
         for bad_ts_payload in (
             {'section': own_sec.id, 'room_id': None, 'timeslots': False},

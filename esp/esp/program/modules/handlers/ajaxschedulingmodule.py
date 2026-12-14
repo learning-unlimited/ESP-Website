@@ -85,6 +85,19 @@ def _get_program_section(prog, raw_id):
     ).first()
 
 
+def _room_covers_timeslots(room, timeslot_ids):
+    """Return True when room has an identical resource for every requested timeslot ID."""
+    target_ids = set(timeslot_ids)
+    available_count = (
+        room.identical_resources()
+        .filter(event_id__in=target_ids)
+        .values_list('event_id', flat=True)
+        .distinct()
+        .count()
+    )
+    return available_count == len(target_ids)
+
+
 class AJAXSchedulingModule(ProgramModuleObj):
     doc = """Provides an application to use for scheduling classes."""
 
@@ -204,18 +217,25 @@ class AJAXSchedulingModule(ProgramModuleObj):
 
         classroom = classrooms[0]
 
+        if not _room_covers_timeslots(classroom, parsed_timeslot_ids):
+            return self.makeret(
+                prog,
+                ret=False,
+                msg=f"Room {classroom.name} does not exist at the times requested by {cls.emailcode()}.",
+            )
+
         cannot_schedule = False
         if not override:
             cannot_schedule = cls.cannotSchedule(times, ignore_classes=False)
         if cannot_schedule:
             return self.makeret(prog, ret=False, msg=cannot_schedule)
 
-        cls.assign_meeting_times(times)
-        status, errors = cls.assign_room(classroom, clear_others=True)
-
-        if not status: # If we failed any of the scheduling-constraints checks in assign_room()
-            cls.clear_meeting_times()
-            return self.makeret(prog, ret=False, msg=" | ".join(errors))
+        with transaction.atomic():
+            cls.assign_meeting_times(times)
+            status, errors = cls.assign_room(classroom, clear_others=True)
+            if not status: # If we failed any of the scheduling-constraints checks in assign_room()
+                transaction.set_rollback(True)
+                return self.makeret(prog, ret=False, msg=" | ".join(errors))
 
         #add things to the change log here
         self.get_change_log(prog).appendScheduling([int(t.id) for t in times], basic_cls, int(cls.id), user)
@@ -265,33 +285,28 @@ class AJAXSchedulingModule(ProgramModuleObj):
                 return self.makeret(prog, ret=False, msg="Specified Events not found in the database")
 
         for cls, _, base_room, parsed_timeslots in validated:
-            if base_room is not None:
-                available_count = (
-                    base_room.identical_resources()
-                    .filter(event_id__in=parsed_timeslots)
-                    .values_list('event_id', flat=True)
-                    .distinct()
-                    .count()
+            if base_room is not None and not _room_covers_timeslots(base_room, parsed_timeslots):
+                return self.makeret(
+                    prog,
+                    ret=False,
+                    msg=f"Room {base_room.name} does not exist at the times requested by {cls.emailcode()}.",
                 )
-                if available_count != len(parsed_timeslots):
-                    return self.makeret(
-                        prog,
-                        ret=False,
-                        msg=f"Room {base_room.name} does not exist at the times requested by {cls.emailcode()}.",
-                    )
 
-        # Unschedule all of the section(s)
-        for cls, _, _, _ in validated:
-            retval = self.ajax_schedule_deletereg(prog, cls, user)
-            if not json.loads(retval.content)['ret']:
-                return retval
-
-        # Reschedule all of the section(s)
-        for cls, room_id, _, timeslots in validated:
-            if room_id is not None:
-                retval = self.ajax_schedule_assignreg(prog, cls, timeslots, [room_id], user, override)
+        with transaction.atomic():
+            # Unschedule all of the section(s)
+            for cls, _, _, _ in validated:
+                retval = self.ajax_schedule_deletereg(prog, cls, user)
                 if not json.loads(retval.content)['ret']:
+                    transaction.set_rollback(True)
                     return retval
+
+            # Reschedule all of the section(s)
+            for cls, room_id, _, timeslots in validated:
+                if room_id is not None:
+                    retval = self.ajax_schedule_assignreg(prog, cls, timeslots, [room_id], user, override)
+                    if not json.loads(retval.content)['ret']:
+                        transaction.set_rollback(True)
+                        return retval
 
         return self.makeret(prog, ret=True, msg="Class sections successfully swapped")
 
