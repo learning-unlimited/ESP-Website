@@ -151,6 +151,7 @@ Bug Fixes
 - Contact links and navigation tabs in theme setup (``/themes/setup``) keep text with an apostrophe (for example "Parents' night") when the page is reopened, instead of cutting it off at the apostrophe.
 - After morphing into a user, the welcome box on the page you land on names the user you morphed into, instead of still naming you until you opened another page. Switching back works the same way.
 - Error messages on custom forms filled in during registration (for example "Enter a valid phone number") are white on their red box again, instead of red text on red.
+- The financial aid approval page now checks the dollar amount and percent discount before approving anyone. An invalid, blank or out-of-range value (such as a negative amount or a discount over 100%) previously crashed the page or was saved as is; now no requests are approved and the page explains what to fix. Either value can now be left blank as long as the other is nonzero.
 - The charts on the multi-program statistics page (``/manage/statistics/``) now show a point for each program, so visualizing statistics for a single program now works.
 - The "commonly used searches" for teachers and volunteers on the communications panel and list generator no longer include grade filters.
 - The "Not a Teacher!" page now puts a space between the organization name and "teacher" (for example "Splash teacher", not "Splashteacher").

@@ -625,7 +625,7 @@ This module provides one view, viewpay, that displays accounting information reg
 Easily Approve Financial Aid Requests
 -------------------------------------
 
-This module allows you to easily view and approve any financial aid requests for your program in bulk.
+This module allows you to easily view and approve any financial aid requests for your program in bulk. The grant terms you enter apply to every selected request: the dollar amount must not be negative, the percent discount must be a whole number from 0 to 100, and at least one of them must be nonzero. If either is invalid, no requests are approved and the page says what to fix.
 
 
 JSON Data (JSONDataModule)
