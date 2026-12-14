@@ -36,6 +36,7 @@ from django.test.client import RequestFactory
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.models  import ClassSubject
 from ..handlers.programprintables import *
+from ..handlers.programprintables import _parse_int, _parse_id_list
 
 class ProgramPrintablesModuleTest(ProgramFrameworkTest):
     def setUp(self, *args, **kwargs):
@@ -208,6 +209,60 @@ class ProgramPrintablesModuleTest(ProgramFrameworkTest):
             "attachment; filename=all_classes.csv"
         )
 
+    def test_parse_helpers(self):
+        """Malformed integers and ID tokens are skipped rather than raising (#6017)."""
+        self.assertEqual(_parse_int('7'), 7)
+        self.assertEqual(_parse_int('abc', 3), 3)
+        self.assertIsNone(_parse_int(None))
+        self.assertEqual(_parse_id_list('1, 2,,abc,'), [1, 2])
+        self.assertEqual(_parse_id_list(''), [])
+
+    def test_catalog_invalid_sort_and_grade_params(self):
+        """catalog() falls back to default sorts and program grades on bad input (#6017)."""
+        self._login_admin()
+        url = f'/manage/{self.program.getUrlBase()}/catalog'
+
+        response = self.client.get(url, {'first_sort': 'invalid', 'second_sort': '', 'third_sort': 'bogus',
+                                         'grade_min': 'abc', 'grade_max': ''})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['sort_name_list'], '')
+        self.assertEqual(response.context['grade_min_orig'], self.program.grade_min)
+        self.assertEqual(response.context['grade_max_orig'], self.program.grade_max)
+
+        response = self.client.get(url, {'first_sort': 'title', 'grade_min': str(self.program.grade_min + 1)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['sort_name_list'], 'title')
+        self.assertEqual(response.context['grade_min_orig'], self.program.grade_min + 1)
+
+    def test_coursecatalog_invalid_grade_params(self):
+        """coursecatalog() ignores non-integer grade filters (#6017)."""
+        self._login_admin()
+        response = self.client.get(f'/manage/{self.program.getUrlBase()}/coursecatalog/tex',
+                                   {'mingrade': 'abc', 'maxgrade': '', 'sort_name_list': 'timeblock'})
+        self.assertEqual(response.status_code, 200)
+
+    def test_class_lists_skip_invalid_ids_and_grades(self):
+        """classflagdetails(), classesbyFOO() and sectionsbyFOO() drop malformed IDs and grades (#6017)."""
+        self._login_admin()
+        base = self.program.getUrlBase()
+        cls = self.program.classes()[0]
+        sec = cls.get_sections()[0]
+        clsids = f'{cls.id}, abc,,'
+
+        response = self.client.get(f'/manage/{base}/classflagdetails', {'clsids': clsids, 'all': ''})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([c.id for c in response.context['classes']], [cls.id])
+
+        response = self.client.get(f'/manage/{base}/classesbyid',
+                                   {'clsids': clsids, 'grade_min': 'x', 'grade_max': '', 'all': ''})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([c.id for c in response.context['classes']], [cls.id])
+
+        response = self.client.get(f'/manage/{base}/classesbyroom',
+                                   {'secids': f'{sec.id},x,', 'clsids': clsids, 'grade_min': 'x', 'all': ''})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([s.id for s in response.context['sections']], [sec.id])
+
 
 class TestAllClassesSelectionForm(ProgramFrameworkTest):
 
@@ -228,103 +283,6 @@ class TestAllClassesSelectionForm(ProgramFrameworkTest):
                                      if field.name not in AllClassesFieldConverter.exclude_fields]}
         form = AllClassesSelectionForm(self.program, params)
         self.assertTrue(form.is_valid())
-
-    def test_catalog_invalid_sort_and_grades_do_not_crash(self):
-        """
-        Verify that catalog() falls back gracefully when provided with
-        unrecognized sort keys or non-integer grade bounds (#6017).
-        """
-        self._login_admin()
-        req = self.factory.get(
-            f'/manage/{self.program.getUrlBase()}/catalog',
-            {
-                'first_sort': 'invalid_sort_key',
-                'second_sort': 'non_existent_key',
-                'third_sort': 'bad_key',
-                'grade_min': 'invalid',
-                'grade_max': 'xyz',
-            }
-        )
-        req.user = self.admins[0]
-        req.session = self.client.session
-        response = self.moduleobj.catalog(req, None, None, None, self.moduleobj, None, self.program)
-        self.assertEqual(response.status_code, 200)
-
-    def test_coursecatalog_invalid_grades_do_not_crash(self):
-        """
-        Verify that coursecatalog() ignores non-integer mingrade and maxgrade
-        parameters without raising ValueError (#6017).
-        """
-        self._login_admin()
-        req = self.factory.get(
-            f'/learn/{self.program.getUrlBase()}/catalog/tex',
-            {
-                'mingrade': 'not_an_int',
-                'maxgrade': 'bad_grade',
-                'sort_name_list': 'timeblock',
-            }
-        )
-        req.user = self.admins[0]
-        req.session = self.client.session
-        response = self.moduleobj.coursecatalog(req, None, None, None, self.moduleobj, 'tex', self.program)
-        self.assertEqual(response.status_code, 200)
-
-    def test_classesbyfoo_trailing_commas_and_invalid_grades(self):
-        """
-        Verify that classesbyFOO() handles trailing commas in clsids and
-        non-integer grade bounds gracefully without crashing (#6017).
-        """
-        self._login_admin()
-        req = self.factory.get(
-            f'/manage/{self.program.getUrlBase()}/classesbyFOO',
-            {
-                'clsids': '1,2,',
-                'grade_min': 'invalid',
-                'grade_max': 'xyz',
-            }
-        )
-        req.user = self.admins[0]
-        req.session = self.client.session
-        response = self.moduleobj.classesbyFOO(req, None, None, None, self.moduleobj, None, self.program)
-        self.assertEqual(response.status_code, 200)
-
-    def test_sectionsbyfoo_trailing_commas_and_invalid_grades(self):
-        """
-        Verify that sectionsbyFOO() handles trailing commas in secids/clsids
-        and non-integer grade bounds gracefully without crashing (#6017).
-        """
-        self._login_admin()
-        req = self.factory.get(
-            f'/manage/{self.program.getUrlBase()}/sectionsbyFOO',
-            {
-                'secids': '1,2,',
-                'clsids': '3,4,',
-                'grade_min': 'invalid',
-                'grade_max': 'xyz',
-            }
-        )
-        req.user = self.admins[0]
-        req.session = self.client.session
-        response = self.moduleobj.sectionsbyFOO(req, None, None, None, self.moduleobj, None, self.program)
-        self.assertEqual(response.status_code, 200)
-
-    def test_classflagdetails_trailing_commas_in_clsids(self):
-        """
-        Verify that classflagdetails() handles trailing commas in clsids
-        gracefully without raising ValueError (#6017).
-        """
-        self._login_admin()
-        req = self.factory.get(
-            f'/manage/{self.program.getUrlBase()}/classflagdetails',
-            {
-                'clsids': '1,2,',
-            }
-        )
-        req.user = self.admins[0]
-        req.session = self.client.session
-        response = self.moduleobj.classflagdetails(req, None, None, None, self.moduleobj, None, self.program)
-        self.assertEqual(response.status_code, 200)
-
 
 class TestAllClassesFieldConverter(ProgramFrameworkTest):
 
