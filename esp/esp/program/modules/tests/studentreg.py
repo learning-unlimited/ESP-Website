@@ -847,6 +847,11 @@ class StudentRegTest(ProgramFrameworkTest):
 
         program = self.program
         Permission.objects.filter(permission_type='Student/Catalog', program=program).delete()
+        # Random scheduling can give every class the same earliest start
+        timeslots = list(program.getTimeSlots())
+        for i, cls in enumerate(program.classes()):
+            for sec, ts in zip(cls.get_sections(), timeslots[i % 2:]):
+                sec.meeting_times.set([ts])
         Tag.setTag('catalog_sort_fields', program, 'parent_program, -earliest_start')
         with patch('esp.program.modules.handlers.programprintables.render_to_latex',
                    return_value=HttpResponse(b'%PDF-1.5', content_type='application/pdf')) as render:

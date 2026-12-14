@@ -52,7 +52,7 @@ from esp.program.modules.admin_search import AdminSearchEntry, SEARCH_CATEGORY_C
 
 from esp.program.controllers.studentclassregmodule import RegistrationTypeController as RTC
 from esp.program.models  import ClassSubject, ClassSection, ClassCategories, RegistrationProfile, Program, StudentRegistration, StudentSubjectInterest, autocorrect_schedule, schedule_change_blockers, unmet_requirements
-from esp.program.models.class_ import parse_catalog_sort_fields
+from esp.program.models.class_ import CATALOG_UNSORTABLE_FIELDS, parse_catalog_sort_fields, unresolvable_catalog_sort_fields
 from esp.utils.web import render_to_response
 from esp.middleware      import ESPError, ESPError_NoLog
 from django.contrib import messages
@@ -653,8 +653,12 @@ class StudentClassRegModule(ProgramModuleObj):
         # Is the catalog sorted by category? If so, by which aspect of category?
         # Default is to sort by category symbol
         catalog_sort = 'category__symbol'
-        order_args = parse_catalog_sort_fields(Tag.getProgramTag('catalog_sort_fields', prog))
-        if order_args:
+        # Follow the order the catalog actually uses (see ClassManager.catalog_cached)
+        order_args = [f for f in parse_catalog_sort_fields(Tag.getProgramTag('catalog_sort_fields', prog))
+                      if f.lstrip('-') not in CATALOG_UNSORTABLE_FIELDS]
+        if order_args and unresolvable_catalog_sort_fields(order_args):
+            catalog_sort = 'id'
+        elif order_args:
             catalog_sort = order_args[0]
 
         # A leading '-' sorts the categories in descending order, as it does the classes
