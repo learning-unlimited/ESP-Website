@@ -158,6 +158,7 @@ Bug Fixes
 - On the custom form builder, "Create from previous form" keeps the form being built if the copy fails, and shows an error message. A copy now also clears "Anonymous Form" when the copied form isn't anonymous.
 - On the nametag options page, a title edited under "Other" is kept when switching to "Blank".
 - In the AJAX scheduler, pressing Delete while typing in a text box (such as a class filter) no longer unschedules the selected class, and typing "/" there no longer jumps to the class search box. Pressing Delete with no class selected no longer causes a JavaScript error.
+- On the statistics page (``/manage/statistics``), the "Enrollment and Attendance by # of Timeblocks" chart for the class hours query is drawn again, with each series' average in the legend. It had been blank since the site's charting library was updated to Highcharts 12. A series with no data, such as attendance before the program, is now listed without an average instead of "NaN".
 
 Developer Notes
 ===============
