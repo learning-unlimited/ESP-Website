@@ -19,11 +19,20 @@
   <script type="text/javascript" src="https://cdn.learningu.org/highcharts/accessibility.js"></script>
   <script type="text/javascript">
     // Fix for vertical panning from https://github.com/highcharts/highcharts/issues/16217:
-    // Highcharts limits panning to the tallest single point, so use the axis extremes, which include stacks
+    // Highcharts limits panning to single points in the zoomed-in window, so allow from 0 (the
+    // columns' baseline) to the tallest stack in the whole chart
     Highcharts.addEvent(Highcharts.Chart, 'transform', function() {
       this.yAxis.forEach(function(axis) {
-        if (Highcharts.isNumber(axis.dataMin) && Highcharts.isNumber(axis.dataMax)) {
-          axis.allExtremes = {dataMin: axis.dataMin, dataMax: axis.dataMax};
+        var tallest = 0;
+        Highcharts.objectEach(axis.stacking && axis.stacking.stacks, function(stack) {
+          Highcharts.objectEach(stack, function(item) {
+            if (Highcharts.isNumber(item.total)) {
+              tallest = Math.max(tallest, item.total);
+            }
+          });
+        });
+        if (tallest > 0) {
+          axis.allExtremes = {dataMin: 0, dataMax: tallest};
         }
       });
     });
