@@ -39,12 +39,12 @@ import datetime
 import openpyxl
 import re
 from io import BytesIO
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Count, Min, Q
 from django.contrib.contenttypes.models import ContentType
 from esp.users.models import ESPUser, Record, RecordType, admin_required
 from esp.program.models import Program, ClassCategories, ClassSubject, StudentRegistration, RegistrationType, ClassSection
-from esp.survey.models import Question, Survey, SurveyResponse, Answer
+from esp.survey.models import Question, Survey, SurveyCompletion, SurveyResponse, Answer
 from esp.utils.web import render_to_response
 from esp.utils.latex import render_to_latex
 from esp.program.modules.base import needs_admin
@@ -115,21 +115,27 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
         sections = ClassSection.objects.filter(id=request.GET['sec'], parent_class__parent_program=prog)
         if len(sections) == 1:
             section = sections[0]
-            if StudentRegistration.objects.filter(section=section, user=user, relationship__name="SurveyCompleted").exists():
+            if SurveyCompletion.user_completed(user, survey, section):
                 completed = True
             else:
                 if request.POST:
-                    response = SurveyResponse()
-                    response.survey = survey
-                    response.save()
+                    with transaction.atomic():
+                        # Mark this survey as completed for this section; a concurrent submit loses here
+                        created = SurveyCompletion.objects.get_or_create(user=user, survey=survey, section=section)[1]
+                        if created:
+                            response = SurveyResponse()
+                            response.survey = survey
+                            response.save()
 
-                    # Set Student Registration to mark section survey as completed
-                    survey_completed = RegistrationType.objects.get_or_create(name = 'SurveyCompleted', category = "student")[0]
-                    sr = StudentRegistration(user = user, section = section, relationship = survey_completed)
-                    sr.save()
+                            # Keep the per-section registration that other code may look for
+                            survey_completed = RegistrationType.objects.get_or_create(name = 'SurveyCompleted', category = "student")[0]
+                            if not StudentRegistration.objects.filter(user=user, section=section, relationship=survey_completed).exists():
+                                StudentRegistration.objects.create(user=user, section=section, relationship=survey_completed)
 
-                    response.set_answers(request.POST, save=True)
-                    submitted = True
+                            response.set_answers(request.POST, save=True)
+                            submitted = True
+                        else:
+                            completed = True
                 else:
                     perclass_questions = survey.questions.filter(per_class = True)
                     view_list = False
@@ -137,21 +143,27 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
     # General program survey
     elif 'general' in request.GET:
         general = True
-        if Record.user_completed(user, event, prog):
+        if SurveyCompletion.user_completed(user, survey):
             completed = True
         else:
             if request.POST:
-                response = SurveyResponse()
-                response.survey = survey
-                response.save()
+                with transaction.atomic():
+                    # Mark this survey as completed; a concurrent submit loses here
+                    created = SurveyCompletion.objects.get_or_create(user=user, survey=survey, section=None)[1]
+                    if created:
+                        response = SurveyResponse()
+                        response.survey = survey
+                        response.save()
 
-                # Set record to mark general survey as completed
-                rt = RecordType.objects.get(name=event)
-                r = Record(user=user, event=rt, program=prog, time=datetime.datetime.now())
-                r.save()
+                        # Keep the program record used by the "filled out the survey" user lists
+                        if not Record.user_completed(user, event, prog):
+                            rt = RecordType.objects.get(name=event)
+                            Record.objects.create(user=user, event=rt, program=prog, time=datetime.datetime.now())
 
-                response.set_answers(request.POST, save=True)
-                submitted = True
+                        response.set_answers(request.POST, save=True)
+                        submitted = True
+                    else:
+                        completed = True
             else:
                 questions = survey.questions.filter(per_class = False).order_by('seq')
                 if tl == 'learn':
@@ -162,7 +174,7 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
 
     sections = []
     if view_list and survey:
-        completed_sections = ClassSection.objects.filter(parent_class__parent_program=prog, studentregistration__user=user, studentregistration__relationship__name="SurveyCompleted")
+        completed_section_ids = set(SurveyCompletion.objects.filter(user=user, survey=survey, section__isnull=False).values_list('section_id', flat=True))
         if tl == 'learn':
             # Get a student's enrolled sections
             sections = ClassSection.objects.filter(id__in=[sec.id for sec in user.getEnrolledSections(prog)], status__gt=0, meeting_times__isnull=False).annotate(start=Min('meeting_times__start')).order_by('start')
@@ -173,9 +185,9 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
         # Mark sections for whether they've started yet and whether the user has filled out a survey for them yet
         for sec in sections:
             sec.started = sec.start < datetime.datetime.now()
-            sec.completed = sec in completed_sections
+            sec.completed = sec.id in completed_section_ids
 
-        context['general_done'] = Record.user_completed(user, event, prog)
+        context['general_done'] = SurveyCompletion.user_completed(user, survey)
         # Is this the best way to trigger the availability of the general program survey?
         general_available = any([sec.started for sec in sections])
         general_survey = survey.questions.filter(per_class = False).exists()
