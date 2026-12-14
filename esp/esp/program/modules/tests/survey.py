@@ -32,11 +32,15 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
+from django.apps import apps as django_apps
+
+from esp.program.models import RegistrationType, StudentRegistration
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.tests import ProgramFrameworkTest
-from esp.survey.models import Survey, Question, QuestionType, SurveyResponse, Answer
-from esp.users.models import Record
+from esp.survey.models import Survey, SurveyCompletion, Question, QuestionType, SurveyResponse, Answer
+from esp.users.models import Record, RecordType
 
+import importlib
 import random
 import re
 
@@ -140,6 +144,95 @@ class SurveyTest(ProgramFrameworkTest):
         self.assertContains(response, 'Question2')
         self.assertContains(response, 'Question3')
         self.assertNotContains(response, 'Question1')
+
+    def test_completion_is_per_survey(self):
+        """Filling out one survey must not mark another survey of the same kind as completed (#6336)."""
+        student = random.choice(self.students)
+        sec = random.choice(self.program.sections())
+        sec.preregister_student(student)
+        self.assertTrue(self.client.login(username=student.username, password='password'))
+
+        qtype = QuestionType.objects.get_or_create(name='yes-no response')[0]
+        surveys = []
+        for name in ('First Survey', 'Second Survey'):
+            survey = Survey.objects.create(name=name, program=self.program, category='learn')
+            general_q = Question.objects.create(survey=survey, name=f'{name} general', question_type=qtype, per_class=False, seq=0)
+            perclass_q = Question.objects.create(survey=survey, name=f'{name} per class', question_type=qtype, per_class=True, seq=1)
+            surveys.append((survey, general_q, perclass_q))
+        (first, first_general, first_perclass), (second, second_general, second_perclass) = surveys
+        url = '/learn/%s/survey' % self.program.url
+
+        #   Fill out the general questions of the first survey
+        response = self.client.post(f'{url}?general&survey_id={first.id}', {f'question_{first_general.id}': 'Yes'})
+        self.assertTrue(response.context['submitted'])
+        self.assertTrue(SurveyCompletion.user_completed(student, first))
+        self.assertTrue(Record.user_completed(student, 'student_survey', self.program))
+
+        #   The first survey is done, the second one is still open
+        response = self.client.get(f'{url}?general&survey_id={first.id}')
+        self.assertTrue(response.context['completed'])
+        response = self.client.get(f'{url}?general&survey_id={second.id}')
+        self.assertFalse(response.context['completed'])
+        self.assertContains(response, 'Second Survey general')
+        response = self.client.get(f'{url}?survey_id={second.id}')
+        self.assertFalse(response.context['general_done'])
+
+        #   Submitting the first survey again does not save another response
+        response = self.client.post(f'{url}?general&survey_id={first.id}', {f'question_{first_general.id}': 'No'})
+        self.assertTrue(response.context['completed'])
+        self.assertFalse(response.context['submitted'])
+        self.assertEqual(SurveyResponse.objects.filter(survey=first).count(), 1)
+
+        #   Fill out the per-class questions of the first survey for the section
+        response = self.client.post(f'{url}?sec={sec.id}&survey_id={first.id}', {f'question_{first_perclass.id}_{sec.id}': 'Yes'})
+        self.assertTrue(response.context['submitted'])
+        self.assertTrue(SurveyCompletion.user_completed(student, first, sec))
+
+        #   The section is done in the first survey only
+        response = self.client.get(f'{url}?sec={sec.id}&survey_id={second.id}')
+        self.assertFalse(response.context['completed'])
+        self.assertContains(response, 'Second Survey per class')
+        response = self.client.get(f'{url}?sec={sec.id}&survey_id={first.id}')
+        self.assertTrue(response.context['completed'])
+
+        #   The second survey can still be filled out and is then completed too
+        response = self.client.post(f'{url}?general&survey_id={second.id}', {f'question_{second_general.id}': 'Yes'})
+        self.assertTrue(response.context['submitted'])
+        response = self.client.post(f'{url}?sec={sec.id}&survey_id={second.id}', {f'question_{second_perclass.id}_{sec.id}': 'Yes'})
+        self.assertTrue(response.context['submitted'])
+        self.assertEqual(SurveyCompletion.objects.filter(user=student).count(), 4)
+        self.assertEqual(Record.objects.filter(user=student, event__name='student_survey', program=self.program).count(), 1)
+
+    def test_migration_copies_existing_completions(self):
+        """Completions stored the old way are copied to every survey they counted for."""
+        migration = importlib.import_module('esp.survey.migrations.0006_surveycompletion')
+        student, other_student = self.students[:2]
+        teacher = self.teachers[0]
+        sec = self.program.sections()[0]
+        learn_surveys = [Survey.objects.create(name=f'Student Survey {i}', program=self.program, category='learn') for i in range(2)]
+        teach_survey = Survey.objects.create(name='Teacher Survey', program=self.program, category='teach')
+
+        Record.objects.create(user=student, event=RecordType.objects.get(name='student_survey'), program=self.program)
+        Record.objects.create(user=student, event=RecordType.objects.get(name='student_survey'), program=self.program)
+        Record.objects.create(user=teacher, event=RecordType.objects.get(name='teacher_survey'), program=self.program)
+        survey_completed = RegistrationType.objects.get_or_create(name='SurveyCompleted', category='student')[0]
+        StudentRegistration.objects.create(user=other_student, section=sec, relationship=survey_completed)
+        SurveyCompletion.objects.all().delete()
+
+        migration.copy_existing_completions(django_apps, None)
+
+        for survey in learn_surveys:
+            self.assertTrue(SurveyCompletion.user_completed(student, survey))
+            self.assertTrue(SurveyCompletion.user_completed(other_student, survey, sec))
+            self.assertFalse(SurveyCompletion.user_completed(teacher, survey))
+        self.assertTrue(SurveyCompletion.user_completed(teacher, teach_survey))
+        self.assertFalse(SurveyCompletion.user_completed(student, teach_survey))
+        self.assertTrue(SurveyCompletion.user_completed(other_student, teach_survey, sec))
+        self.assertEqual(SurveyCompletion.objects.count(), 6)
+
+        #   Running it again adds nothing
+        migration.copy_existing_completions(django_apps, None)
+        self.assertEqual(SurveyCompletion.objects.count(), 6)
 
     def test_csv_template_download(self):
         # Create various question types to cover all cases
