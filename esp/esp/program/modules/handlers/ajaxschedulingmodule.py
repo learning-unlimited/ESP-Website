@@ -37,6 +37,7 @@ from esp.program.modules.admin_search import AdminSearchEntry, SEARCH_CATEGORY_C
 from esp.program.modules         import program_settings
 from esp.program.models          import ClassSection
 from esp.utils.web               import render_to_response
+from django.db                   import transaction
 from django.http                 import HttpResponse
 from esp.cal.models              import Event
 from esp.users.models            import ESPUser
@@ -234,12 +235,14 @@ class AJAXSchedulingModule(ProgramModuleObj):
             cls = _get_program_section(prog, asmt.get('section'))
             if cls is None:
                 return self.makeret(prog, ret=False, msg="Class section not found in this program.")
-            room_id = asmt.get('room_id')
+            if 'room_id' not in asmt:
+                return self.makeret(prog, ret=False, msg="Invalid assignment entry.")
+            room_id = asmt['room_id']
             if room_id is None:
                 raw_timeslots = asmt.get('timeslots')
                 if not isinstance(raw_timeslots, list) or len(raw_timeslots) != 0:
                     return self.makeret(prog, ret=False, msg="Invalid assignment entry.")
-                validated.append((cls, None, []))
+                validated.append((cls, None, None, []))
             else:
                 parsed_room = _parse_pos_int32(room_id)
                 raw_timeslots = asmt.get('timeslots')
@@ -250,24 +253,41 @@ class AJAXSchedulingModule(ProgramModuleObj):
                     return self.makeret(prog, ret=False, msg="Invalid assignment entry.")
                 if len(parsed_timeslots) != len(set(parsed_timeslots)):
                     return self.makeret(prog, ret=False, msg="Specified Events not found in the database")
-                if not Resource.objects.filter(id=parsed_room, res_type__name="Classroom").exists():
+                base_room = Resource.objects.filter(id=parsed_room, res_type__name="Classroom").first()
+                if base_room is None:
                     return self.makeret(prog, ret=False, msg="Specified Classrooms not found in the database")
                 requested_timeslot_ids.update(parsed_timeslots)
-                validated.append((cls, parsed_room, parsed_timeslots))
+                validated.append((cls, parsed_room, base_room, parsed_timeslots))
 
         if requested_timeslot_ids:
             program_event_count = Event.objects.filter(id__in=requested_timeslot_ids, program=prog).count()
             if program_event_count != len(requested_timeslot_ids):
                 return self.makeret(prog, ret=False, msg="Specified Events not found in the database")
 
+        for cls, _, base_room, parsed_timeslots in validated:
+            if base_room is not None:
+                available_count = (
+                    base_room.identical_resources()
+                    .filter(event_id__in=parsed_timeslots)
+                    .values_list('event_id', flat=True)
+                    .distinct()
+                    .count()
+                )
+                if available_count != len(parsed_timeslots):
+                    return self.makeret(
+                        prog,
+                        ret=False,
+                        msg=f"Room {base_room.name} does not exist at the times requested by {cls.emailcode()}.",
+                    )
+
         # Unschedule all of the section(s)
-        for cls, _, _ in validated:
+        for cls, _, _, _ in validated:
             retval = self.ajax_schedule_deletereg(prog, cls, user)
             if not json.loads(retval.content)['ret']:
                 return retval
 
         # Reschedule all of the section(s)
-        for cls, room_id, timeslots in validated:
+        for cls, room_id, _, timeslots in validated:
             if room_id is not None:
                 retval = self.ajax_schedule_assignreg(prog, cls, timeslots, [room_id], user, override)
                 if not json.loads(retval.content)['ret']:
@@ -374,7 +394,7 @@ class AJAXSchedulingModule(ProgramModuleObj):
                 return self.makeret(prog, ret=False, msg="No assignments specified.")
             try:
                 assignments = json.loads(raw_assignments)
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 return self.makeret(prog, ret=False, msg="Invalid assignments JSON.")
             override = request.POST.get('override') == "true"
             retval = self.ajax_schedule_swap(prog, assignments, request.user, override)
@@ -432,16 +452,28 @@ class AJAXSchedulingModule(ProgramModuleObj):
         if cls is None:
             return self.makeret(prog, ret=False, msg="Class section not found in this program.")
         comment = request.POST['comment']
+        if len(comment) > 256:
+            return self.makeret(prog, ret=False, msg="Comment must be 256 characters or fewer.")
         locked = 'locked' in request.POST
 
-        section_detail = program_settings.AJAXSectionDetail.objects.filter(
-            program=prog, cls_id=cls.id
-        ).first()
-        if section_detail is not None:
-            section_detail.update(comment, locked)
-        else:
-            section_detail = program_settings.AJAXSectionDetail()
-            section_detail.initialize(prog, cls.id, comment, locked)
+        with transaction.atomic():
+            # Lock the section row to serialize concurrent first-time detail creation
+            ClassSection.objects.select_for_update().filter(id=cls.id).exists()
+            details = list(
+                program_settings.AJAXSectionDetail.objects.filter(
+                    program=prog, cls_id=cls.id
+                ).order_by('id')
+            )
+            if details:
+                section_detail = details[0]
+                section_detail.update(comment, locked)
+                if len(details) > 1:
+                    program_settings.AJAXSectionDetail.objects.filter(
+                        id__in=[d.id for d in details[1:]]
+                    ).delete()
+            else:
+                section_detail = program_settings.AJAXSectionDetail()
+                section_detail.initialize(prog, cls.id, comment, locked)
 
         self.get_change_log(prog).appendComment(comment, locked, cls.id, request.user)
         return self.makeret(prog, ret=True, msg="Class Section #%s successfully updated" % cls.id)

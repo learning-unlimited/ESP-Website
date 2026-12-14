@@ -484,6 +484,16 @@ class AJAXSchedulingModuleTest(AJAXSchedulingModuleTestBase):
         )
         self.assertEqual(r_swap_ok.status_code, 200)
         self.assertTrue(json.loads(r_swap_ok.content)['ret'])
+        self.assertEqual(set(own_sec.get_meeting_times()), set(times[2:4]))
+        self.assertEqual(
+            set(own_sec.classrooms().values_list('name', flat=True)),
+            {room1.name},
+        )
+        self.assertEqual(set(other_sec.get_meeting_times()), set(times[0:2]))
+        self.assertEqual(
+            set(other_sec.classrooms().values_list('name', flat=True)),
+            {room0.name},
+        )
 
         # Missing action / comment parameters return structured JSON error rather than 500
         r_no_action = self.client.post(self.schedule_class_url, {})
@@ -521,9 +531,11 @@ class AJAXSchedulingModuleTest(AJAXSchedulingModuleTestBase):
             None,
             '',
             '{bad_json',
+            '[' * 2000 + ']' * 2000,
             '{}',
             '[123]',
             json.dumps([{'section': 'abc'}]),
+            json.dumps([{'section': own_sec.id, 'timeslots': []}]),
             json.dumps([{'section': own_sec.id, 'timeslots': ['abc'], 'room_id': room0.identical_id()}]),
             json.dumps([{'section': own_sec.id, 'timeslots': [times[0].id], 'room_id': 'bad'}]),
             json.dumps([{'section': own_sec.id, 'timeslots': [], 'room_id': False}]),
@@ -556,6 +568,46 @@ class AJAXSchedulingModuleTest(AJAXSchedulingModuleTestBase):
         )
         self.assertEqual(r_false_room.status_code, 200)
         self.assertFalse(json.loads(r_false_room.content)['ret'])
+        self.assertEqual(set(own_sec.get_meeting_times()), set(times[2:4]))
+        self.assertTrue(own_sec.classrooms().exists())
+        self.assertEqual(self.changelog.entries.count(), changelog_before)
+
+        # Explicitly confirm omitted room_id returns an error and preserves schedule and changelog
+        r_missing_room = self.client.post(
+            self.schedule_class_url,
+            {
+                'action': 'swap',
+                'assignments': json.dumps([
+                    {'section': own_sec.id, 'timeslots': []},
+                ]),
+                'override': 'false',
+            },
+        )
+        self.assertEqual(r_missing_room.status_code, 200)
+        self.assertFalse(json.loads(r_missing_room.content)['ret'])
+        self.assertEqual(set(own_sec.get_meeting_times()), set(times[2:4]))
+        self.assertTrue(own_sec.classrooms().exists())
+        self.assertEqual(self.changelog.entries.count(), changelog_before)
+
+        # Explicitly confirm swap rejects a room missing at a requested timeslot before clearing schedule
+        temp_room_at_ts0 = room0.identical_resources().filter(event=times[0]).first()
+        temp_room_at_ts1 = room0.identical_resources().filter(event=times[1]).first()
+        self.assertIsNotNone(temp_room_at_ts0)
+        self.assertIsNotNone(temp_room_at_ts1)
+        # Remove room0's resource at times[0] while keeping room0 valid at times[1]
+        temp_room_at_ts0.delete()
+        r_room_missing_at_slot = self.client.post(
+            self.schedule_class_url,
+            {
+                'action': 'swap',
+                'assignments': json.dumps([
+                    {'section': own_sec.id, 'timeslots': [times[0].id, times[1].id], 'room_id': temp_room_at_ts1.id},
+                ]),
+                'override': 'true',
+            },
+        )
+        self.assertEqual(r_room_missing_at_slot.status_code, 200)
+        self.assertFalse(json.loads(r_room_missing_at_slot.content)['ret'])
         self.assertEqual(set(own_sec.get_meeting_times()), set(times[2:4]))
         self.assertTrue(own_sec.classrooms().exists())
         self.assertEqual(self.changelog.entries.count(), changelog_before)
@@ -651,6 +703,48 @@ class AJAXSchedulingModuleTest(AJAXSchedulingModuleTestBase):
         detail = AJAXSectionDetail.objects.get(program=self.program, cls_id=own_sec.id)
         self.assertEqual(detail.comment, 'Valid note')
         self.assertTrue(detail.locked)
+
+        # Comment length boundaries (256 allowed, 257 rejected, empty allowed)
+        r_comment_too_long = self.client.post(
+            comment_url,
+            {'cls': own_sec.id, 'comment': 'x' * 257},
+        )
+        self.assertEqual(r_comment_too_long.status_code, 200)
+        self.assertFalse(json.loads(r_comment_too_long.content)['ret'])
+        detail.refresh_from_db()
+        self.assertEqual(detail.comment, 'Valid note')
+
+        r_comment_256 = self.client.post(
+            comment_url,
+            {'cls': own_sec.id, 'comment': 'x' * 256},
+        )
+        self.assertEqual(r_comment_256.status_code, 200)
+        self.assertTrue(json.loads(r_comment_256.content)['ret'])
+        detail.refresh_from_db()
+        self.assertEqual(detail.comment, 'x' * 256)
+        self.assertFalse(detail.locked)
+
+        r_comment_empty = self.client.post(
+            comment_url,
+            {'cls': own_sec.id, 'comment': ''},
+        )
+        self.assertEqual(r_comment_empty.status_code, 200)
+        self.assertTrue(json.loads(r_comment_empty.content)['ret'])
+
+        # Duplicate AJAXSectionDetail rows are deduplicated and all lock states cleared on unlock
+        AJAXSectionDetail.objects.filter(program=self.program, cls_id=own_sec.id).delete()
+        AJAXSectionDetail().initialize(self.program, own_sec.id, 'older', False)
+        AJAXSectionDetail().initialize(self.program, own_sec.id, 'newer', True)
+        r_unlock = self.client.post(
+            comment_url,
+            {'cls': own_sec.id, 'comment': 'unlocked'},
+        )
+        self.assertEqual(r_unlock.status_code, 200)
+        self.assertTrue(json.loads(r_unlock.content)['ret'])
+        remaining_details = AJAXSectionDetail.objects.filter(program=self.program, cls_id=own_sec.id)
+        self.assertEqual(remaining_details.count(), 1)
+        self.assertFalse(remaining_details.filter(locked=True).exists())
+        self.assertEqual(remaining_details.first().comment, 'unlocked')
 
         # Changelog invalid last_fetched_index
         for bad_idx in (None, 'abc', '99999999999999999999'):
