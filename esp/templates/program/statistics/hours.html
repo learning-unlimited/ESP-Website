@@ -36,16 +36,15 @@
                 },
                 legend: {
                     labelFormatter: function() {
-                        var avg = 0, counter = 0,
-                            yData = this.yData, xData = this.xData;
+                        // Uses the [timeblocks - 1, students] pairs passed in, since Highcharts 12 has no series.yData
+                        var total = 0, counter = 0;
 
-                        yData.forEach(function(y, idx) {
-                            counter+=y;
-                            avg += (y * (xData[idx] + 1));
+                        this.options.data.forEach(function(pair) {
+                            counter += pair[1];
+                            total += pair[1] * (pair[0] + 1);
                         });
-                        avg /= counter;
 
-                        return this.name + ' (avg. = ' + avg.toFixed(2) + ')';
+                        return this.name + (counter ? ' (avg. = ' + (total / counter).toFixed(2) + ')' : '');
                     }
                 },
                 credits: {
