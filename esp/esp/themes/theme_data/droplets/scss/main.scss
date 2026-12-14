@@ -370,6 +370,23 @@ div.navbar-collapse {
     padding-bottom: 0;
 }
 
+//  Main content background: #main is painted only when its colour differs
+//  from the page's.  Under Bootswatch an untouched field keeps the skin's $body-bg,
+//  which is also what the editor shows for it (see get_bootswatch_esp_vars).
+@function esp-background($field, $value) {
+    @if $bootswatch-active and not index($esp-overridden, $field) {
+        @return $body-bg;
+    }
+    @return $value;
+}
+@if esp-background('contentBackground', $contentBackground) != esp-background('bodyBackground', $bodyBackground) {
+    #main {
+        background-color: esp-background('contentBackground', $contentBackground);
+        padding: 20px;
+        border-radius: var(--bs-border-radius);
+    }
+}
+
 @if $bootswatch-active {
     .navbar.bg-dark {
         background: $primary !important;
@@ -434,22 +451,6 @@ div.navbar-collapse {
     @if index($esp-overridden, 'footerBackground') {
         .footer-container .navbar.bg-dark { background: $footerBackground !important; }
     }
-
-    //  Apply content background to #main when customized by the admin (Issue #3939).
-    //  Diffing via $esp-overridden ensures #main is only styled when the admin explicitly
-    //  customized contentBackground or bodyBackground, rather than comparing
-    //  ($contentBackground != $bodyBackground) which would falsely trigger on Bootswatch
-    //  dark skins where $bodyBackground defaults to dark while $contentBackground is #ffffff.
-    @if index($esp-overridden, 'contentBackground') or index($esp-overridden, 'bodyBackground') {
-        #main {
-            background-color: $contentBackground;
-            @if not index($esp-overridden, 'textColor') {
-                color: color-contrast($contentBackground);
-            }
-            padding: 20px;
-            border-radius: 4px;
-        }
-    }
 } @else {
     .navbar.bg-dark {
         background-color: $navbarInverseBackground !important;
@@ -463,19 +464,6 @@ div.navbar-collapse {
     @if index($esp-overridden, 'footerBackground') {
         .footer-container .navbar.bg-dark {
             background-color: $footerBackground !important;
-        }
-    }
-
-    //  Apply content background to #main when customized by the admin (Issue #3939).
-    //  Unified with the Bootswatch branch above to consistently check $esp-overridden.
-    @if index($esp-overridden, 'contentBackground') or index($esp-overridden, 'bodyBackground') {
-        #main {
-            background-color: $contentBackground;
-            @if not index($esp-overridden, 'textColor') {
-                color: color-contrast($contentBackground);
-            }
-            padding: 20px;
-            border-radius: 4px;
         }
     }
 

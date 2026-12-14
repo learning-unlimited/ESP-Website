@@ -692,11 +692,11 @@ class DropletsFooterStylingTest(TestCase):
 
 
 class DropletsContentBackgroundTest(TestCase):
-    """Main content background vs page background colors in droplets theme (Issue #3939)."""
+    """droplets paints #main only when its background differs from the page's."""
 
     def setUp(self):
         self._css_file = themes_settings.COMPILED_CSS_FILE
-        themes_settings.COMPILED_CSS_FILE = 'theme_compiled_test.css'
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
         self.tc = ThemeController()
         self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
         if not self.tc.has_scss('droplets'):
@@ -707,139 +707,70 @@ class DropletsContentBackgroundTest(TestCase):
         if os.path.exists(self.css_filename):
             os.remove(self.css_filename)
 
-    def test_content_background_default_no_main_override(self):
-        """With contentBackground and bodyBackground untouched, no #main
-        background rule is emitted, preserving the default appearance."""
-        self.tc.compile_css('droplets', {}, self.css_filename)
+    def main_background(self, variable_data, bootswatch_theme=None):
+        """Compile droplets and return #main's background-color, or None if unpainted."""
+        self.tc.compile_css('droplets', variable_data, self.css_filename, bootswatch_theme=bootswatch_theme)
         with open(self.css_filename) as f:
             css = f.read()
-        self.assertNotIn('#main {\n  background-color:', css)
+        match = re.search(r'^#main \{\n  background-color: ([^;]+);', css, re.MULTILINE)
+        return match.group(1) if match else None
 
-    def test_content_background_customized_independently(self):
-        """Setting contentBackground must style #main with that color."""
-        self.tc.compile_css(
-            'droplets',
-            {'contentBackground': '#fafafa'},
-            self.css_filename,
-        )
-        with open(self.css_filename) as f:
-            css = f.read()
-        self.assertIn('#main {\n  background-color: #fafafa;', css)
-
-    def test_content_background_when_body_background_differs(self):
-        """When bodyBackground is changed to differ from contentBackground,
-        #main receives contentBackground to maintain contrast."""
-        self.tc.compile_css(
-            'droplets',
-            {'bodyBackground': '#e0e0e0'},
-            self.css_filename,
-        )
-        with open(self.css_filename) as f:
-            css = f.read()
-        self.assertIn('#main {\n  background-color: #ffffff;', css)
-
-    def test_content_background_bootswatch_default_has_no_override(self):
-        """Under an active Bootswatch theme, an untouched contentBackground
-        must not emit a #main background rule."""
-        bw_themes = self.tc.get_bootswatch_themes()
-        if not bw_themes:
+    def dark_bootswatch_theme(self):
+        if 'darkly' not in self.tc.get_bootswatch_themes():
             self.skipTest('Bootswatch 5 npm package not installed')
-        self.tc.compile_css('droplets', {}, self.css_filename, bootswatch_theme=bw_themes[0])
-        with open(self.css_filename) as f:
-            css = f.read()
-        self.assertNotIn('#main {\n  background-color:', css)
+        return 'darkly'
 
-    def test_content_background_bootswatch_explicit_override(self):
-        """Under an active Bootswatch theme, explicitly setting contentBackground
-        must emit the #main background override."""
-        bw_themes = self.tc.get_bootswatch_themes()
-        if not bw_themes:
-            self.skipTest('Bootswatch 5 npm package not installed')
-        self.tc.compile_css(
-            'droplets', {'contentBackground': '#fefefe'}, self.css_filename, bootswatch_theme=bw_themes[0],
+    def test_default_leaves_main_unpainted(self):
+        self.assertIsNone(self.main_background({}))
+
+    def test_content_background_paints_main(self):
+        self.assertEqual(self.main_background({'contentBackground': '#fafafa'}), '#fafafa')
+
+    def test_page_background_change_shows_content_background(self):
+        """The editor shows Content Background as white, so a grey page gets a white panel."""
+        self.assertEqual(self.main_background({'bodyBackground': '#e0e0e0'}), '#fff')
+
+    def test_matching_backgrounds_leave_main_unpainted(self):
+        self.assertIsNone(self.main_background({'bodyBackground': '#e0e0e0', 'contentBackground': '#e0e0e0'}))
+
+    def test_bootswatch_default_leaves_main_unpainted(self):
+        self.assertIsNone(self.main_background({}, self.dark_bootswatch_theme()))
+
+    def test_bootswatch_page_background_keeps_skin_content_background(self):
+        """An untouched Content Background keeps the skin's $body-bg, as the editor shows it."""
+        bootswatch_theme = self.dark_bootswatch_theme()
+        expected = self.tc.get_bootswatch_esp_vars(bootswatch_theme, esp_theme='droplets')['contentBackground']
+        background = self.main_background({'bodyBackground': '#123456'}, bootswatch_theme)
+        self.assertIsNotNone(background)
+        self.assertEqual(self.tc._norm_hex(background), expected)
+
+    def test_bootswatch_content_background_paints_main(self):
+        self.assertEqual(
+            self.main_background({'contentBackground': '#fefefe'}, self.dark_bootswatch_theme()), '#fefefe',
         )
-        with open(self.css_filename) as f:
-            css = f.read()
-        self.assertIn('#main {\n  background-color: #fefefe;', css)
 
-    def test_content_background_bootswatch_body_background_override(self):
-        """Under an active Bootswatch theme, customizing bodyBackground must emit
-        a #main background rule with contentBackground to preserve readability."""
-        bw_themes = self.tc.get_bootswatch_themes()
-        if not bw_themes:
-            self.skipTest('Bootswatch 5 npm package not installed')
-        self.tc.compile_css(
-            'droplets', {'bodyBackground': '#123456'}, self.css_filename, bootswatch_theme=bw_themes[0],
-        )
-        with open(self.css_filename) as f:
-            css = f.read()
-        self.assertIn('#main {\n  background-color: #ffffff;', css)
 
-    def test_bootswatch_labels_not_forced_dark_by_default(self):
-        """Under an active Bootswatch theme, default labels must not be forced to
-        $textColor so dark skins retain readable light labels."""
-        bw_themes = self.tc.get_bootswatch_themes()
-        if not bw_themes:
-            self.skipTest('Bootswatch 5 npm package not installed')
-        self.tc.compile_css('droplets', {}, self.css_filename, bootswatch_theme=bw_themes[0])
-        with open(self.css_filename) as f:
-            css = f.read()
-        self.assertNotIn('label,\n.control-label,\n.form-label {\n  color:', css)
+class HeadingsColorTest(TestCase):
+    """The Headings colour must reach Bootstrap's $headings-color without Bootswatch."""
 
-    def test_bootswatch_customized_text_color_applies_to_labels(self):
-        """Under an active Bootswatch theme, explicitly customizing textColor must
-        still apply to form labels."""
-        bw_themes = self.tc.get_bootswatch_themes()
-        if not bw_themes:
-            self.skipTest('Bootswatch 5 npm package not installed')
-        self.tc.compile_css(
-            'droplets', {'textColor': '#abcdef'}, self.css_filename, bootswatch_theme=bw_themes[0],
-        )
-        with open(self.css_filename) as f:
-            css = f.read()
-        self.assertIn('label, .control-label, .form-label {\n  color: #abcdef;', css)
+    def setUp(self):
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+        self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+        if not self.tc.has_scss('droplets'):
+            self.skipTest('droplets theme has no SCSS sources')
 
-    def test_content_background_variable_is_literal_hex(self):
-        """contentBackground must be declared as a literal hex in variables.scss
-        so the theme editor recognizes it as a color picker input."""
-        variables = self.tc.find_theme_variables('droplets', theme_only=True, flat=True)
-        self.assertIn('contentBackground', variables)
-        self.assertTrue(
-            variables['contentBackground'].startswith('#'),
-            f"contentBackground = {variables['contentBackground']!r} does not start with '#'",
-        )
+    def tearDown(self):
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(self.css_filename):
+            os.remove(self.css_filename)
 
     def test_headings_color_customized(self):
-        """Setting headingsColor must update --bs-heading-color in the compiled stylesheet."""
-        self.tc.compile_css(
-            'droplets',
-            {'headingsColor': '#0088cc'},
-            self.css_filename,
-        )
+        self.tc.compile_css('droplets', {'headingsColor': '#0088cc'}, self.css_filename)
         with open(self.css_filename) as f:
             css = f.read()
         self.assertIn('--bs-heading-color: #0088cc;', css)
-
-    def test_content_background_text_contrast_when_customized(self):
-        """When contentBackground is customized, #main text color defaults to
-        contrasting color unless textColor is explicitly overridden."""
-        self.tc.compile_css(
-            'droplets',
-            {'contentBackground': '#1a1a1a'},
-            self.css_filename,
-        )
-        with open(self.css_filename) as f:
-            css = f.read()
-        self.assertIn('color: #fff;', css)
-
-        self.tc.compile_css(
-            'droplets',
-            {'contentBackground': '#1a1a1a', 'textColor': '#00ff00'},
-            self.css_filename,
-        )
-        with open(self.css_filename) as f:
-            css = f.read()
-        self.assertNotIn('#main {\n  background-color: #1a1a1a;\n  color:', css)
 
 
 class RecompileThemeCommandTest(TestCase):

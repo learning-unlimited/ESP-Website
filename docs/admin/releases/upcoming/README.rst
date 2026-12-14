@@ -126,6 +126,13 @@ file browser. The file browser (``/admin/filebrowser/browse/``) still manages al
 of the site's media files, including folders such as ``images``, and is linked
 from the Site Media Manager page.
 
+Droplets Content Background
+===========================
+
+The "Scaffolding" section of the theme editor (``/themes/customize``) now has a "Content Background (main content)" colour for the droplets theme, separate from its page "Background". When the two colours differ, the main content area is drawn as a panel in the content colour. With a Bootswatch theme, the content background stays the Bootswatch theme's background until it is changed.
+
+Droplets sites that had already changed the page Background will show their main content on a white panel the next time the theme is compiled. To keep the old look, set Content Background to the same colour as Background.
+
 Bug Fixes
 =========
 
@@ -148,6 +155,7 @@ Bug Fixes
 - The catalog's difficulty filter now lists the difficulty ratings when the ``teacherreg_difficulty_choices`` tag isn't set, instead of "This Shouldn't Appear!" placeholders. The tag now has a default, the four ratings ``*`` to ``****`` that the class creation form already offered, so the catalog's filter and class listings show each rating's description, such as "** – Should not be too difficult for most students.". On the class creation form, teachers see these descriptions without the stars in front.
 - The ``teacherreg_difficulty_choices`` tag setting now only accepts a list of [rating, description] pairs, each with a different rating. If the tag already holds a value that isn't, the class creation form, class search and catalog use the default ratings instead of showing an error or no ratings.
 - Applying colours in the theme editor (``/themes/customize``) no longer saves unchanged colours as overrides. The colour pickers turn short defaults such as ``#333`` into ``#333333``, which counted as a change.
+- The "Headings" colour in the theme editor (``/themes/customize``) now takes effect when no Bootswatch theme is selected. Headings previously took the text colour instead.
 - Contact links and navigation tabs in theme setup (``/themes/setup``) keep text with an apostrophe (for example "Parents' night") when the page is reopened, instead of cutting it off at the apostrophe.
 - After morphing into a user, the welcome box on the page you land on names the user you morphed into, instead of still naming you until you opened another page. Switching back works the same way.
 - Error messages on custom forms filled in during registration (for example "Enter a valid phone number") are white on their red box again, instead of red text on red.
