@@ -458,6 +458,36 @@ class StudentClassRegModuleTest(ProgramFrameworkTest):
         desc = module.studentDesc()
         self.assertIn('enrolled', desc)
 
+    def test_sort_categories_catalog_sort_fields(self):
+        """sort_categories() follows the first catalog_sort_fields field, as written in the tag."""
+        from esp.program.modules.handlers.studentclassregmodule import StudentClassRegModule
+        classes = list(self.program.classes())
+        expected = {
+            'category': ('id', False),
+            ' category__id , id': ('id', False),
+            '-category__symbol': ('symbol', True),
+            '-category__category, id': ('category', True),
+        }
+        for value, (key, descending) in expected.items():
+            with self.subTest(catalog_sort_fields=value):
+                Tag.setTag('catalog_sort_fields', target=self.program, value=value)
+                categories = StudentClassRegModule.sort_categories(classes, self.program)
+                self.assertGreater(len(categories), 1)
+                keys = [cat[key] for cat in categories]
+                self.assertEqual(keys, sorted(keys, reverse=descending))
+
+    def test_sort_categories_not_by_category(self):
+        """Without a category sort there are no headings, except on separate catalog pages, which sort them by symbol."""
+        from esp.program.modules.handlers.studentclassregmodule import StudentClassRegModule
+        classes = list(self.program.classes())
+        for value in ('-earliest_start, category__symbol', '--category__symbol', 'category__no_such_field'):
+            with self.subTest(catalog_sort_fields=value):
+                Tag.setTag('catalog_sort_fields', target=self.program, value=value)
+                self.assertIsNone(StudentClassRegModule.sort_categories(classes, self.program))
+                symbols = [cat['symbol'] for cat in
+                           StudentClassRegModule.sort_categories(classes, self.program, force_sort=True)]
+                self.assertEqual(symbols, sorted(symbols))
+
     def test_prepare_default_context_independent_across_calls(self):
         """Separate calls to prepare() without context must not share dictionary state."""
         from unittest.mock import patch

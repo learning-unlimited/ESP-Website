@@ -818,7 +818,8 @@ class StudentRegTest(ProgramFrameworkTest):
         url = '/learn/%s/catalog_pdf' % program.getUrlBase()
         expected_template = {'earliest_start': 'catalog_timeblock.tex', '-earliest_start': 'catalog_category.tex',
                              '_num_students': 'catalog_category.tex', 'category__symbol, id': 'catalog_category.tex',
-                             'sections__meeting_times__start, id': 'catalog_timeblock.tex'}
+                             'sections__meeting_times__start, id': 'catalog_timeblock.tex',
+                             'timeblock': 'catalog_timeblock.tex', 'no_such_field': 'catalog_category.tex'}
         with patch('esp.program.modules.handlers.programprintables.render_to_latex',
                    return_value=HttpResponse(b'%PDF-1.5', content_type='application/pdf')) as render:
             for value, template in expected_template.items():
@@ -832,10 +833,30 @@ class StudentRegTest(ProgramFrameworkTest):
 
     def test_catalog_sort_fields(self):
         from esp.program.modules.handlers.programprintables import ProgramPrintables
-        self.assertEqual(ProgramPrintables.catalog_sort_fields(['earliest_start', ' id']), ['meeting_times__start', 'id'])
-        self.assertEqual(ProgramPrintables.catalog_sort_fields(['-sections__meeting_times__start']), ['-meeting_times__start'])
-        self.assertEqual(ProgramPrintables.catalog_sort_fields(['timeblock', '_num_students']), ['meeting_times__start'])
+        self.assertEqual(ProgramPrintables.catalog_sort_fields(['earliest_start', ' id']), ['earliest_start', 'id'])
+        self.assertEqual(ProgramPrintables.catalog_sort_fields(['-sections__meeting_times__start']), ['-earliest_start'])
+        self.assertEqual(ProgramPrintables.catalog_sort_fields(['timeblock', '-_num_students']), ['earliest_start'])
         self.assertEqual(ProgramPrintables.catalog_sort_fields(['_num_students', 'media_count', '']), ['category'])
+
+    def test_catalog_pdf_sorts_by_earliest_start(self):
+        """A later earliest_start field orders the PDF catalog's classes by their sections' start times."""
+        from unittest.mock import patch
+        from django.http import HttpResponse
+        from esp.tagdict.models import Tag
+
+        program = self.program
+        Permission.objects.filter(permission_type='Student/Catalog', program=program).delete()
+        Tag.setTag('catalog_sort_fields', program, 'parent_program, -earliest_start')
+        with patch('esp.program.modules.handlers.programprintables.render_to_latex',
+                   return_value=HttpResponse(b'%PDF-1.5', content_type='application/pdf')) as render:
+            response = self.client.get('/learn/%s/catalog_pdf' % program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        template, context, file_type = render.call_args.args
+        self.assertTrue(template.endswith('catalog_category.tex'))
+        starts = [min(sec.start_time().start for sec in cls.get_sections() if sec.start_time())
+                  for cls in context['classes']]
+        self.assertGreater(len(set(starts)), 1)
+        self.assertEqual(starts, sorted(starts, reverse=True))
 
     def test_admin_course_catalog_includes_hidden_classes(self):
         """The admin coursecatalog printable still includes hidden classes."""
