@@ -1,7 +1,8 @@
 import datetime
 import traceback
+from unittest import mock
 
-from django.db.models import Min
+from django.db.models import Case, Min, When
 
 from esp.cal.models import Event
 import esp.program.controllers.autoscheduler.data_model as data_model
@@ -10,7 +11,7 @@ from esp.program.controllers.autoscheduler.exceptions import SchedulingError
 import esp.program.controllers.autoscheduler.util as util
 from esp.program.models.class_ import \
         ClassSubject, ClassSection, ClassCategories
-from esp.program.modules import module_ext
+from esp.program.modules import program_settings
 from esp.program.tests import ProgramFrameworkTest
 from esp.resources.models import Resource, ResourceType, ResourceRequest
 
@@ -392,7 +393,7 @@ class ScheduleLoadAndSaveTest(ProgramFrameworkTest):
         section_obj.assign_meeting_times([timeslot])
         section_obj.assign_room(room)
         if lock:
-            module_ext.AJAXSectionDetail.objects.get_or_create(
+            program_settings.AJAXSectionDetail.objects.get_or_create(
                 program=self.program, cls_id=section_obj.id, comment="locked",
                 locked=True)
         return section_obj, timeslot, room
@@ -595,3 +596,75 @@ class ScheduleLoadAndSaveTest(ProgramFrameworkTest):
             db_interface.check_can_schedule_sections = \
                 db_interface_can_schedule
             raise
+
+    def test_save_rejects_genuine_room_conflict(self):
+        """Saving must still reject a real room conflict with a section that
+        is not part of the save batch."""
+        # Schedule section 0 in Room 1 / timeslot 1 via the DB only, so it is
+        # not part of the in-memory schedule's changed set.
+        self.schedule_class_simple_db()
+
+        # Try to place a different section into the same occupied roomslot.
+        other = self.schedule.class_sections[self.initial_section_id + 4]
+        room = self.schedule.classrooms["Room 1"]
+        roomslot = room.availability[1]
+        other.assign_roomslots([roomslot])
+
+        with self.assertRaises(SchedulingError) as ctx:
+            db_interface.save(self.schedule)
+        self.assertIn("already occupied", str(ctx.exception))
+
+    def test_save_mixed_scheduled_and_unscheduled_batch(self):
+        """Regression for intermittent swap/save failures (#4345).
+
+        Previously, the unschedule loop checked the wrong section's meeting
+        times (a leftover loop variable). When the queryset's last section was
+        previously unscheduled, *no* sections were cleared, so a valid move
+        into a room vacated by another section in the same batch falsely
+        failed with "room is already occupied". Queryset order made this
+        intermittent.
+        """
+        # Put section 0 in Room 1 / timeslot 1 and save.
+        section_a, roomslot_a = self.schedule_class_simple_model()
+        db_interface.save(self.schedule)
+
+        # Move section 0 to Room 2 / same timeslot, and schedule a previously
+        # unscheduled section into the vacated Room 1 slot — in one save.
+        room2 = self.schedule.classrooms["Room 2"]
+        roomslot_b = room2.availability[1]
+        section_a.clear_roomslots()
+        section_a.assign_roomslots([roomslot_b])
+
+        section_b = self.schedule.class_sections[self.initial_section_id + 4]
+        section_b.assign_roomslots([roomslot_a])
+
+        # Force the queryset order so the previously-unscheduled section is
+        # last — the order that triggered the old bug.
+        original_filter = ClassSection.objects.filter
+        target_ids = [section_a.id, section_b.id]
+
+        def filter_unscheduled_last(*args, **kwargs):
+            return original_filter(*args, **kwargs).order_by(
+                Case(*[When(id=pk, then=pos)
+                       for pos, pk in enumerate(target_ids)],
+                     default=len(target_ids)))
+
+        with mock.patch.object(
+                ClassSection.objects, "filter", filter_unscheduled_last):
+            try:
+                db_interface.save(self.schedule)
+            except SchedulingError:
+                self.fail(
+                    "Mixed batch save crashed with error: \n"
+                    f"{traceback.format_exc()}")
+
+        so_a = ClassSection.objects.get(id=section_a.id)
+        so_b = ClassSection.objects.get(id=section_b.id)
+        self.assertEqual(
+            so_a.meeting_times.get().id, roomslot_b.timeslot.id)
+        self.assertEqual(
+            so_b.meeting_times.get().id, roomslot_a.timeslot.id)
+        self.assertEqual(
+            set(so_a.classrooms().values_list("name", flat=True)), {"Room 2"})
+        self.assertEqual(
+            set(so_b.classrooms().values_list("name", flat=True)), {"Room 1"})

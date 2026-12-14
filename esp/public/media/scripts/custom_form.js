@@ -91,6 +91,39 @@ var inDefaultCategory = function(field_type) {
     return false;
 }
 
+// Linked fields store answers in the user's own records, so anonymous forms can't use them
+var isLinkedFieldType = function(field_type) {
+    for (var category in model_instance_cache) {
+        if (field_type in formElements[category])
+            return true;
+    }
+    return false;
+};
+
+var updateLinkedCategories = function() {
+    var anonymous = $j('#id_anonymous').prop('checked');
+    // Switch away from a linked category before disabling it, while its value is still readable
+    if (anonymous && $j('#cat_selector').val() in model_instance_cache)
+        $j('#cat_selector').val('Generic').trigger("change");
+    $j.each(Object.keys(model_instance_cache), function(idx, model) {
+        $j("#cat_selector").children("[value="+model+"]").prop("disabled", anonymous).css("color", anonymous ? "lightgrey" : "").prop("title", anonymous ? "Anonymous forms cannot contain linked fields" : "");
+    });
+};
+
+var onChangeAnonymous = function() {
+    if ($j(this).prop('checked')) {
+        var has_linked = $j('div.field_wrapper').filter(function() {
+            var field_data = $j.data(this, 'data');
+            return field_data && isLinkedFieldType(field_data['field_type']);
+        }).length > 0;
+        if (has_linked) {
+            alert("Anonymous forms cannot contain linked fields. Please remove them first.");
+            $j(this).prop('checked', false);
+        }
+    }
+    updateLinkedCategories();
+};
+
 var only_fkey_models=[];
 
 var model_instance_cache={};
@@ -147,6 +180,7 @@ $j(document).ready(function() {
 			$j('#submit').val('Modify Form');
 		else $j('#submit').val('Create Form');
 	});
+	$j('#id_anonymous').on("change", onChangeAnonymous);
 	$j('#cat_selector').on("change", function(){onSelectCategory($j(this).val());});
 	$j('#elem_selector').on("change", function(){onSelectElem($j('#elem_selector').val());});
 	$j('#main_cat_spec').on("change", onChangeMainCatSpec);
@@ -264,11 +298,16 @@ $j(document).ready(function() {
 
     if(edit_form != -1){
         $j("#base_form").val(edit_form).trigger("change");
-        createFromBase();
+        var loaded = createFromBase();
         $j("#create_text").text("Modifying existing form:");
         $j("#base_form").prop('disabled', true);
         $j("#create_from_base").hide();
-        $j("#id_modify").prop('checked', true).trigger("change");
+        if(loaded){
+            $j("#id_modify").prop('checked', true).trigger("change");
+        } else {
+            //Saving without the original fields would delete them, so block it until a reload
+            $j("#submit").prop('disabled', true);
+        }
     }
 });
 
@@ -339,7 +378,7 @@ var initUI=function(){
 var clearPermsArea=function(){
 	//Initializes the permissions area
 	$j('#id_prog_belong').prop('checked', false).parent().hide();
-	$j('#id_perm_program').val("-1").hide();
+	$j('#id_perm_program').val("-1").parent().hide();
 	$j('#id_sub_perm').children().remove();
 	$j('#id_sub_perm').parent().hide();
 };
@@ -478,22 +517,25 @@ var onChangeMainPerm=function(){
 var onChangeProgBelong=function(){
 	var belongs=$j(this).prop('checked');
 	if(belongs){
-		$j('#id_perm_program').show();
+		$j('#id_perm_program').parent().show();
 	}
 	else {
 		$j('#id_sub_perm').parent().hide();
-		$j('#id_perm_program').val("-1").hide();
+		$j('#id_perm_program').val("-1").parent().hide();
 	}
 };
 
 var onChangePermProg=function(){
-	var prog=$j('#id_perm_program');
+	var prog=$j('#id_perm_program').val();
 	if(prog!="-1"){
+		perms={};
 		setPerms();
 		$j('#id_sub_perm').parent().show();
 	}
-	else
+	else {
+		$j('#id_sub_perm').children().remove();
 		$j('#id_sub_perm').parent().hide();
+	}
 };
 
 var onChangeMainCatSpec=function() {
@@ -1615,7 +1657,7 @@ var addElement=function(item, $field=null) {
 var submit=function() {
 	//submits the created form to the server
 
-	var form={'title':$j('#form_title').html(), 'desc':$j('#form_description').html(), 'anonymous':($j('#id_anonymous').prop('checked') == "checked"), 'pages':[]}, section, elem, page, section_seq, page_seq=0;
+	var form={'title':$j('#form_title').html(), 'desc':$j('#form_description').html(), 'anonymous':$j('#id_anonymous').prop('checked'), 'pages':[]}, section, elem, page, section_seq, page_seq=0;
 	form['link_type']=$j('#links_id_main').val();
 	if(form['link_type']!='-1' && $j('#links_id_specify').val()=='particular'){
 		form['link_id']=$j('#links_id_pick').val();
@@ -1723,6 +1765,7 @@ var updateDesc=function() {
 };
 
 var onChangeBase=function(){
+    $j("#create_from_base_error").empty().hide();
     if($j('#base_form').val()!="-1"){
         $j("#create_from_base").show();
     } else {
@@ -1733,14 +1776,13 @@ var onChangeBase=function(){
 }
 
 var createFromBase=function(){
-	//Clearing previous fields, if any
-	$j('div.form_preview').remove();
 	/*$currPage=$j('<div class="form_preview"></div>');
 	$currSection=$j('<div class="section"></div>');
 	$currPage.append($j('<div class="outline"></div>').append($currSection));
 	$j('div.preview_area').append($currPage);
 	$j.data($currPage[0], 'data', {'parent_id':-1});*/
 
+	var loaded=false;
 	var base_form_id=$j('#base_form').val();
 	if(base_form_id!="-1"){
 		$j.ajax({
@@ -1751,21 +1793,30 @@ var createFromBase=function(){
 			async:false,
 			success: function(metadata) {
                 $j("#create_from_base_error").empty().hide();
+				//Clearing previous fields only once the copy has loaded, so a failure keeps them
+				$j('div.form_preview').remove();
 				rebuild(metadata);
+				loaded=true;
 			},
             error: function(error) {
-                $j("#create_from_base_error").html(error.responseJSON.message).show();
+                var message = (error.responseJSON && error.responseJSON.message) || "Could not load that form. Please try again.";
+                $j("#create_from_base_error").text(message).show();
             }
 		});
 		// $j('#id_modify_wrapper').show();
 	}
 	else {
+		//Clearing previous fields, if any
+		$j('div.form_preview').remove();
 		$j('#id_modify_wrapper').hide();
 		$j('#id_modify').prop('checked', false);
 		$j('#input_form_title').val('').trigger("change");
 		$j('#input_form_description').val('').trigger("change");
 		$j('#id_anonymous').prop('checked', false);
+		updateLinkedCategories();
 	}
+	//The request is synchronous, so this reports whether the form loaded
+	return loaded;
 };
 
 var rebuild=function(metadata) {
@@ -1776,8 +1827,8 @@ var rebuild=function(metadata) {
 	$j('#input_form_description').val(metadata['desc']).trigger("change");
 	//console.log(metadata);
 	//Setting other form options
-	if(metadata['anonymous'])
-		$j('#id_anonymous').prop('checked', true);
+	$j('#id_anonymous').prop('checked', !!metadata['anonymous']);
+	updateLinkedCategories();
 	//Setting fkey-only links
 	$j('#links_id_main').val(metadata['link_type']);
 	//console.log($j('#links_id_main').val());
@@ -1840,10 +1891,6 @@ var rebuild=function(metadata) {
 	});
     // Delete empty sections that are generated when making pages
     $j(".section:empty").parent('.outline').remove();
-    // Disable linked model fields
-    $j.each(Object.keys(model_instance_cache), function(idx, model) {
-        $j("#cat_selector").children("[value="+model+"]").prop("disabled", true).css("color", "lightgrey").prop("title", "Can not add linked fields to existing forms");
-    });
     // Reset add field form
 	deSelectField($j());
     // Set up permissions if needed

@@ -1,7 +1,12 @@
+from unittest import mock
+
+from django.test.client import RequestFactory
+
 from esp.program.tests import ProgramFrameworkTest
 from esp.users.models import ESPUser, StudentInfo, Record, RecordType
 from esp.program.models import RegistrationProfile
 from esp.users.controllers.usersearch import UserSearchController
+from esp.middleware import ESPError_NoLog
 
 
 class TestUserSearchController(ProgramFrameworkTest):
@@ -53,6 +58,127 @@ class TestUserSearchController(ProgramFrameworkTest):
         result = ESPUser.objects.filter(query)
         self.assertEqual(result.model, ESPUser)
         self.assertGreater(result.count(), 0)
+
+    def test_missing_base_list_raises_esperror(self):
+        # No base_list/recipient_type and no combo_base_list: the controller
+        # should raise an ESPError the views can show, not an UnboundLocalError.
+        post_data = self._get_combination_post_data('Student', 'confirmed')
+        del post_data['combo_base_list']
+        with self.assertRaises(ESPError_NoLog):
+            self.controller.query_from_postdata(self.program, post_data)
+        with self.assertRaises(ESPError_NoLog):
+            self.controller.filter_from_postdata(self.program, post_data)
+
+        # base_list on its own (without recipient_type) is also incomplete.
+        post_data['base_list'] = 'all_Student'
+        with self.assertRaises(ESPError_NoLog):
+            self.controller.query_from_postdata(self.program, post_data)
+
+    def test_empty_list_selection_raises_esperror(self):
+        # Empty values are kept by ListGenModule.processPost and used to fail
+        # with KeyError (base_list) or ValueError (combo_base_list).
+        post_data = self._get_combination_post_data('Student', 'confirmed')
+        post_data['combo_base_list'] = ''
+        with self.assertRaises(ESPError_NoLog):
+            self.controller.query_from_postdata(self.program, post_data)
+
+        # Malformed combination list value without ':' should also fail gracefully
+        post_data = self._get_combination_post_data('Student', 'confirmed')
+        post_data['combo_base_list'] = 'foo'
+        with self.assertRaises(ESPError_NoLog):
+            self.controller.query_from_postdata(self.program, post_data)
+
+        post_data = self._get_combination_post_data('Student', 'confirmed')
+        del post_data['combo_base_list']
+        post_data['base_list'] = ''
+        post_data['recipient_type'] = 'Student'
+        with self.assertRaises(ESPError_NoLog):
+            self.controller.query_from_postdata(self.program, post_data)
+
+    def test_empty_unused_list_field_is_ignored(self):
+        # A valid basic-list selection should still work when the combination
+        # list field is also posted with an empty value, and vice versa.
+        post_data = self._get_combination_post_data('Student', 'confirmed')
+        post_data['combo_base_list'] = ''
+        post_data['base_list'] = 'all_Student'
+        post_data['recipient_type'] = 'Student'
+        self.assertIsNotNone(self.controller.query_from_postdata(self.program, post_data))
+
+        post_data = self._get_combination_post_data('Teacher', 'allTeacher')
+        post_data['base_list'] = ''
+        self.assertIsNotNone(self.controller.query_from_postdata(self.program, post_data))
+
+    def test_create_filter_shows_error_when_no_list_selected(self):
+        # The basic search form always sends recipient_type, but base_list is
+        # a radio button and is left out when nothing is picked.
+        request = RequestFactory().post('/manage/test/selectList', {'recipient_type': 'Student'})
+        request.user = self.admins[0]
+        with mock.patch('esp.users.controllers.usersearch.render_to_response') as render:
+            _, found = self.controller.create_filter(request, self.program)
+        self.assertFalse(found)
+        context = render.call_args[0][2]
+        self.assertEqual(context['error'], 'Please select a list to search.')
+
+    def _usernames_for(self, criteria):
+        query = self.controller.query_from_criteria('any', criteria)
+        return sorted(ESPUser.objects.filter(query).distinct()
+                      .values_list('username', flat=True))
+
+    def test_username_matches_whole_username_only(self):
+        """A plain username should match that account and not longer usernames."""
+        ESPUser.objects.create_user(username='john', password='x')
+        ESPUser.objects.create_user(username='johnny', password='x')
+        ESPUser.objects.create_user(username='ajohn', password='x')
+
+        self.assertEqual(self._usernames_for({'username': 'john'}), ['john'])
+
+    def test_username_treats_regex_characters_literally(self):
+        """'.' and '+' are legal in usernames, so they must not act as operators."""
+        ESPUser.objects.create_user(username='alice.bob', password='x')
+        ESPUser.objects.create_user(username='aliceXbob', password='x')
+
+        self.assertEqual(self._usernames_for({'username': 'alice.bob'}), ['alice.bob'])
+
+    def test_username_is_case_insensitive_and_stripped(self):
+        ESPUser.objects.create_user(username='john', password='x')
+
+        self.assertEqual(self._usernames_for({'username': '  JoHn  '}), ['john'])
+
+    def test_blank_regex_flag_is_not_regex_mode(self):
+        """A blank username__regex value must not re-enable substring matching."""
+        ESPUser.objects.create_user(username='john', password='x')
+        ESPUser.objects.create_user(username='johnny', password='x')
+
+        self.assertEqual(
+            self._usernames_for({'username': 'john', 'username__regex': ''}), ['john'])
+
+    def test_username_regex_mode_matches_patterns(self):
+        """Checking "Regex?" restores pattern searches such as prefixes."""
+        for username in ['esp_alice', 'esp_bob', 'carol']:
+            ESPUser.objects.create_user(username=username, password='x')
+
+        self.assertEqual(
+            self._usernames_for({'username': '^esp_', 'username__regex': 'true'}),
+            ['esp_alice', 'esp_bob'])
+        self.assertEqual(
+            self._usernames_for({'username': 'esp_bob|carol', 'username__regex': 'true'}),
+            ['carol', 'esp_bob'])
+
+    def test_username_not_excludes_whole_username_only(self):
+        ESPUser.objects.create_user(username='john', password='x')
+        ESPUser.objects.create_user(username='johnny', password='x')
+
+        usernames = self._usernames_for({'username': 'john', 'username__not': 'true'})
+        self.assertNotIn('john', usernames)
+        self.assertIn('johnny', usernames)
+
+    def test_invalid_regex_raises_only_in_regex_mode(self):
+        with self.assertRaises(ESPError_NoLog):
+            self.controller.query_from_criteria(
+                'any', {'username': 'john(', 'username__regex': 'true'})
+
+        #   Without regex mode it is just a username that happens to match nobody
+        self.assertEqual(self._usernames_for({'username': 'john('}), [])
 
     def test_overlap_bug(self):
         """

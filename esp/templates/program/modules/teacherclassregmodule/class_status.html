@@ -1,8 +1,8 @@
-{% extends "program/modules/module_base.html" %}
+{% extends "main.html" %}
 
 {% block title %}Class Status for {{cls.title }}{% endblock %}
 
-{% block module_content %}
+{% block content %}
 <style type="text/css">
 #divmaintext .mainstats, #divmaintext .mainstats th, #divmaintext .mainstats td
   { border: 1px solid black; border-collapse: collapse; 
@@ -44,7 +44,9 @@ Here is some important information regarding your class:<br />
  <th>Reviewing Status:<br />
   <small>(Not reviewed, Accepted, or Rejected)</small>
 </th>
- <td>{% if cls.isReviewed %}{% if cls.isAccepted %}
+ <td>{% if cls.isDraft %}
+   <span style="font-size: 120%; font-weight: bold; color: #888;">&#9679; Draft &ndash; not yet submitted</span>
+   {% elif cls.isReviewed %}{% if cls.isAccepted %}
    <span style="font-size: 120%; font-weight: bold; color: #0C0;">&#10003; Accepted!</span>
    {% else %}
    <span style="font-size: 120%; font-weight: bold; color: #C00;">&#10007; Rejected</span>
