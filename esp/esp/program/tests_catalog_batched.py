@@ -218,6 +218,15 @@ class CatalogSortFieldTagTest(ProgramFrameworkTest):
         class_ids = [cls.id for cls in catalog]
         self.assertEqual(class_ids, sorted(class_ids))
 
+        #   A bad field after a relation only fails when the SQL is built.
+        Tag.setTag('catalog_sort_fields', target=self.program,
+                   value='category__no_such_field')
+
+        catalog = self._catalog()
+        self.assertTrue(len(catalog) > 0)
+        class_ids = [cls.id for cls in catalog]
+        self.assertEqual(class_ids, sorted(class_ids))
+
     def test_timeblock_sort_field(self):
         """'timeblock' (which the PDF catalog accepts) sorts by earliest_start here too."""
         Tag.setTag('catalog_sort_fields', target=self.program, value='-timeblock, id')

@@ -302,15 +302,16 @@ class ProgramPrintables(ProgramModuleObj):
         if any(f.lstrip('-') == 'earliest_start' for f in sort_order):
             classes = annotate_earliest_start(classes)
         try:
-            classes = classes.order_by(*sort_order)
+            #   Evaluated here, since a bad field after a relation only raises when the SQL is built.
+            classes = list(classes.order_by(*sort_order))
         except FieldError:
             #   A field that doesn't exist (e.g. a typo) shouldn't break the catalog.
             logger.warning("Ignoring catalog sort fields %s for program %s: not all of them can be sorted by.",
                            sort_order, self.program)
             sort_order = ['category']
-            classes = classes.order_by(*sort_order)
+            classes = list(classes.order_by(*sort_order))
 
-        #   Done after ordering, since it turns the QuerySet into a list
+        #   Done after ordering, since ordering needs the QuerySet
         if open_only:
             classes = [cls for cls in classes if not cls.isFull()]
 

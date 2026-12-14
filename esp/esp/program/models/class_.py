@@ -185,12 +185,13 @@ def annotate_earliest_start(classes):
 def unresolvable_catalog_sort_fields(order_args):
     """The fields in order_args (from parse_catalog_sort_fields) that the
     catalog can't order classes by."""
-    #   order_by() checks each field when it is called, without a query.
+    #   Building the SQL (without running it) checks each part of a field name;
+    #   order_by() alone only checks the first.
     classes = annotate_earliest_start(ClassSubject.objects.annotate(_num_students=Value(0)))
     unresolvable = []
     for field in order_args:
         try:
-            classes.order_by(field)
+            classes.order_by(field).query.sql_with_params()
         except FieldError:
             unresolvable.append(field)
     return unresolvable
@@ -281,18 +282,17 @@ class ClassManager(Manager):
 
         #   Order the QuerySet using the specified list.  A tag naming a field
         #   that doesn't exist (e.g. a typo) should still render a catalog.
+        #   Evaluated here, since a bad field after a relation (e.g.
+        #   category__typo) only raises when the SQL is built.
         try:
-            classes = classes.order_by(*order_args)
+            classes = list(classes.order_by(*order_args).distinct())
         except FieldError:
             logger.warning(
                 "Ignoring catalog sort fields %s for program %s: not all of them can be sorted by.",
                 order_args,
                 program,
             )
-            classes = classes.order_by('id')
-
-        classes = classes.distinct()
-        classes = list(classes)
+            classes = list(classes.order_by('id').distinct())
 
         #   Filter out duplicates by ID.  This is necessary because Django's ORM
         #   adds the related fields (e.g. sections__meeting_times) to the SQL

@@ -819,7 +819,8 @@ class StudentRegTest(ProgramFrameworkTest):
         expected_template = {'earliest_start': 'catalog_timeblock.tex', '-earliest_start': 'catalog_category.tex',
                              '_num_students': 'catalog_category.tex', 'category__symbol, id': 'catalog_category.tex',
                              'sections__meeting_times__start, id': 'catalog_timeblock.tex',
-                             'timeblock': 'catalog_timeblock.tex', 'no_such_field': 'catalog_category.tex'}
+                             'timeblock': 'catalog_timeblock.tex', 'no_such_field': 'catalog_category.tex',
+                             'category__no_such_field': 'catalog_category.tex'}
         with patch('esp.program.modules.handlers.programprintables.render_to_latex',
                    return_value=HttpResponse(b'%PDF-1.5', content_type='application/pdf')) as render:
             for value, template in expected_template.items():
