@@ -37,8 +37,10 @@ def copy_existing_completions(apps, schema_editor):
         completions.clear()
 
     #   General questions: the record counted for every survey of that kind in the program
+    #   (Record.user_completed ignores records dated in the future, so skip those)
     general = Record.objects.filter(
         event__name__in=list(EVENT_CATEGORIES), program_id__in=program_ids, user__isnull=False,
+        time__lte=datetime.datetime.now(),
     ).values_list('user_id', 'program_id', 'event__name').distinct()
     for user_id, program_id, event in general.iterator():
         for survey_id, category in surveys[program_id]:
