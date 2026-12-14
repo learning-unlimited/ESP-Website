@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 
 from esp.accounting.models import Transfer, Account, FinancialAidGrant, LineItemType, LineItemOptions
 from esp.accounting import ReconciliationError, DuplicatePaymentError
+from esp.db.locking import get_or_create_locked, lock_row
 from esp.program.models import FinancialAidRequest, Program, SplashInfo
 from esp.users.models import ESPUser
 from esp.utils.query_utils import nest_Q
@@ -46,7 +47,7 @@ from django.db import transaction
 from django.db.models import Sum, Q
 from django.utils.text import slugify
 
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 
 class BaseAccountingController(object):
@@ -127,7 +128,7 @@ class ProgramAccountingController(BaseAccountingController):
         #   For now, just create a single account for the program.  In the
         #   future we may want finer grained accounting per program.
         program = self.program
-        (account, created) = Account.objects.get_or_create(name=slugify(program.name), description='Main account', program_id=program.id)
+        (account, created) = get_or_create_locked(Account, program, name=slugify(program.name), description='Main account', program_id=program.id)
         return account
 
     def setup_lineitemtypes(self, base_cost, optional_items=None, select_items=None):
@@ -142,50 +143,51 @@ class ProgramAccountingController(BaseAccountingController):
         if select_items is None:
             select_items = ()
 
-        (lit_required, created) = LineItemType.objects.get_or_create(
+        (lit_required, created) = LineItemType.get_or_create_for_program(
+            program,
             text='Program admission',
             amount_dec=Decimal('%.2f' % base_cost),
             required=True,
             max_quantity=1,
-            program=program,
             for_payments=False,
             for_finaid=True
         )
         result.append(lit_required)
 
-        (lit_payments, created) = LineItemType.objects.get_or_create(
+        (lit_payments, created) = LineItemType.get_or_create_for_program(
+            program,
             text='Student payment',
-            program=program,
             for_payments=True
         )
         result.append(lit_payments)
 
-        (lit_finaid, created) = LineItemType.objects.get_or_create(
-            text='Financial aid grant',
-            program=program
+        (lit_finaid, created) = LineItemType.get_or_create_for_program(
+            program,
+            text='Financial aid grant'
         )
         result.append(lit_finaid)
 
         for item in optional_items:
-            (lit_optional, created) = LineItemType.objects.get_or_create(
+            (lit_optional, created) = LineItemType.get_or_create_for_program(
+                program,
                 text=item[0],
                 amount_dec=Decimal('%.2f' % item[1]),
                 required=False,
                 max_quantity=item[2],
-                program=program,
                 for_payments=False
             )
             result.append(lit_optional)
 
         for item in select_items:
-            (lit_select, created) = LineItemType.objects.get_or_create(
+            (lit_select, created) = LineItemType.get_or_create_for_program(
+                program,
                 text=item[0],
                 required=False,
                 max_quantity=1,
-                program=program,
             )
             for option in item[1]:
-                (lio, created) = LineItemOptions.objects.get_or_create(
+                (lio, created) = get_or_create_locked(
+                LineItemOptions, program,
                 lineitem_type=lit_select,
                 description=option[0],
                 amount_dec=option[1]
@@ -226,8 +228,8 @@ class ProgramAccountingController(BaseAccountingController):
 
     def default_refund_lineitemtype(self):
         """Get or create a line item type for refunds."""
-        lineitem, created = LineItemType.objects.get_or_create(
-            program=self.program,
+        lineitem, created = LineItemType.get_or_create_for_program(
+            self.program,
             text='Student refund',
             defaults={'for_payments': False}
         )
@@ -237,7 +239,7 @@ class ProgramAccountingController(BaseAccountingController):
         for module_name in ['CreditCardModule_Stripe', 'DonationModule']:
             other_module = self.program.getModule(module_name)
             if other_module and other_module.get_setting('offer_donation', default=True):
-                return LineItemType.objects.get_or_create(program=self.program, text=other_module.get_setting('donation_text'))[0]
+                return LineItemType.get_or_create_for_program(self.program, text=other_module.get_setting('donation_text'))[0]
         return None
 
     def get_lineitemtypes_Q(self, include_donations=True, required_only=False, optional_only=False, payment_only=False, lineitemtype_id=None):
@@ -372,8 +374,16 @@ class IndividualAccountingController(ProgramAccountingController):
         source_account = self.default_source_account()
         required_line_items = self.get_lineitemtypes(required_only=True)
 
-        existing_transfers_by_li = {t.line_item_id: t for t in Transfer.objects.filter(
-            user=self.user, line_item__in=required_line_items)}
+        def transfers_by_line_item():
+            return {t.line_item_id: t for t in Transfer.objects.filter(
+                user=self.user, line_item__in=required_line_items)}
+
+        existing_transfers_by_li = transfers_by_line_item()
+        if any(item.id not in existing_transfers_by_li for item in required_line_items):
+            # Some are missing. Lock this user and re-check, so that concurrent
+            # requests create each missing transfer only once.
+            lock_row(self.user)
+            existing_transfers_by_li = transfers_by_line_item()
 
         for item in required_line_items:
             transfer = existing_transfers_by_li.get(item.id)
@@ -409,6 +419,10 @@ class IndividualAccountingController(ProgramAccountingController):
             The last 2 items, cost and option ID, are non-required and should
             be set to None if unused.   """
 
+        #   Serialize with concurrent submissions by this user; otherwise each
+        #   one's delete misses the other's new transfers and both are kept.
+        lock_row(self.user)
+
         result = []
         line_items = self.get_lineitemtypes(include_donations=False).exclude(text__in=self.admission_items)
 
@@ -424,6 +438,8 @@ class IndividualAccountingController(ProgramAccountingController):
     @transaction.atomic
     def set_preference(self, lineitem_name, quantity, amount=None, option_id=None):
         #   Sets a single preference, after removing any exactly matching transfers.
+        #   The lock serializes concurrent calls for this user, as in apply_preferences().
+        lock_row(self.user)
         line_item = self.get_lineitemtypes().get(text=lineitem_name)
 
         kwargs = {'line_item': line_item}
@@ -509,6 +525,10 @@ class IndividualAccountingController(ProgramAccountingController):
         exception will be raised. This means that changing the cost of an item
         while users are paying will lead to errors.
 
+        A non-empty transaction_id that was already recorded as a payment for this
+        user and program is rejected with DuplicatePaymentError, so that a repeated
+        notification from the payment processor cannot be banked twice.
+
         For identifiers that were passed through trusted (e.g. signed) channels,
         set trusted=True. The cost of Transfer objects will be automatically
         adjusted to match the amount saved in the identifier, removing the need
@@ -518,29 +538,66 @@ class IndividualAccountingController(ProgramAccountingController):
         id_str, transfer_list = identifier.split(':')
         iac = IndividualAccountingController.from_id(id_str)
 
+        # Lock this user's row so that concurrent notifications are reconciled one at a
+        # time and the duplicate check below cannot be raced by a second postback.
+        ESPUser.objects.select_for_update().get(id=iac.user.id)
+
+        # The processor's transaction ID is unique per payment, so seeing it again means
+        # this notification is a replay of a payment that was already recorded.
+        if transaction_id and Transfer.objects.filter(
+                user=iac.user,
+                line_item__program=iac.program,
+                line_item__for_payments=True,
+                transaction_id=transaction_id).exists():
+            raise DuplicatePaymentError(
+                f"Failed on processing payment {transaction_id}: already recorded")
+
         payment = iac.submit_payment(
             amount_paid, transaction_id, link_transfers=False)
 
         # Reconcile Transfers with what's listed in the identifier. Note that
         # any exception will roll back the entire transaction.
-        transfer_total = 0
+        parsed_items = []
         for item in transfer_list.split(';'):
             line_item_id, saved_amount = item.split(',')
-            transfer = Transfer.objects.get(
-                user=iac.user,
-                line_item__id=int(line_item_id),
-            )
+            parsed_items.append((int(line_item_id), saved_amount))
+
+        # A user can have several Transfers for one Line Item Type (e.g. an optional item
+        # with quantity > 1), so hand out one unpaid Transfer per identifier entry.
+        unpaid_transfers = {}
+        paid_line_item_ids = set()
+        candidates = Transfer.objects.filter(
+            user=iac.user,
+            line_item__id__in={line_item_id for line_item_id, _ in parsed_items},
+        ).exclude(id=payment.id).select_related('line_item').order_by('id')
+        for candidate in candidates:
+            if candidate.paid_in_id:
+                paid_line_item_ids.add(candidate.line_item_id)
+            else:
+                unpaid_transfers.setdefault(candidate.line_item_id, []).append(candidate)
+
+        transfer_total = Decimal('0')
+        for line_item_id, saved_amount in parsed_items:
+            available = unpaid_transfers.get(line_item_id, [])
+            if not available:
+                # Check for duplicate payment
+                if line_item_id in paid_line_item_ids:
+                    raise DuplicatePaymentError(
+                        f"Failed on processing line item type {line_item_id}: already paid")
+                raise ReconciliationError(
+                    f"Failed on processing line item type {line_item_id}: no transfer found")
+
+            # Prefer a Transfer whose amount matches, so that entries for the same item at
+            # different prices pair up correctly; otherwise take the oldest one.
+            index = next((i for i, candidate in enumerate(available)
+                          if '%.2f' % candidate.amount == saved_amount), 0)
+            transfer = available.pop(index)
 
             # This case is rare, since it's unusual to change the program of a
             # Line Item Type after it's been created.
             if transfer.line_item.program != iac.program:
                 raise ReconciliationError(
                     f"Failed on processing Transfer {transfer.id}: program changed")
-
-            # Check for duplicate payment
-            if transfer.paid_in:
-                raise DuplicatePaymentError(
-                    f"Failed on processing Transfer {transfer.id}: already paid")
 
             # Check to see if the amount changed
             if '%.2f' % transfer.amount != saved_amount:
@@ -554,10 +611,12 @@ class IndividualAccountingController(ProgramAccountingController):
 
             # Mark as paid!
             transfer.paid_in = payment
-            transfer_total += transfer.amount
+            transfer_total += transfer.amount_dec
             transfer.save()
 
-        if transfer_total != amount_paid:
+        # Compare against the recorded payment so that summing the item amounts isn't
+        # tripped up by float rounding.
+        if transfer_total != payment.amount_dec:
             raise ReconciliationError(
                 "Failed to process payment. Item prices sum to $%.2f, but the user paid $%.2f" %
                 (transfer_total, amount_paid))
@@ -567,6 +626,10 @@ class IndividualAccountingController(ProgramAccountingController):
 
     @transaction.atomic
     def set_finaid_params(self, dollar_amount, discount_percent):
+        #   Serialize with concurrent calls for this user so that only one
+        #   request and grant get created.
+        lock_row(self.user)
+
         #   Get the user's financial aid request or create one if it doesn't exist
         requests = FinancialAidRequest.objects.filter(user=self.user, program=self.program)
         if requests.exists():
@@ -575,7 +638,7 @@ class IndividualAccountingController(ProgramAccountingController):
             request = FinancialAidRequest.objects.create(user=self.user, program=self.program, extra_explaination='Request automatically generated by accounting system')
 
         #   Create or modify a corresponding grant with the discount set to 100%
-        (grant, created) = FinancialAidGrant.objects.get_or_create(request=request)
+        (grant, created) = get_or_create_locked(FinancialAidGrant, self.user, request=request)
         if dollar_amount:
             grant.amount_max_dec = Decimal('%.2f' % dollar_amount)
         grant.percent = discount_percent
@@ -623,7 +686,8 @@ class IndividualAccountingController(ProgramAccountingController):
                 discount_aid_amount = (Decimal('0.01') * latest_grant.percent) * (amount_requested - amount_siblingdiscount - aid_amount)
                 aid_amount += discount_aid_amount
 
-        return aid_amount
+        # Round to the nearest cent
+        return aid_amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
     def amount_donation(self):
         lit = self.donation_lineitemtype()

@@ -75,8 +75,6 @@ class ArchiveClassAdmin(admin.ModelAdmin):
 admin_site.register(ArchiveClass, ArchiveClassAdmin)
 
 class ProgramAdmin(admin.ModelAdmin):
-    class Media:
-        css = { 'all': ( 'styles/admin.css', ) }
     list_display = ('id', 'name', 'url', 'director_email', 'grade_min', 'grade_max',)
     filter_horizontal = ('program_modules', 'class_categories', 'flag_types',)
     search_fields = ('name', )
@@ -386,12 +384,13 @@ admin_site.register(StudentAppResponse, Admin_StudentAppResponse)
 class Admin_StudentAppReview(admin.ModelAdmin):
     list_display = (
         'reviewer',
+        'class_subject',
         'date',
         'score',
         'comments',
     )
     search_fields = default_user_search('reviewer')
-    list_filter = ('date',)
+    list_filter = ('date', 'class_subject__parent_program')
 admin_site.register(StudentAppReview, Admin_StudentAppReview)
 
 class ClassFlagTypeAdmin(admin.ModelAdmin):
