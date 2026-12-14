@@ -34,7 +34,6 @@ Learning Unlimited, Inc.
 """
 
 import json
-from django.db import IntegrityError
 
 from django.forms import formset_factory
 from django.http import HttpResponseBadRequest, HttpResponse
@@ -136,11 +135,7 @@ class ResourceModule(ProgramModuleObj):
                         return (HttpResponseBadRequest('Invalid or missing timeslot ID.'), {})
                 form = TimeslotForm(data, auto_id="timeslot_%s", program = prog)
                 if form.is_valid():
-                    try:
-                        controller.add_or_edit_timeslot(form)
-                    except IntegrityError:
-                        form.add_error(None, 'This timeslot was just created by another request. Please refresh and try again.')
-                        context['timeslot_form'] = form
+                    controller.add_or_edit_timeslot(form)
                 else:
                     context['timeslot_form'] = form
 
@@ -315,8 +310,8 @@ class ResourceModule(ProgramModuleObj):
                     start = orig_timeslot.start + time_delta,
                     end   = orig_timeslot.end + time_delta,
                 )
-                #   Save the new timeslot only if it doesn't duplicate an existing one
-                if import_mode == 'save' and not Event.objects.filter(program=new_timeslot.program, start=new_timeslot.start, end=new_timeslot.end).exists() and str(orig_timeslot.id) in to_import:
+                #   Save the new timeslot only if it doesn't duplicate an existing one of the same type
+                if import_mode == 'save' and not Event.objects.filter(program=new_timeslot.program, start=new_timeslot.start, end=new_timeslot.end, event_type=new_timeslot.event_type).exists() and str(orig_timeslot.id) in to_import:
                     new_timeslot.save()
                 else:
                     new_timeslot.old_id = orig_timeslot.id

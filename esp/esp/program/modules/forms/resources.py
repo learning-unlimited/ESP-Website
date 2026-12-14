@@ -55,41 +55,33 @@ class TimeslotForm(forms.Form):
         hours = cleaned_data.get('hours')
         minutes = cleaned_data.get('minutes')
         if start is not None and hours is not None and minutes is not None:
-            end = start + timedelta(hours=hours, minutes=minutes)
-
-            if cleaned_data.get('openclass'):
-                slot_event_type = EventType.get_from_desc("Open Class Time Block")
-            elif cleaned_data.get('compulsory'):
-                slot_event_type = EventType.get_from_desc("Compulsory")
-            else:
-                slot_event_type = EventType.get_from_desc("Class Time Block")
-
             duplicates = Event.objects.filter(
                 program=self.program,
                 start=start,
-                end=end,
-                event_type=slot_event_type,
+                end=start + timedelta(hours=hours, minutes=minutes),
+                event_type=self.get_event_type(),
             )
-            existing_id = cleaned_data.get('id')
-            if existing_id:
-                duplicates = duplicates.exclude(pk=existing_id)
-
+            # Don't flag the timeslot being edited as a duplicate of itself
+            if cleaned_data.get('id') is not None:
+                duplicates = duplicates.exclude(pk=cleaned_data['id'])
             if duplicates.exists():
-                raise forms.ValidationError("A timeslot with these start and end times already exists.")
-
+                raise forms.ValidationError("A timeslot of this type with these start and end times already exists.")
         return cleaned_data
+
+    def get_event_type(self):
+        if self.cleaned_data.get('openclass'):
+            return EventType.get_from_desc("Open Class Time Block")
+        elif self.cleaned_data.get('compulsory'):
+            return EventType.get_from_desc("Compulsory")
+        else:
+            return EventType.get_from_desc("Class Time Block")    # default event type for now
 
     def save_timeslot(self, program, slot):
         slot.short_description = self.cleaned_data['name']
         slot.description = self.cleaned_data['description']
         slot.start = self.cleaned_data['start']
         slot.end = slot.start + timedelta(hours=self.cleaned_data['hours'], minutes=self.cleaned_data['minutes'])
-        if self.cleaned_data['openclass']:
-            slot.event_type = EventType.get_from_desc("Open Class Time Block")
-        elif self.cleaned_data['compulsory']:
-            slot.event_type = EventType.get_from_desc("Compulsory")
-        else:
-            slot.event_type = EventType.get_from_desc("Class Time Block")    # default event type for now
+        slot.event_type = self.get_event_type()
         slot.group = self.cleaned_data['group']
         slot.program = program
         slot.save()
