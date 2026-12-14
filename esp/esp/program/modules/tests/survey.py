@@ -40,6 +40,7 @@ from esp.program.tests import ProgramFrameworkTest
 from esp.survey.models import Survey, SurveyCompletion, Question, QuestionType, SurveyResponse, Answer
 from esp.users.models import Record, RecordType
 
+import datetime
 import importlib
 import random
 import re
@@ -195,11 +196,16 @@ class SurveyTest(ProgramFrameworkTest):
         response = self.client.get(f'{url}?sec={sec.id}&survey_id={first.id}')
         self.assertTrue(response.context['completed'])
 
-        #   The second survey can still be filled out and is then completed too
-        response = self.client.post(f'{url}?general&survey_id={second.id}', {f'question_{second_general.id}': 'Yes'})
+        #   The second survey can still be filled out and is then completed too;
+        #   the review caches are cleared again once each submission commits
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            response = self.client.post(f'{url}?general&survey_id={second.id}', {f'question_{second_general.id}': 'Yes'})
         self.assertTrue(response.context['submitted'])
-        response = self.client.post(f'{url}?sec={sec.id}&survey_id={second.id}', {f'question_{second_perclass.id}_{sec.id}': 'Yes'})
+        self.assertEqual(len(callbacks), 1)
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            response = self.client.post(f'{url}?sec={sec.id}&survey_id={second.id}', {f'question_{second_perclass.id}_{sec.id}': 'Yes'})
         self.assertTrue(response.context['submitted'])
+        self.assertEqual(len(callbacks), 1)
         self.assertEqual(SurveyCompletion.objects.filter(user=student).count(), 4)
         self.assertEqual(Record.objects.filter(user=student, event__name='student_survey', program=self.program).count(), 1)
 
@@ -215,6 +221,9 @@ class SurveyTest(ProgramFrameworkTest):
         Record.objects.create(user=student, event=RecordType.objects.get(name='student_survey'), program=self.program)
         Record.objects.create(user=student, event=RecordType.objects.get(name='student_survey'), program=self.program)
         Record.objects.create(user=teacher, event=RecordType.objects.get(name='teacher_survey'), program=self.program)
+        #   A record dated in the future doesn't count as completed yet
+        Record.objects.create(user=other_student, event=RecordType.objects.get(name='student_survey'), program=self.program,
+                              time=datetime.datetime.now() + datetime.timedelta(days=1))
         survey_completed = RegistrationType.objects.get_or_create(name='SurveyCompleted', category='student')[0]
         StudentRegistration.objects.create(user=other_student, section=sec, relationship=survey_completed)
         SurveyCompletion.objects.all().delete()
@@ -224,6 +233,7 @@ class SurveyTest(ProgramFrameworkTest):
         for survey in learn_surveys:
             self.assertTrue(SurveyCompletion.user_completed(student, survey))
             self.assertTrue(SurveyCompletion.user_completed(other_student, survey, sec))
+            self.assertFalse(SurveyCompletion.user_completed(other_student, survey))
             self.assertFalse(SurveyCompletion.user_completed(teacher, survey))
         self.assertTrue(SurveyCompletion.user_completed(teacher, teach_survey))
         self.assertFalse(SurveyCompletion.user_completed(student, teach_survey))
