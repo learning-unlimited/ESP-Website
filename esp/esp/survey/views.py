@@ -134,7 +134,7 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
                                 StudentRegistration.objects.create(user=user, section=section, relationship=survey_completed)
 
                             answers = response.set_answers(request.POST, save=True)
-                            transaction.on_commit(lambda: invalidate_answer_caches(answers))
+                            transaction.on_commit(lambda: invalidate_answer_caches(answers), robust=True)
                             submitted = True
                         else:
                             completed = True
@@ -163,7 +163,7 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
                             Record.objects.create(user=user, event=rt, program=prog, time=datetime.datetime.now())
 
                         answers = response.set_answers(request.POST, save=True)
-                        transaction.on_commit(lambda: invalidate_answer_caches(answers))
+                        transaction.on_commit(lambda: invalidate_answer_caches(answers), robust=True)
                         submitted = True
                     else:
                         completed = True
