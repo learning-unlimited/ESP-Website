@@ -45,6 +45,7 @@ from django.contrib.contenttypes.models import ContentType
 from esp.users.models import ESPUser, Record, RecordType, admin_required
 from esp.program.models import Program, ClassCategories, ClassSubject, StudentRegistration, RegistrationType, ClassSection
 from esp.survey.models import Question, Survey, SurveyCompletion, SurveyResponse, Answer
+from esp.survey.templatetags.survey import invalidate_answer_caches
 from esp.utils.web import render_to_response
 from esp.utils.latex import render_to_latex
 from esp.program.modules.base import needs_admin
@@ -132,7 +133,8 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
                             if not StudentRegistration.objects.filter(user=user, section=section, relationship=survey_completed).exists():
                                 StudentRegistration.objects.create(user=user, section=section, relationship=survey_completed)
 
-                            response.set_answers(request.POST, save=True)
+                            answers = response.set_answers(request.POST, save=True)
+                            transaction.on_commit(lambda: invalidate_answer_caches(answers))
                             submitted = True
                         else:
                             completed = True
@@ -160,7 +162,8 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
                             rt = RecordType.objects.get(name=event)
                             Record.objects.create(user=user, event=rt, program=prog, time=datetime.datetime.now())
 
-                        response.set_answers(request.POST, save=True)
+                        answers = response.set_answers(request.POST, save=True)
+                        transaction.on_commit(lambda: invalidate_answer_caches(answers))
                         submitted = True
                     else:
                         completed = True
