@@ -14,34 +14,80 @@ CSS = """
    PICTURE a map of the checklist, one cell per line coloured by status
    COLOUR pale pink ground, ink, teal for lines to review, claret for failures
    TYPE Libre Franklin 800 + Libre Franklin
-   LAYOUT title and tally across the top, map full width, then the checklist */
+   LAYOUT title and tally (which filters) across the top; a section list on the left
+     and one section at a time on the right, its lines folded until opened; on a
+     phone the section list becomes a scrolling strip above the lines */
 :root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f3ebe7);--soft:light-dark(#5c504b,#b9aca6);--card:light-dark(#fff6f2,#2a201c);--rule:light-dark(#e8c2b8,#4a3a33);--teal:light-dark(#0d7680,#4fb3bc);--claret:light-dark(#990f3d,#f0628f);--grey:light-dark(#c9b5ae,#5a4a44)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 'Libre Franklin',system-ui,sans-serif;margin:0;overflow-x:clip}
 .band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:1240px;margin:0 auto}
 h1{font-weight:800;font-size:clamp(32px,5vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px}
-h2{font-weight:800;font-size:26px;letter-spacing:-.01em;margin:40px 0 4px;border-top:2px solid var(--ink);padding-top:10px}
+h2{font-weight:800;font-size:26px;line-height:1.15;letter-spacing:-.01em;margin:0}
 h3{font-size:19px;margin:0}
 .theme{font-size:14px;font-weight:600;color:var(--teal);margin-left:6px;white-space:nowrap}
 .meta{color:var(--soft);margin:0}
-.tally{display:flex;flex-wrap:wrap;gap:8px 28px;margin:20px 0 4px}
-.tally b{font-size:32px;font-weight:800;display:block;line-height:1}
-.tally span{font-size:14px;color:var(--soft)}
-.map{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px 18px;margin-top:18px}
-.map h4{font-size:13px;margin:0 0 4px;font-weight:600}
-.cells{display:flex;flex-wrap:wrap;gap:3px}
-.cells a{width:14px;height:14px;border-radius:2px;display:block}
-.s-review{background:var(--teal)}.s-failed{background:var(--claret)}.s-manual{background:var(--grey)}
-.key{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--soft);margin-top:14px}
-.key i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
-.line{display:flex;gap:10px;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--rule)}
+.runs{color:var(--soft);font-size:14px;margin-top:4px}
+.runs summary{cursor:pointer}
+.runs ul{margin:4px 0 0;padding-left:20px}
+.tally{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 4px}
+.tally button{font:inherit;text-align:left;color:var(--ink);background:transparent;border:1px solid var(--rule);border-radius:6px;padding:8px 14px;cursor:pointer;min-width:7.5em}
+.tally button:hover{border-color:var(--ink)}
+.tally button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tally b{font-size:30px;font-weight:800;display:block;line-height:1.05}
+.tally span{font-size:14px}
+.tally i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);gap:20px 32px;margin-top:24px}
+@media(min-width:900px){.layout{grid-template-columns:260px minmax(0,1fr)}}
+.side{display:flex;flex-direction:column;gap:2px;align-self:start}
+@media(min-width:900px){.side{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;padding-right:4px}}
+.side h5{font-size:13px;font-weight:600;color:var(--soft);margin:14px 0 4px}
+.side button{font:inherit;font-size:15px;text-align:left;color:var(--ink);background:transparent;border:0;border-left:3px solid transparent;padding:6px 8px;cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:baseline;border-radius:0 4px 4px 0}
+.side button:hover{background:var(--card)}
+.side button[aria-current=true]{border-left-color:var(--ink);background:var(--card);font-weight:700}
+.side button.none{opacity:.45}
+.mini{display:flex;gap:6px;font-size:13px;font-weight:700;flex:none;font-variant-numeric:tabular-nums}
+.mini .f{color:var(--claret)}.mini .r{color:var(--teal)}.mini .m{color:var(--soft)}
+@media(max-width:899px){.side{flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:6px;border-bottom:1px solid var(--rule)}.side h5{display:none}.side button{flex:none;border:1px solid var(--rule);border-radius:4px;padding:6px 10px;white-space:nowrap}.side button[aria-current=true]{border-color:var(--ink)}}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:2;background:var(--bg);display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 0 10px;border-bottom:2px solid var(--ink);margin-bottom:12px}
+.bar input{font:inherit;font-size:16px;flex:1 1 14em;padding:7px 10px;border:1px solid var(--soft);border-radius:4px;background:var(--card);color:var(--ink)}
+.bar button{font:inherit;font-size:14px;padding:6px 12px;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:4px;cursor:pointer}
+#showing{font-size:14px;color:var(--soft);flex-basis:100%}
+.sec h2,.view>h2{margin-bottom:2px}
+.sec .meta{margin-bottom:10px}
+.row{border-bottom:1px solid var(--rule);scroll-margin-top:110px}
+.row>summary,div.row{display:flex;gap:10px;align-items:baseline;padding:7px 0 7px calc(var(--d,0)*20px)}
+.row>summary{cursor:pointer;list-style:none}
+.row>summary::-webkit-details-marker{display:none}
+.row>summary::before,div.row::before{content:'';flex:none;width:12px}
+.row>summary::before{content:'\\25B8';font-size:13px;color:var(--soft);transition:transform .15s}
+.row[open]>summary::before{transform:rotate(90deg)}
+.row>summary:hover .txt{text-decoration:underline}
+.row.d0 .txt{font-weight:700}
+.row.ctx{opacity:.55}
+.txt{flex:1}
+.cnt{font-size:13px;color:var(--soft);white-space:nowrap;flex:none}
+.cards{padding:0 0 10px calc(var(--d,0)*20px + 22px)}
 .chip{font-size:13px;font-weight:600;padding:1px 8px;border-radius:3px;color:#fff;white-space:nowrap;flex:none}
 .chip.s-manual{color:var(--ink)}
-.line a{color:inherit}
-.card{background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:16px;margin:10px 0 18px}
+.s-review{background:var(--teal)}.s-failed{background:var(--claret)}.s-manual{background:var(--grey)}
+.empty{color:var(--soft);padding:24px 0}
+.attn{background:var(--card);border:1px solid var(--rule);border-left:4px solid var(--claret);border-radius:6px;padding:14px 16px;margin:14px 0 22px}
+.attn ul{margin:8px 0 0;padding-left:20px}
+.attn a{color:inherit}
+.attn .detail{margin-left:4px}
+.map{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px 18px;margin-top:12px}
+.map h4{font-size:13px;margin:0 0 4px;font-weight:600}
+.map h4 a{color:inherit;text-decoration:none}
+.map h4 a:hover{text-decoration:underline}
+.cells{display:flex;flex-wrap:wrap;gap:3px}
+.cells a{width:14px;height:14px;border-radius:2px;display:block}
+.key{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--soft);margin-top:14px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:16px;margin:6px 0 12px}
 .card ul{margin:8px 0;padding-left:0;list-style:none}
 .card li{padding:2px 0}
 .ok{color:var(--teal);font-weight:700}.bad{color:var(--claret);font-weight:700}
@@ -57,8 +103,9 @@ figcaption code{color:var(--soft);font-size:13px;overflow-wrap:anywhere}
 .card>.tabs:first-child{margin-top:0}
 .tabs button{font:inherit;font-size:14px;font-weight:600;padding:6px 14px;border:1px solid transparent;border-bottom:none;background:transparent;color:var(--soft);border-radius:4px 4px 0 0;cursor:pointer;margin-bottom:-1px}
 .tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);border-color:var(--rule)}
-.tabs button:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
 details pre{overflow-x:auto;font-size:13px;background:var(--bg);padding:10px}
+@media(max-width:600px){.bar{gap:6px}.bar input{flex:1 1 0}.bar button{padding:6px 8px;font-size:13px}.cards{padding-left:0}.row>summary,div.row{padding-left:calc(var(--d,0)*10px)}.cnt{display:none}}
 """
 
 SCRIPT = """{
@@ -87,6 +134,94 @@ for (const list of document.querySelectorAll('.tabs')) {
     if (e.key === 'ArrowLeft') pick(tabs[(i - 1 + tabs.length) % tabs.length]);
   });
 }
+// Sections, status filter and search
+const rows = [...document.querySelectorAll('.row')];
+const secs = [...document.querySelectorAll('.sec')];
+const navs = [...document.querySelectorAll('.side [data-view]')];
+const filters = [...document.querySelectorAll('[data-filter]')];
+const q = document.getElementById('q');
+const main = document.getElementById('main');
+const overview = document.getElementById('v-overview');
+const empty = document.getElementById('empty');
+const showing = document.getElementById('showing');
+const NAMES = {failed: 'failed', review: 'to review', manual: 'still by hand'};
+let view = 'overview', status = 'all';
+const shownView = () => {
+  const term = q.value.trim();
+  if (term) return 'all';
+  return view === 'overview' && status !== 'all' ? 'all' : view;
+};
+const apply = () => {
+  const term = q.value.trim().toLowerCase();
+  const filtering = status !== 'all' || !!term;
+  const v = shownView();
+  const match = new Set(), ctx = new Set();
+  for (const r of rows) {
+    if ((status === 'all' || r.dataset.status === status) && (!term || r.dataset.q.includes(term))) {
+      match.add(r.id);
+      for (const a of r.dataset.anc.split(' ')) if (a) ctx.add(a);
+    }
+  }
+  const secHas = new Set();
+  let n = 0;
+  for (const r of rows) {
+    const on = match.has(r.id) || ctx.has(r.id);
+    r.hidden = !on;
+    r.classList.toggle('ctx', filtering && !match.has(r.id));
+    if (on) secHas.add(r.dataset.sec);
+    if (match.has(r.id) && (v === 'all' || v === r.dataset.sec)) n++;
+  }
+  let any = false;
+  for (const s of secs) {
+    const on = (v === 'all' || v === s.dataset.sec) && secHas.has(s.dataset.sec);
+    s.hidden = !on;
+    any = any || on;
+  }
+  overview.hidden = v !== 'overview';
+  empty.hidden = any || v === 'overview';
+  for (const b of navs) {
+    b.setAttribute('aria-current', b.dataset.view === v ? 'true' : 'false');
+    if (b.dataset.sec) b.classList.toggle('none', filtering && !secHas.has(b.dataset.view));
+  }
+  for (const f of filters) f.setAttribute('aria-pressed', f.dataset.filter === status ? 'true' : 'false');
+  const what = (status === 'all' ? '' : NAMES[status] + ' ') + (n === 1 ? 'line' : 'lines');
+  const where = v === 'all' ? 'in all sections' : 'in this section';
+  showing.textContent = v === 'overview' ? 'Pick a section, a status above, or search.'
+    : `${n} ${what} ${where}` + (term ? ` matching \\u201c${q.value.trim()}\\u201d` : '') + '.';
+};
+const toTop = () => { const y = main.getBoundingClientRect().top + window.scrollY - 8; if (window.scrollY > y) window.scrollTo(0, y); };
+const route = () => {
+  const h = decodeURIComponent(location.hash.slice(1)) || 'overview';
+  if (h === 'overview' || h === 'all') { view = h; apply(); toTop(); return; }
+  const el = document.getElementById(h);
+  if (!el || !el.classList.contains('row')) { apply(); return; }
+  view = el.dataset.sec;
+  if (el.dataset.depth !== '0') {
+    if (!((status === 'all' || el.dataset.status === status) && el.dataset.q.includes(q.value.trim().toLowerCase()))) { status = 'all'; q.value = ''; }
+    apply();
+    if (el.tagName === 'DETAILS') el.open = true;
+    el.scrollIntoView({block: 'start'});
+  } else { apply(); toTop(); }
+};
+for (const b of navs) b.addEventListener('click', () => {
+  q.value = '';
+  if (location.hash === '#' + b.dataset.view) route(); else location.hash = b.dataset.view;
+});
+// The tally counts the whole checklist, so picking a status shows it across all sections
+for (const f of filters) f.addEventListener('click', () => {
+  status = f.dataset.filter;
+  if (status !== 'all' && view !== 'all') { view = 'all'; history.replaceState(null, '', '#all'); }
+  apply(); toTop();
+});
+q.addEventListener('input', apply);
+document.getElementById('open-all').addEventListener('click', () => {
+  for (const d of main.querySelectorAll('.sec:not([hidden]) details.row:not([hidden])')) d.open = true;
+});
+document.getElementById('close-all').addEventListener('click', () => {
+  for (const d of main.querySelectorAll('.sec:not([hidden]) details.row')) d.open = false;
+});
+window.addEventListener('hashchange', route);
+route();
 }"""
 
 
@@ -105,6 +240,14 @@ def heading(title, line_text, extra=''):
     """The card's title, left out when it only repeats the checklist line above it."""
     shown = esc(title) if title != line_text else ''
     return f'<h3>{shown}{extra}</h3>' if shown or extra else ''
+
+
+def short(text, n=40):
+    """A section's name for the section list: the part before a colon, or the start of the text."""
+    if len(text) <= n:
+        return text
+    head = text.split(':')[0]
+    return head if len(head) <= n else text[:n - 1].rstrip() + '…'
 
 
 # The (run time, code) most results came from; set by write_report so re-run cards can say so
@@ -161,6 +304,22 @@ def theme_tabs(runs, line_text):
             f'<div class="tabs" role="tablist" aria-label="Theme">{tabs}</div>{panels}</div>')
 
 
+def row(l, st, anc, sec, runs_by_scenario):
+    """One checklist line; a line with runs folds open to show them, and starts open if it failed."""
+    runs = [r for rs in runs_by_scenario for r in rs]
+    attrs = (f'id="{l["id"]}" class="row d{l["depth"]}" style="--d:{l["depth"]}" data-depth="{l["depth"]}" '
+             f'data-status="{st}" data-sec="{sec}" data-anc="{" ".join(anc)}" '
+             f'data-q="{esc(" ".join([l["text"]] + [r["title"] for r in runs]).lower())}"')
+    head = f'<span class="chip s-{st}">{STATUS_TEXT[st]}</span><span class="txt">{esc(l["text"])}</span>'
+    if not runs:
+        return f'<div {attrs}>{head}</div>'
+    shots = sum(len(r['steps']) for r in runs)
+    count = (f'{len(runs)} runs' if len(runs) > 1 else '1 run') + (f' · {shots} shots' if shots else '')
+    cards = ''.join(theme_tabs(rs, l['text']) if len(rs) > 1 else card(rs[0], l['text']) for rs in runs_by_scenario)
+    return (f'<details {attrs}{" open" if st == "failed" else ""}><summary>{head}<span class="cnt">{count}</span>'
+            f'</summary><div class="cards">{cards}</div></details>')
+
+
 def write_report(data, path):
     global _MAIN_RUN
     results = data['results']
@@ -173,55 +332,91 @@ def write_report(data, path):
     for r in results:
         first_line.setdefault(r['lines'][0], []).append(r)
 
-    # The map: one block per top-level checklist line, one cell per line under it
-    blocks, current = [], None
+    # One section per top-level checklist line, holding the lines under it
+    sections, stack = [], []
     for l in lines:
         if l['depth'] == 0:
-            current = {'line': l, 'cells': []}
-            blocks.append(current)
-        current['cells'].append(l)
-    cells = ''.join(
-        f'<div><h4>{esc(b["line"]["text"][:48])}</h4><div class="cells">'
-        + ''.join(f'<a class="s-{status[c["id"]]}" href="#{c["id"]}" title="{esc(c["text"][:80])}: '
-                  f'{STATUS_TEXT[status[c["id"]]]}"></a>' for c in b['cells']) + '</div></div>'
-        for b in blocks)
-
-    body, group = [], None
-    for l in lines:
-        if l['group'] != group:
-            group = l['group']
-            body.append(f'<h2>{esc(group)}</h2>')
-        st = status[l['id']]
-        pad = 18 * l['depth']
-        weight = ';font-weight:700' if l['depth'] == 0 else ''
-        body.append(f'<div class="line" id="{l["id"]}" style="padding-left:{pad}px{weight}">'
-                    f'<span class="chip s-{st}">{STATUS_TEXT[st]}</span><span>{esc(l["text"])}</span></div>')
+            sections.append({'line': l, 'rows': [], 'counts': Counter(), 'lines': []})
+        sec = sections[-1]
+        stack = stack[:l['depth']]
         by_scenario = {}
         for r in first_line.get(l['id'], []):
             by_scenario.setdefault(r.get('scenario', r['id']), []).append(r)
-        for runs in by_scenario.values():
-            body.append(theme_tabs(runs, l['text']) if len(runs) > 1 else card(runs[0], l['text']))
+        sec['rows'].append(row(l, status[l['id']], [a['id'] for a in stack], sec['line']['id'],
+                               list(by_scenario.values())))
+        sec['counts'][status[l['id']]] += 1
+        sec['lines'].append(l)
+        stack.append(l)
+
+    def mini(c):
+        return ('<span class="mini">' + ''.join(
+            f'<span class="{k[0]}" title="{c[k]} {STATUS_TEXT[k].lower()}">{c[k]}</span>'
+            for k in ('failed', 'review', 'manual') if c[k]) + '</span>')
+
+    side, group = [], None
+    for s in sections:
+        if s['line']['group'] != group:
+            group = s['line']['group']
+            side.append(f'<h5>{esc(group)}</h5>')
+        sid = s['line']['id']
+        side.append(f'<button type="button" data-view="{sid}" data-sec="1" title="{esc(s["line"]["text"])}">'
+                    f'<span>{esc(short(s["line"]["text"]))}</span>{mini(s["counts"])}</button>')
+
+    body = []
+    for s in sections:
+        n = len(s['lines'])
+        body.append(f'<section class="sec" data-sec="{s["line"]["id"]}" hidden><h2>{esc(s["line"]["text"])}</h2>'
+                    f'<p class="meta">{esc(s["line"]["group"])} · {n} {"line" if n == 1 else "lines"}</p>'
+                    + ''.join(s['rows']) + '</section>')
+
+    # The overview: what failed, then a map of the checklist, one block per section
+    sec_of = {l['id']: s for s in sections for l in s['lines']}
+    failed = [l for l in lines if status[l['id']] == 'failed']
+    attn = ('<div class="attn"><b>Failed lines</b><ul>' + ''.join(
+        f'<li><a href="#{l["id"]}">{esc(l["text"])}</a><span class="detail">{esc(short(sec_of[l["id"]]["line"]["text"]))}'
+        f'</span></li>' for l in failed) + '</ul></div>') if failed else '<div class="attn">No line failed.</div>'
+    cells = ''.join(
+        f'<div><h4><a href="#{s["line"]["id"]}">{esc(short(s["line"]["text"], 48))}</a></h4><div class="cells">'
+        + ''.join(f'<a class="s-{status[c["id"]]}" href="#{c["id"]}" title="{esc(c["text"][:80])}: '
+                  f'{STATUS_TEXT[status[c["id"]]]}"></a>' for c in s['lines']) + '</div></div>'
+        for s in sections)
 
     code = f' · code {esc(data["code"])}' if data.get('code') else ''
     when = f"Run {esc(data['generated_at'])} against {esc(data['base_url'])}{code}."
+    runs = ''
     if _MAIN_RUN:
-        when = ('Results from several runs against a local seeded copy: '
-                + '; '.join(f'{n} run {esc(at)} against code {esc(c)}'
-                            for (at, c), n in sorted(run_counts.items(), key=lambda kv: kv[0][0] or '')) + '. '
-                'Cards from a later run say so.')
+        when = (f'Results from {len(results)} scenario runs against a local seeded copy, most run {esc(_MAIN_RUN[0])} '
+                f'against code {esc(_MAIN_RUN[1])}; cards from a later run say so.')
+        runs = ('<details class="runs"><summary>Which runs</summary><ul>' + ''.join(
+            f'<li>{n} run {esc(at)} against code {esc(c)}</li>'
+            for (at, c), n in sorted(run_counts.items(), key=lambda kv: kv[0][0] or '')) + '</ul></details>')
+    tally = ''.join(
+        f'<button type="button" data-filter="{k}" aria-pressed="{"true" if k == "all" else "false"}">'
+        f'<b>{n}</b><span>{"<i class=s-" + k + "></i>" if k != "all" else ""}{label}</span></button>'
+        for k, n, label in (('all', len(lines), 'all lines'), ('failed', counts['failed'], 'failed'),
+                            ('review', counts['review'], 'to review'), ('manual', counts['manual'], 'still by hand')))
     page = f"""<title>Release Screenshots</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="claude:search" content="A release sign-off sheet for the ESP website: the manual release checklist, each line marked for review, failed or still to check by hand, with the screenshots and database checks a scripted browser run took for it. Like a QA test report or screenshot gallery.">
+<meta name="claude:search" content="A release sign-off sheet for the ESP website: the manual release checklist, split into sections with a status filter and search, each line marked for review, failed or still to check by hand and folding open to the screenshots and database checks a scripted browser run took for it. Like a QA test report or screenshot gallery.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
 <style>{CSS}</style>
 <div class="band"><div class="wrap">
 <h1>Release screenshots</h1>
-<p class="meta">{when} Each covered line has the run's screenshots and checks, with a tab per theme for pages each theme draws differently; grey lines still need a person.</p>
-<div class="tally"><div><b>{counts['review']}</b><span>lines to review</span></div><div><b>{counts['failed']}</b><span>failed</span></div><div><b>{counts['manual']}</b><span>still by hand</span></div><div><b>{len(results)}</b><span>scenario runs</span></div></div>
+<p class="meta">{when} Open a line to see the run's screenshots and checks, with a tab per theme for pages each theme draws differently; grey lines still need a person.</p>
+{runs}
+<div class="tally" role="group" aria-label="Show lines">{tally}</div>
+<div class="layout">
+<nav class="side" aria-label="Sections"><button type="button" data-view="overview">Overview</button><button type="button" data-view="all"><span>All sections</span>{mini(counts)}</button>{''.join(side)}</nav>
+<main id="main">
+<div class="bar"><input id="q" type="search" placeholder="Search every line" aria-label="Search checklist lines"><button type="button" id="open-all">Open all</button><button type="button" id="close-all">Close all</button><span id="showing" aria-live="polite"></span></div>
+<section class="view" id="v-overview"><h2>Overview</h2>{attn}
 <div class="key"><span><i class="s-review"></i>Screenshots to review</span><span><i class="s-failed"></i>A check failed or the scenario stopped</span><span><i class="s-manual"></i>Not covered: check by hand</span></div>
-<div class="map">{cells}</div>
+<div class="map">{cells}</div></section>
 {''.join(body)}
+<p class="empty" id="empty" hidden>No lines match. Clear the search or pick another status.</p>
+</main>
+</div>
 </div></div>
 <script>{SCRIPT}</script>
 """

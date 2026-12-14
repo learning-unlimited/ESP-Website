@@ -284,7 +284,12 @@ Scenarios so far cover user accounts and login, and program initial setup.
    check failed or the scenario stopped with an error, shown with its
    traceback) or *Review* (all checks passed; the screenshots still need a
    look). The screenshots, not the checks, are the test: the checks only catch
-   what the scenario thought to look for.
+   what the scenario thought to look for. The report opens on an overview of
+   the failed lines and a map of the checklist; the list on the left shows one
+   checklist section at a time, the counts at the top filter lines by status,
+   and the search box searches every section. Click a line to see its
+   screenshots and checks (failed lines start open). A link such as
+   ``report.html#L35`` opens that checklist line.
 
 A scenario is a function in a module listed in ``scenarios/__init__.py``,
 registered with ``@scenario('checklist line', ...)``. Name a line by its text,
