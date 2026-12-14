@@ -1419,6 +1419,17 @@ class ChoiceTagFieldTest(ProgramFrameworkTest):
         form = self._program_form({'catalog_sort_fields': 'category__symbol,-id'})
         self.assertTrue(form.is_valid(), form.errors)
 
+    def test_catalog_sort_fields_rejects_fields_that_do_not_exist(self):
+        for value in ('category__symbol, no_such_field', 'category__no_such_field', '--id'):
+            with self.subTest(catalog_sort_fields=value):
+                form = self._program_form({'catalog_sort_fields': value})
+                self.assertFalse(form.is_valid())
+                self.assertIn('catalog_sort_fields', form.errors)
+
+        form = self._program_form({'catalog_sort_fields':
+                                   'category, -category__symbol, timeblock, -earliest_start, _num_students, id'})
+        self.assertTrue(form.is_valid(), form.errors)
+
 
 class FormattedTagValueTest(SimpleTestCase):
     """

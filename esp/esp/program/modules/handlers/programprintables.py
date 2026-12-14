@@ -38,6 +38,7 @@ from esp.utils.web import render_to_response
 from esp.users.models    import ESPUser, Permission, Record, RecordType
 from esp.program.models  import ClassSubject, ClassSection, StudentRegistration, PrintableJob
 from esp.program.models  import ClassFlagType
+from esp.program.models.class_ import CATALOG_UNSORTABLE_FIELDS, annotate_earliest_start, parse_catalog_sort_fields
 from esp.program.class_status import ClassStatus
 from esp.users.views     import search_for_user
 from esp.users.controllers.usersearch import UserSearchController
@@ -52,6 +53,7 @@ from esp.program.models import VolunteerOffer
 
 from django import forms
 from django.conf import settings
+from django.core.exceptions import FieldError
 from django.http import HttpResponse
 from django.db.models import IntegerField, Case, When, Count
 from django.template import loader
@@ -62,6 +64,7 @@ from django.utils.html import mark_safe
 from datetime import timedelta
 from functools import cmp_to_key
 import collections
+import logging
 import copy
 import csv
 import json
@@ -78,6 +81,8 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from numpy import array_split
+
+logger = logging.getLogger(__name__)
 
 # Define a thread pool for background PDF generation jobs
 # Throttling to 4 concurrent jobs to avoid exhausting server resources
@@ -266,18 +271,11 @@ class ProgramPrintables(ProgramModuleObj):
     def catalog_sort_fields(sort_order):
         """Turn catalog sort fields (the catalog_sort_fields tag, or the admin's
         sort_name_list) into fields this printable can order classes by."""
-        from esp.program.models.class_ import CATALOG_UNSORTABLE_FIELDS
-        fields = []
-        for field in (f.strip() for f in sort_order):
-            name = field.lstrip('-')
-            #   NOTE: Other catalogs can filter by _num_students but this one can't.
-            if not name or name == '_num_students' or name in CATALOG_UNSORTABLE_FIELDS:
-                continue
-            #   Replace time sort fields ('timeblock', and the web catalog's 'earliest_start'
-            #   and its legacy form) with sorting by meeting times start field.
-            if name in ('timeblock', 'earliest_start', 'sections__meeting_times__start'):
-                field = field[:len(field) - len(name)] + 'meeting_times__start'
-            fields.append(field)
+        #   Time sort fields ('timeblock', and the legacy 'sections__meeting_times__start')
+        #   become the web catalog's 'earliest_start', which render_course_catalog() adds.
+        #   NOTE: Other catalogs can filter by _num_students but this one can't.
+        fields = [field for field in parse_catalog_sort_fields(sort_order)
+                  if field.lstrip('-') != '_num_students' and field.lstrip('-') not in CATALOG_UNSORTABLE_FIELDS]
         return fields or ['category']
 
     def render_course_catalog(self, mingrade=None, maxgrade=None, open_only=False, sort_order=None,
@@ -302,9 +300,19 @@ class ProgramPrintables(ProgramModuleObj):
 
         #   Perform sorting based on specified order rules
         sort_order = self.catalog_sort_fields(sort_order)
-        classes = classes.order_by(*sort_order)
+        if any(f.lstrip('-') == 'earliest_start' for f in sort_order):
+            classes = annotate_earliest_start(classes)
+        try:
+            #   Evaluated here, since a bad field after a relation only raises when the SQL is built.
+            classes = list(classes.order_by(*sort_order))
+        except FieldError:
+            #   A field that doesn't exist (e.g. a typo) shouldn't break the catalog.
+            logger.warning("Ignoring catalog sort fields %s for program %s: not all of them can be sorted by.",
+                           sort_order, self.program)
+            sort_order = ['category']
+            classes = list(classes.order_by(*sort_order))
 
-        #   Done after ordering, since it turns the QuerySet into a list
+        #   Done after ordering, since ordering needs the QuerySet
         if open_only:
             classes = [cls for cls in classes if not cls.isFull()]
 
@@ -338,7 +346,7 @@ class ProgramPrintables(ProgramModuleObj):
 
         #   Hack for timeblock sorting (sorting by category is the default)
         template_name = 'catalog_category.tex'
-        if sort_order[0] == 'meeting_times__start':
+        if sort_order[0] == 'earliest_start':
             template_name = 'catalog_timeblock.tex'
             sections = []
             for cls in classes:
