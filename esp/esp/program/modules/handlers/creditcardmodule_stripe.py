@@ -38,6 +38,7 @@ from esp.accounting.models import LineItemType
 from esp.accounting.controllers import ProgramAccountingController, IndividualAccountingController
 from esp.middleware import ESPError
 from esp.middleware.threadlocalrequest import get_current_request
+from django.utils.html import format_html
 from esp.program.modules.handlers.donationmodule import DonationModule
 
 from django.conf import settings
@@ -86,7 +87,7 @@ class CreditCardModule_Stripe(ProgramModuleObj):
         )
 
     def apply_settings(self):
-        #   Rather than using a model in module_ext.*, configure the module
+        #   Rather than using a model in program_settings.*, configure the module
         #   from a Tag (which can be per-program or global), combining the
         #   Tag's specifications with defaults in the code.
         DEFAULTS = {
@@ -120,8 +121,7 @@ class CreditCardModule_Stripe(ProgramModuleObj):
         return self.apply_settings().get(name, default)
 
     def line_item_type(self):
-        (donate_type, created) = LineItemType.objects.get_or_create(program=self.program, text=self.get_setting('donation_text'))
-        return donate_type
+        return LineItemType.get_or_create_for_program(self.program, text=self.get_setting('donation_text'))[0]
 
     def isCompleted(self, user=None):
         """ Whether the user has fully paid for this program. """
@@ -192,11 +192,7 @@ class CreditCardModule_Stripe(ProgramModuleObj):
         #   Note: This could also be created by default for every program,
         #   in the accounting controllers.
         if self.settings['offer_donation']:
-            (lit, created) = LineItemType.objects.get_or_create(
-                text=self.settings['donation_text'],
-                program=self.program,
-                required=False
-            )
+            self.line_item_type()
 
         #   A Stripe account comes with 4 keys, starting with e.g. sk_test_
         #   and followed by a 24 character base64-encoded string.
@@ -229,7 +225,12 @@ class CreditCardModule_Stripe(ProgramModuleObj):
 
         #   Check for setup of module.  This is also required to initialize settings.
         if not self.check_setup():
-            raise ESPError('The site has not yet been properly set up for credit card payments. Administrators should contact the <a href="mailto:{{settings.SUPPORT}}">websupport team</a> to get it set up.', True)
+            raise ESPError(format_html(
+                'The site has not yet been properly set up for credit card'
+                ' payments. Administrators should contact the '
+                '<a href="mailto:{}">websupport team</a> to get it set up.',
+                settings.DEFAULT_EMAIL_ADDRESSES['support'],
+            ), True)
 
         user = request.user
 
@@ -244,7 +245,7 @@ class CreditCardModule_Stripe(ProgramModuleObj):
         sibling_type = iac.default_siblingdiscount_lineitemtype()
         grant_type = iac.default_finaid_lineitemtype()
         offer_donation = self.settings['offer_donation']
-        donate_type = LineItemType.objects.get(program=self.program, text=self.settings['donation_text']) if offer_donation else None
+        donate_type = self.line_item_type() if offer_donation else None
         context['itemizedcosts'] = iac.get_transfers().exclude(line_item__in=[_f for _f in [payment_type, sibling_type, grant_type, donate_type] if _f]).order_by('-line_item__required')
         context['itemizedcosttotal'] = iac.amount_due()
         #   This amount should be formatted as an integer in order to be
@@ -297,11 +298,22 @@ class CreditCardModule_Stripe(ProgramModuleObj):
     def charge_payment(self, request, tl, one, two, module, extra, prog):
         #   Check for setup of module.  This is also required to initialize settings.
         if not self.check_setup():
-            raise ESPError('The site has not yet been properly set up for credit card payments. Administrators should contact the <a href="mailto:{{settings.SUPPORT}}">websupport team to get it set up.', True)
+            raise ESPError(format_html(
+                'The site has not yet been properly set up for credit card'
+                ' payments. Administrators should contact the '
+                '<a href="mailto:{}">websupport team</a> to get it set up.',
+                settings.DEFAULT_EMAIL_ADDRESSES['support'],
+            ), True)
 
         context = {'postdata': request.POST.copy()}
 
         group_name = Tag.getTag('full_group_name') or f'{settings.INSTITUTION_NAME} {settings.ORGANIZATION_SHORT_NAME}'
+        # Stripe rejects the charge if the statement descriptor contains any of
+        # < > \ ' " * (https://docs.stripe.com/get-started/account/statement-descriptors).
+        # Commas are stripped too, to be safe. group_name comes from the
+        # full_group_name Tag or institution settings, which aren't guaranteed to
+        # avoid these, so strip them before truncating to Stripe's 22-character limit.
+        statement_descriptor = re.sub(r'[<>\\\'"*,]', '', group_name)[0:22]
 
         iac = IndividualAccountingController(self.program, request.user)
 
@@ -381,7 +393,7 @@ class CreditCardModule_Stripe(ProgramModuleObj):
                         currency="usd",
                         source=stripe_token,
                         description=f"Payment for {group_name} {prog.niceName()} - {request.user.name()}",
-                        statement_descriptor=group_name[0:22], #stripe limits statement descriptors to 22 characters
+                        statement_descriptor=statement_descriptor,
                         metadata={
                             'ponumber': request.POST.get('ponumber', ''),
                         },
@@ -413,7 +425,7 @@ class CreditCardModule_Stripe(ProgramModuleObj):
 
         #   Render the success page, which doesn't do much except direct back to studentreg.
         context['amount_paid'] = totalcost_dollars
-        context['statement_descriptor'] = group_name[0:22]
+        context['statement_descriptor'] = statement_descriptor
         context['can_confirm'] = self.deadline_met('/Confirm')
         return render_to_response(self.baseDir() + 'success.html', request, context)
 
