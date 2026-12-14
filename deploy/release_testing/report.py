@@ -16,7 +16,7 @@ CSS = """
    TYPE Libre Franklin 800 + Libre Franklin
    LAYOUT title and tally (which filters) across the top; a section list on the left
      and one section at a time on the right, its lines folded until opened; on a
-     phone the section list becomes a scrolling strip above the lines */
+     phone the section list wraps into rows of buttons above the lines */
 :root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f3ebe7);--soft:light-dark(#5c504b,#b9aca6);--card:light-dark(#fff6f2,#2a201c);--rule:light-dark(#e8c2b8,#4a3a33);--teal:light-dark(#0d7680,#4fb3bc);--claret:light-dark(#990f3d,#f0628f);--grey:light-dark(#c9b5ae,#5a4a44)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
@@ -51,7 +51,7 @@ h3{font-size:19px;margin:0}
 .side button.none{opacity:.45}
 .mini{display:flex;gap:6px;font-size:13px;font-weight:700;flex:none;font-variant-numeric:tabular-nums}
 .mini .f{color:var(--claret)}.mini .r{color:var(--teal)}.mini .m{color:var(--soft)}
-@media(max-width:899px){.side{flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:6px;border-bottom:1px solid var(--rule)}.side h5{display:none}.side button{flex:none;border:1px solid var(--rule);border-radius:4px;padding:6px 10px;white-space:nowrap}.side button[aria-current=true]{border-color:var(--ink)}}
+@media(max-width:899px){.side{flex-direction:row;flex-wrap:wrap;gap:6px;padding-bottom:10px;border-bottom:1px solid var(--rule)}.side h5{display:none}.side button{flex:0 1 auto;border:1px solid var(--rule);border-radius:4px;padding:5px 9px;font-size:14px}.side button[aria-current=true]{border-color:var(--ink)}}
 .bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:2;background:var(--bg);display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 0 10px;border-bottom:2px solid var(--ink);margin-bottom:12px}
 .bar input{font:inherit;font-size:16px;flex:1 1 14em;padding:7px 10px;border:1px solid var(--soft);border-radius:4px;background:var(--card);color:var(--ink)}
 .bar button{font:inherit;font-size:14px;padding:6px 12px;border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:4px;cursor:pointer}
