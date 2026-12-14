@@ -38,7 +38,7 @@ Learning Unlimited, Inc.
 from django.contrib import admin
 from django.conf import settings
 from esp.admin import admin_site
-from esp.survey.models import Survey, SurveyResponse, QuestionType, Question, Answer
+from esp.survey.models import Survey, SurveyResponse, SurveyCompletion, QuestionType, Question, Answer
 
 class SurveyAdmin(admin.ModelAdmin):
     list_filter = ('category',)
@@ -49,6 +49,12 @@ class SurveyResponseAdmin(admin.ModelAdmin):
     date_hierarchy = 'time_filled'
     list_filter = ('survey', 'time_filled')
 admin_site.register(SurveyResponse, SurveyResponseAdmin)
+
+class SurveyCompletionAdmin(admin.ModelAdmin):
+    list_display = ('user', 'survey', 'section', 'time')
+    list_filter = ('survey',)
+    search_fields = ('user__username', 'user__first_name', 'user__last_name')
+admin_site.register(SurveyCompletion, SurveyCompletionAdmin)
 
 class QuestionTypeAdmin(admin.ModelAdmin):
     list_display = ('name', '_param_names', 'is_numeric', 'is_countable')
