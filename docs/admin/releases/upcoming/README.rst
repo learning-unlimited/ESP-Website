@@ -108,8 +108,8 @@ field has its own label, and fields with errors are highlighted.
 Navigation Icons
 ================
 
-The "bigpicture" and "droplets" themes now show navigation link icons from
-Bootstrap Icons instead of Glyphicons. When you upgrade, ``manage.py update``
+The "bigpicture" theme now shows navigation link icons from Bootstrap Icons
+instead of Glyphicons. When you upgrade, ``manage.py update``
 converts each saved icon to its closest Bootstrap Icon (for example "home"
 becomes "house" and "cog" becomes "gear"). A few Glyphicons have no close match
 (such as the chess pieces); those links show no icon until you choose a new one.
