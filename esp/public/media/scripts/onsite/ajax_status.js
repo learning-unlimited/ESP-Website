@@ -1269,7 +1269,11 @@ function populate_rooms()
     //  Assign rooms
     for (var i in data.rooms)
     {
-        data.sections[data.rooms[i][0]].rooms = data.rooms[i][1];
+        var sec_id = data.rooms[i][0];
+        if (!data.sections[sec_id])
+            console.warn("Could not find section " + sec_id);
+        else
+            data.sections[sec_id].rooms = data.rooms[i][1];
     }
 }
 
@@ -1398,16 +1402,24 @@ function fetch_all(avoid_catalog, quiet)
     var finished = 0;
     function request(endpoint, handler)
     {
+        //  Schedule the next poll once every request in this batch has settled
+        var settled = false;
+        function settle() {
+            if (settled)
+                return;
+            settled = true;
+            if (current_requests === batch && ++finished === batch.length)
+                schedule_refresh();
+        }
         batch.push($j.ajax({
             url: program_base_url + endpoint,
             dataType: 'json',
             timeout: REQUEST_TIMEOUT_MS,
-            success: handler,
-            //  Schedule the next poll once every request in this batch has settled
-            complete: function () {
-                if (current_requests === batch && ++finished === batch.length)
-                    schedule_refresh();
-            }
+            //  jQuery skips complete if success throws, so settle here too
+            success: function () {
+                try { handler.apply(this, arguments); } finally { settle(); }
+            },
+            complete: settle
         }));
     }
 
