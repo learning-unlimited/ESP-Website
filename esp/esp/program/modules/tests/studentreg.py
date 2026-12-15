@@ -32,7 +32,15 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
-from esp.program.models import FinancialAidRequest, SplashInfo, RegistrationType, StudentRegistration, ProgramModule
+from esp.program.models import (
+    ClassCategories,
+    ClassSubject,
+    FinancialAidRequest,
+    ProgramModule,
+    RegistrationType,
+    SplashInfo,
+    StudentRegistration,
+)
 from esp.accounting.models import FinancialAidGrant, LineItemType, LineItemOptions, Transfer
 from esp.users.models import Permission
 
@@ -44,9 +52,67 @@ from esp.program.controllers.studentclassregmodule import RegistrationTypeContro
 from esp.users.models import ESPUser
 
 from decimal import Decimal
+from html.parser import HTMLParser
 import json
 import random
 import re
+
+
+class _CatalogDivParser(HTMLParser):
+    """Tracks <div> nesting in a catalog HTML fragment or full document."""
+
+    def __init__(self):
+        super().__init__()
+        self.depth = 0
+        self.min_depth = 0
+        self.stack = []
+        self.total_cat_wrappers = 0
+        self.closed_cat_wrappers = 0
+        self.nested_cat_wrappers = 0
+        self.cat_wrappers_in_catalog = 0
+        self.catalog_found = False
+        self.catalog_closed = False
+        self.catalog_depth = 0
+        self.in_catalog = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag != 'div':
+            return
+        attrs_dict = dict(attrs)
+        classes = attrs_dict.get('class', '').split()
+        self.depth += 1
+
+        if attrs_dict.get('id') == 'catalog':
+            self.catalog_found = True
+            self.in_catalog = True
+            self.catalog_depth = 1
+        elif self.in_catalog:
+            self.catalog_depth += 1
+
+        if 'cat_wrapper' in classes:
+            if any('cat_wrapper' in item.get('class', '').split() for item in self.stack):
+                self.nested_cat_wrappers += 1
+            self.total_cat_wrappers += 1
+            if self.in_catalog:
+                self.cat_wrappers_in_catalog += 1
+
+        self.stack.append(attrs_dict)
+
+    def handle_endtag(self, tag):
+        if tag != 'div':
+            return
+        self.depth -= 1
+        if self.depth < self.min_depth:
+            self.min_depth = self.depth
+        popped = self.stack.pop() if self.stack else None
+        if popped and 'cat_wrapper' in popped.get('class', '').split():
+            self.closed_cat_wrappers += 1
+
+        if self.in_catalog:
+            self.catalog_depth -= 1
+            if self.catalog_depth == 0:
+                self.in_catalog = False
+                self.catalog_closed = True
 
 class StudentRegTest(ProgramFrameworkTest):
     def setUp(self, *args, **kwargs):
@@ -348,6 +414,113 @@ class StudentRegTest(ProgramFrameworkTest):
         self.assertIsNotNone(response.context['selected_category'],
             "Context should have selected_category set on a category page")
         self.assertEqual(response.context['selected_category']['id'], cat_id)
+
+    def _assert_catalog_divs_balanced(self, response, expected_wrappers):
+        class_descs = response.context['class_descs']
+        self.assertFalse(
+            class_descs.lstrip().startswith('</div>'),
+            "class_descs must not begin with a stray </div>",
+        )
+
+        frag_parser = _CatalogDivParser()
+        frag_parser.feed(class_descs)
+        frag_parser.close()
+        self.assertEqual(frag_parser.min_depth, 0, "class_descs <div> depth went negative")
+        self.assertEqual(frag_parser.depth, 0, "class_descs has unclosed <div> tags")
+        self.assertEqual(frag_parser.total_cat_wrappers, expected_wrappers)
+        self.assertEqual(frag_parser.closed_cat_wrappers, expected_wrappers)
+        self.assertEqual(frag_parser.nested_cat_wrappers, 0)
+
+        doc_parser = _CatalogDivParser()
+        doc_parser.feed(response.content.decode('utf-8'))
+        doc_parser.close()
+        self.assertTrue(doc_parser.catalog_found, "Full catalog HTML missing #catalog")
+        self.assertTrue(doc_parser.catalog_closed, "#catalog was not properly closed")
+        self.assertFalse(doc_parser.in_catalog, "#catalog remained open at EOF")
+        self.assertEqual(doc_parser.total_cat_wrappers, expected_wrappers)
+        self.assertEqual(doc_parser.cat_wrappers_in_catalog, expected_wrappers)
+        self.assertEqual(doc_parser.closed_cat_wrappers, expected_wrappers)
+        self.assertEqual(doc_parser.nested_cat_wrappers, 0)
+
+    def test_catalog_cat_wrapper_multiple_categories(self):
+        """Catalog with multiple categories emits balanced .cat_wrapper divs inside #catalog."""
+        extra_cat, _ = ClassCategories.objects.get_or_create(
+            category='Category Extra', symbol='Z',
+        )
+        self.program.class_categories.add(extra_cat)
+        extra_cls = ClassSubject.objects.create(
+            title='Extra Category Class',
+            category=extra_cat,
+            parent_program=self.program,
+            grade_min=7,
+            grade_max=12,
+            class_size_max=20,
+            class_info='Extra class description',
+        )
+        extra_cls.makeTeacher(self.teachers[0])
+        sec = extra_cls.add_section(duration=1.0)
+        sec.meeting_times.add(self.timeslots[0])
+        extra_cls.accept()
+
+        classes = ClassSubject.objects.catalog(self.program)
+        expected_categories = len({cls.category_id for cls in classes})
+        self.assertGreaterEqual(expected_categories, 3)
+
+        response = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        self._assert_catalog_divs_balanced(response, expected_categories)
+
+    def test_catalog_cat_wrapper_single_category(self):
+        """Catalog with a single category opens and closes one .cat_wrapper."""
+        only_cat = self.categories[0]
+        ClassSubject.objects.filter(parent_program=self.program).exclude(category=only_cat).delete()
+
+        classes = ClassSubject.objects.catalog(self.program)
+        self.assertGreater(len(classes), 0)
+        self.assertEqual({cls.category_id for cls in classes}, {only_cat.id})
+
+        response = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        self._assert_catalog_divs_balanced(response, 1)
+
+    def test_catalog_cat_wrapper_empty_catalog(self):
+        """Empty catalog emits empty class_descs and no .cat_wrapper or stray </div>."""
+        ClassSubject.objects.filter(parent_program=self.program).delete()
+
+        response = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['class_descs'], '')
+        self._assert_catalog_divs_balanced(response, 0)
+
+    def test_catalog_cat_wrapper_non_category_sort(self):
+        """Non-category catalog sorting emits classes without .cat_wrapper or stray </div>."""
+        Tag.setTag('catalog_sort_fields', target=self.program, value='title')
+
+        classes = ClassSubject.objects.catalog(self.program)
+        self.assertGreater(len(classes), 0)
+
+        response = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context['categories'])
+        self._assert_catalog_divs_balanced(response, 0)
+        for cls in classes:
+            self.assertIn('class_%d' % cls.id, response.context['class_descs'])
+
+    def test_separate_catalog_balanced_divs(self):
+        """Separate catalog mode produces balanced <div> tags on index and category pages."""
+        Tag.setTag('separate_catalog_pages', target=self.program, value='True')
+        classes = ClassSubject.objects.catalog(self.program)
+        self.assertGreater(len(classes), 0)
+        cat_id = classes[0].category_id
+
+        index_resp = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(index_resp.status_code, 200)
+        self.assertEqual(index_resp.context['class_descs'], '')
+        self._assert_catalog_divs_balanced(index_resp, 0)
+
+        cat_resp = self.client.get('/learn/%s/catalog/%s' % (self.program.getUrlBase(), cat_id))
+        self.assertEqual(cat_resp.status_code, 200)
+        self._assert_catalog_divs_balanced(cat_resp, 1)
 
     def test_profile(self):
 
