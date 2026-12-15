@@ -97,6 +97,52 @@ class StudentRegTest(ProgramFrameworkTest):
         for ts in sec.meeting_times.all():
             self.assertContains(response, ts.short_description, status_code=200)
 
+    def test_cancelreg_dereg_scoped_to_program(self):
+        """Cancelling with cancel_button_dereg=True only drops sections in that program (#6328)."""
+        from esp.program.models import Program, ClassSubject, ClassSection
+        from esp.program.modules.program_settings import StudentClassRegModuleInfo
+
+        student = self.students[0]
+        self.assertTrue(self.client.login(username=student.username, password='password'))
+
+        sec_a = self.program.sections()[0]
+        sec_a.preregister_student(student)
+
+        other_program = Program.objects.create(
+            url='OtherProg/2026',
+            name='Other Prog',
+            grade_min=self.program.grade_min,
+            grade_max=self.program.grade_max,
+        )
+        StudentClassRegModuleInfo.objects.create(program=other_program)
+        other_subj = ClassSubject.objects.create(
+            parent_program=other_program,
+            title='Other Program Class',
+            category=self.program.classes()[0].category,
+            class_info='Class in another program',
+            grade_min=other_program.grade_min,
+            grade_max=other_program.grade_max,
+            class_size_max=20,
+            status=10,
+        )
+        other_sec = ClassSection.objects.create(
+            parent_class=other_subj,
+            status=10,
+            max_class_capacity=20,
+        )
+        other_sec.preregister_student(student, overridefull=True)
+        self.assertEqual(list(student.getSections(program=other_program)), [other_sec])
+
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.cancel_button_dereg = True
+        scrmi.save()
+
+        response = self.client.get('/learn/%s/cancelreg' % self.program.getUrlBase())
+        self.assertIn(response.status_code, (200, 302))
+
+        self.assertFalse(student.getSections(program=self.program).exists())
+        self.assertEqual(list(student.getSections(program=other_program)), [other_sec])
+
     def test_mainpage_no_raw_template_comments(self):
         """Template comments must not leak into the rendered main page (#6067)."""
         student = random.choice(self.students)
