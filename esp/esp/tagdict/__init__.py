@@ -453,6 +453,14 @@ all_global_tags = {
         'is_setting': True,
         'field': forms.IntegerField(min_value=1),
     },
+    'onsite_classchange_grid_refresh': {
+        'is_boolean': False,
+        'help_text': 'How often the onsite class changes grid automatically refreshes its data (in seconds). Lower values increase server load, especially when several admins have the grid open.',
+        'default': '30',
+        'category': 'onsite',
+        'is_setting': True,
+        'field': forms.IntegerField(min_value=10),
+    },
     'onsite_show_paid_field': {
         'is_boolean': True,
         'help_text': 'Should the onsite registration form include a "paid in full" checkbox?',
