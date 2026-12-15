@@ -41,6 +41,7 @@ from esp.cal.models import EventType, Event
 from esp.program.models import Program, ClassSection, RegistrationProfile, ScheduleMap, ProgramModule, StudentRegistration, RegistrationType, ClassCategories, ClassSubject, BooleanExpression, ScheduleConstraint, ScheduleTestOccupied, ScheduleTestCategory, ScheduleTestSectionList
 from esp.qsd.models import QuasiStaticData
 from esp.resources.models import Resource, ResourceRequest, ResourceType
+from esp.survey.models import Question, QuestionType
 from esp.users.models import ESPUser, ContactInfo, StudentInfo, TeacherInfo, Permission
 from esp.web.models import NavBarCategory
 from esp.tagdict.models import Tag
@@ -1935,10 +1936,12 @@ class BulkCreateAccountTest(ProgramFrameworkTest):
 class SeedDummyDataTest(TestCase):
     """Tests for the seed_dummy_data management command."""
 
-    def test_seed_dummy_data_creates_programs_and_users(self):
-        """Running seed_dummy_data creates expected programs and users."""
+    @classmethod
+    def setUpTestData(cls):
         call_command('seed_dummy_data', verbosity=0)
 
+    def test_seed_dummy_data_creates_programs_and_users(self):
+        """Running seed_dummy_data creates expected programs and users."""
         # Programs
         for url in ['SplashDev/2026', 'SparkDev/2026']:
             self.assertTrue(
@@ -1960,7 +1963,6 @@ class SeedDummyDataTest(TestCase):
 
     def test_seed_dummy_data_idempotent(self):
         """Running seed_dummy_data twice does not duplicate data."""
-        call_command('seed_dummy_data', verbosity=0)
         count_before = Program.objects.filter(url__in=['SplashDev/2026', 'SparkDev/2026']).count()
 
         call_command('seed_dummy_data', verbosity=0)
@@ -1968,9 +1970,42 @@ class SeedDummyDataTest(TestCase):
 
         self.assertEqual(count_before, count_after, 'Second run should not create duplicate programs')
 
+    def test_seed_dummy_data_opens_deadlines(self):
+        """Seeded programs get open deadlines, so registration pages can be used."""
+        program = Program.objects.get(url='SplashDev/2026')
+        student = ESPUser.objects.get(username='student1')
+        teacher = ESPUser.objects.get(username='teacher1')
+        self.assertTrue(Permission.user_has_perm(student, 'Student/Classes', program))
+        self.assertTrue(Permission.user_has_perm(teacher, 'Teacher/Classes/Create', program))
+        self.assertTrue(Permission.null_user_has_perm('Volunteer/Signup', program))
+
+        count_before = Permission.objects.filter(program=program).count()
+        call_command('seed_dummy_data', verbosity=0)
+        self.assertEqual(Permission.objects.filter(program=program).count(), count_before,
+                         'Second run should not duplicate deadlines')
+
+    def test_seed_dummy_data_teacher_pages_open(self):
+        """Seeded teachers can open the open class form and the teacher survey."""
+        self.assertTrue(self.client.login(username='teacher1', password='password'))
+        response = self.client.get('/teach/SplashDev/2026/makeopenclass')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('Teacher Registration Closed', response.content.decode())
+        self.assertContains(self.client.get('/teach/SplashDev/2026/survey'), 'General Program Survey')
+        self.assertContains(self.client.get('/teach/SplashDev/2026/survey?general'), 'Overall rating')
+
+    def test_seed_dummy_data_keeps_classes_out_of_open_class_category(self):
+        """Re-seeding doesn't put regular classes in the open class category."""
+        # A visit to an open class page creates the category
+        Program.objects.get(url='SplashDev/2026').open_class_category
+        call_command('seed_dummy_data', '--flush', verbosity=0)
+        program = Program.objects.get(url='SplashDev/2026')
+        open_category = program.open_class_category
+        self.assertEqual(ClassCategories.objects.filter(category=open_category.category).count(), 1)
+        self.assertNotIn(open_category, program.class_categories.all())
+        self.assertFalse(ClassSubject.objects.filter(parent_program=program, category=open_category).exists())
+
     def test_seed_dummy_data_flush_recreates_data(self):
         """Running with --flush clears and re-seeds; programs exist afterward."""
-        call_command('seed_dummy_data', verbosity=0)
         self.assertTrue(Program.objects.filter(url='SplashDev/2026').exists())
 
         call_command('seed_dummy_data', '--flush', verbosity=0)
@@ -1978,6 +2013,71 @@ class SeedDummyDataTest(TestCase):
             Program.objects.filter(url='SplashDev/2026').exists(),
             'Programs should exist after flush (command re-seeds)',
         )
+
+    def test_seed_dummy_data_survey_questions_render(self):
+        """Seeded survey questions use real QuestionTypes and render without errors."""
+        questions = Question.objects.filter(survey__program__url__in=['SplashDev/2026', 'SparkDev/2026'])
+        self.assertGreater(questions.count(), 0)
+        for question in questions:
+            with self.subTest(question=str(question)):
+                question.question_type.full_clean()
+                self.assertIn(question.name, question.render())
+
+    def test_seed_dummy_data_repairs_legacy_question_types(self):
+        """Re-seeding moves questions off the legacy template-less types and removes them."""
+        legacy = QuestionType.objects.create(name='rating')
+        Question.objects.filter(name='Overall rating').update(question_type=legacy)
+
+        call_command('seed_dummy_data', verbosity=0)
+        self.assertFalse(QuestionType.objects.filter(name='rating').exists())
+        self.assertFalse(Question.objects.filter(name='Overall rating').exclude(
+            question_type__name='Numeric Rating').exists())
+
+    def test_seed_dummy_data_sets_up_accounting(self):
+        """Seeded programs get the accounts and admission line item program creation makes."""
+        from esp.accounting.controllers import ProgramAccountingController
+        from django.utils.text import slugify
+        from esp.accounting.models import Account, LineItemType
+        program = Program.objects.get(url='SplashDev/2026')
+        self.assertTrue(Account.objects.filter(program=program).exists())
+        self.assertIsNotNone(ProgramAccountingController(program).default_admission_lineitemtype())
+
+        Account.objects.filter(program=program).update(description='Edited')
+        call_command('seed_dummy_data', verbosity=0)
+        self.assertEqual(Account.objects.filter(program=program).count(), 1,
+                         'Second run should keep the edited account')
+        self.assertEqual(LineItemType.objects.filter(program=program, text='Program admission').count(), 1,
+                         'Second run should not add another admission line item')
+
+        # Account names are unique site-wide, so a name taken elsewhere must not stop the seeder
+        Account.objects.filter(program=program).delete()
+        Account.objects.create(name=slugify(program.name), description='Another program')
+        Account.objects.create(name='%s-%d-1' % (slugify(program.name), program.id), description='Another program')
+        call_command('seed_dummy_data', verbosity=0)
+        self.assertEqual(Account.objects.filter(program=program).count(), 1)
+
+    def test_seed_dummy_data_resource_choices(self):
+        """Seeded resource types offer real choices, and re-seeding repairs the old '[]' ones."""
+        ResourceType.objects.filter(name='Projector').update(attributes_dumped='[]')
+        call_command('seed_dummy_data', verbosity=0)
+        for name in ['Classroom', 'Projector', 'Whiteboard', 'Computer Lab']:
+            with self.subTest(name=name):
+                choices = ResourceType.objects.get(name=name).choices
+                self.assertTrue(choices)
+                self.assertNotIn('[]', choices)
+
+    def test_seed_dummy_data_volunteer_shifts_shown(self):
+        """The volunteer sign-up page lists the seeded shifts, and re-seeding drops ones in class timeslots."""
+        from esp.program.models import VolunteerRequest
+        program = Program.objects.get(url='SplashDev/2026')
+        VolunteerRequest.objects.create(program=program, timeslot=program.getTimeSlots()[0], num_volunteers=2)
+        call_command('seed_dummy_data', verbosity=0)
+        requests = VolunteerRequest.objects.filter(program=program)
+        self.assertFalse(requests.exclude(timeslot__event_type__description='Volunteer').exists())
+        response = self.client.get('/volunteer/SplashDev/2026/signup')
+        self.assertEqual(response.status_code, 200)
+        for req in requests:
+            self.assertContains(response, f'name="{req.id}"')
 
 class ClassFlagTeacherVisibilityTest(ProgramFrameworkTest):
     """Tests for making class flags visible to teachers."""

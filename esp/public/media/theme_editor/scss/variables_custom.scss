@@ -51,25 +51,21 @@ $btnInverseLinkColor:       #fff;
 $navbarCollapseWidth:             979px;
 
 $body-bg:                   $bodyBackground !default;
-$body-color:                $textColor !default;
-// $link-color / $link-hover-color bridge from the "Links" customizer fields.
-// The !default declaration is the fallback (Bootswatch's own value wins when the
-// admin left the field untouched).  When the admin genuinely edited "Links" (the
-// field is in $esp-overridden) we must force the value on top of Bootswatch,
-// whose own $link-color (e.g. solar => $success) is already set before this file
-// is imported and would otherwise make the edit a silent no-op.
-//
-// The forced assignment MUST come after the !default declaration above: a bare
-// `$x: v;` inside a top-level @if updates the global ONLY if $x already exists
-// globally, otherwise it creates a block-local (so themes that don't define
-// $link-color themselves — e.g. cerulean — would silently drop the override).
-$link-color:                $linkColor !default;
-$link-hover-color:          $linkColorHover !default;
+// The theme's own link colour before an admin edit is forced below (null when
+// Bootstrap's default, $primary, applies); theme defaults derive from it.
+$esp-theme-link-color:      if(variable-exists('link-color'), $link-color, null);
+// Under Bootswatch, untouched text/link fields fall through to Bootswatch's or
+// Bootstrap's own values (what the editor shows); edited links are forced.
+@if not $bootswatch-active {
+    $body-color:            $textColor !default !global;
+    $link-color:            $linkColor !default !global;
+    $link-hover-color:      $linkColorHover !default !global;
+}
 @if index($esp-overridden, 'linkColor') {
-    $link-color:            $linkColor;
+    $link-color:            $linkColor !global;
 }
 @if index($esp-overridden, 'linkColorHover') {
-    $link-hover-color:      $linkColorHover;
+    $link-hover-color:      $linkColorHover !global;
 }
 // $font-family-sans-serif bridges the "Font Family" customizer field the same
 // way $link-color bridges "Links" above: Bootswatch's own $font-family-sans-serif
@@ -87,8 +83,9 @@ $font-family-sans-serif:    $sansFontFamily !default;
 // vanish on a dark background — e.g. the "Theme Editor" title on Darkly/Slate/
 // Solar).  Themes that render content on a fixed white surface (fruitsalad) set
 // their content heading colour explicitly via $headingsColor, so are unaffected.
+// !global: without it the assignment is local to the @if block and never reaches Bootstrap.
 @if not $bootswatch-active {
-    $headings-color:        $headingsColor !default;
+    $headings-color:        $headingsColor !default !global;
 }
 $primary:                   $btnPrimaryBackground !default;
 $secondary:                 $btnInverseBackground !default;
