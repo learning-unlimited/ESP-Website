@@ -97,7 +97,7 @@ class DonationModule(ProgramModuleObj):
             }
 
     def apply_settings(self):
-        #   Rather than using a model in module_ext.*, configure the module
+        #   Rather than using a model in program_settings.*, configure the module
         #   from a Tag (which can be per-program or global), combining the
         #   Tag's specifications with defaults in the code.
         DEFAULTS = {
@@ -124,8 +124,7 @@ class DonationModule(ProgramModuleObj):
         return self.apply_settings().get(name, default)
 
     def line_item_type(self):
-        (donate_type, created) = LineItemType.objects.get_or_create(program=self.program, text=self.get_setting('donation_text'))
-        return donate_type
+        return LineItemType.get_or_create_for_program(self.program, text=self.get_setting('donation_text'))[0]
 
     def isCompleted(self, user=None):
         """Whether the user made a decision about donating to LU."""
@@ -133,7 +132,10 @@ class DonationModule(ProgramModuleObj):
         return Record.objects.filter(user=user, program=self.program, event__name=self.event).exists()
 
     def students(self, QObject = False):
-        QObj = Q(transfer__line_item=self.line_item_type())
+        # Match on text rather than calling line_item_type(), so that this
+        # query never creates rows and also counts any duplicate line items.
+        QObj = Q(transfer__line_item__program=self.program,
+                 transfer__line_item__text=self.get_setting('donation_text'))
 
         if QObject:
             return {'donation': QObj}
@@ -205,17 +207,9 @@ class DonationModule(ProgramModuleObj):
 
                 return HttpResponseRedirect('/learn/%s/studentreg' % self.program.getUrlBase())
 
-        # Donations and non-donations go through different code paths. If a
-        # user chooses to make a donation, set_donation_amount() is called via
-        # an AJAX request. If a user chooses not to make a donation, their
-        # browser makes a request to the studentreg main page. Therefore, it is
-        # impossible set the donation_done Record after the user is actually
-        # done with the module. So our only option is to mark them done when
-        # they first visit the page. This should be fine, since donations are
-        # always optional. If we really care about being correct, if we switch
-        # this page to not use AJAX but instead use a normal form submission,
-        # we can then switch to granting the Record after the user is done with
-        # the page.
+        # Donating is optional, and a student who doesn't donate can leave this
+        # page without submitting the form, so mark the module done as soon as
+        # they first visit it.
         rt = RecordType.objects.get(name=self.event)
         Record.objects.get_or_create(user=user, program=self.program, event=rt)
 
