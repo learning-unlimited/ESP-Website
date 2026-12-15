@@ -1,749 +1,268 @@
+"""
+Tests for LunchConstraintGenerator (esp/program/controllers/lunch_constraints.py).
+
+The generator creates a lunch class with one section per lunch timeslot on each
+day, and a ScheduleConstraint per day requiring students to choose one of them.
+"""
+
 import datetime
+import itertools
 from types import SimpleNamespace
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock
 
 from django.test import SimpleTestCase
 
+from esp.cal.models import Event, EventType
 from esp.program.class_status import ClassStatus
 from esp.program.controllers.lunch_constraints import LunchConstraintGenerator
+from esp.program.models import BooleanExpression, BooleanToken, ClassCategories, ClassSection, ClassSubject, ScheduleConstraint
+from esp.tests.factories import make_program
+from esp.tests.util import CacheFlushTestCase
 
 
-class LunchConstraintGeneratorInitializationTest(SimpleTestCase):
-    """Tests for initializing LunchConstraintGenerator."""
+def fake_timeslot(day, hour, timeslot_id):
+    return SimpleNamespace(id=timeslot_id, start=datetime.datetime.combine(day, datetime.time(hour)))
 
-    @staticmethod
-    def make_timeslot(day, hour, timeslot_id):
-        return SimpleNamespace(
-            start=datetime.datetime.combine(
-                day, datetime.time(hour=hour)
-            ),
-            id=timeslot_id,
-            duration=lambda: datetime.timedelta(minutes=60),
-        )
 
-    def test_groups_timeslots_before_during_and_after_lunch(self):
-        day = datetime.date(2026, 10, 8)
-        morning = self.make_timeslot(day, 9, 1)
-        lunch = self.make_timeslot(day, 12, 2)
-        afternoon = self.make_timeslot(day, 14, 3)
+def make_generator(timeslots, lunch_timeslots=None, **kwargs):
+    """ Build a generator over a mock program; getTimeSlots() is chronological, as in Program. """
+    program = MagicMock()
+    program.getTimeSlots.return_value = timeslots
+    return LunchConstraintGenerator(program, lunch_timeslots, **kwargs)
 
-        program = MagicMock()
-        program.getTimeSlots.return_value = [
-            morning, lunch, afternoon,
-        ]
 
-        generator = LunchConstraintGenerator(
-            program,
-            lunch_timeslots=[lunch],
-            generate_constraints=False,
-            include_conditions=False,
-            autocorrect=False,
-        )
+class LunchConstraintGeneratorInitTest(SimpleTestCase):
+    day = datetime.date(2222, 7, 7)
 
-        self.assertEqual(generator.days[day]['before'], [morning])
-        self.assertEqual(generator.days[day]['lunch'], [lunch])
-        self.assertEqual(generator.days[day]['after'], [afternoon])
-        self.assertFalse(generator.generate_constraints)
-        self.assertFalse(generator.include_conditions)
+    def test_defaults(self):
+        generator = make_generator([])
+
+        self.assertEqual(generator.lunch_timeslots, [])
+        self.assertTrue(generator.generate_constraints)
+        self.assertTrue(generator.include_conditions)
+        self.assertFalse(generator.enforce)
         self.assertFalse(generator.autocorrect)
+        self.assertEqual(generator.undeleted_sections, [])
 
-    def test_separates_timeslots_by_day(self):
-        first_day = datetime.date(2026, 10, 8)
-        second_day = datetime.date(2026, 10, 9)
+    def test_groups_timeslots_around_lunch(self):
+        morning, lunch1, lunch2, afternoon = [fake_timeslot(self.day, h, i) for i, h in enumerate([9, 11, 12, 14])]
 
-        first_slot = self.make_timeslot(first_day, 9, 1)
-        second_slot = self.make_timeslot(second_day, 9, 2)
+        generator = make_generator([morning, lunch1, lunch2, afternoon], [lunch1, lunch2])
 
-        program = MagicMock()
-        program.getTimeSlots.return_value = [
-            first_slot, second_slot,
-        ]
+        self.assertEqual(generator.days, {self.day: {'before': [morning], 'lunch': [lunch1, lunch2], 'after': [afternoon]}})
 
-        generator = LunchConstraintGenerator(program)
+    def test_lunch_timeslots_follow_program_order(self):
+        # The order of the lunch_timeslots argument doesn't matter
+        lunch1, lunch2 = fake_timeslot(self.day, 11, 1), fake_timeslot(self.day, 12, 2)
 
-        self.assertEqual(
-            generator.days[first_day]['before'],
-            [first_slot],
-        )
-        self.assertEqual(
-            generator.days[second_day]['before'],
-            [second_slot],
-        )
-        self.assertEqual(generator.days[first_day]['lunch'], [])
-        self.assertEqual(generator.days[second_day]['lunch'], [])
+        generator = make_generator([lunch1, lunch2], [lunch2, lunch1])
 
-    def test_sorts_lunch_timeslots_by_start_time(self):
-        day = datetime.date(2026, 10, 8)
-        early_lunch = self.make_timeslot(day, 11, 1)
-        late_lunch = self.make_timeslot(day, 12, 2)
+        self.assertEqual(generator.days[self.day]['lunch'], [lunch1, lunch2])
 
-        program = MagicMock()
-        program.getTimeSlots.return_value = [
-            early_lunch, late_lunch,
-        ]
+    def test_each_day_starts_before_lunch(self):
+        next_day = self.day + datetime.timedelta(days=1)
+        lunch = fake_timeslot(self.day, 12, 1)
+        evening = fake_timeslot(self.day, 18, 2)
+        next_morning = fake_timeslot(next_day, 9, 3)
 
-        generator = LunchConstraintGenerator(
-            program,
-            lunch_timeslots=[late_lunch, early_lunch],
-        )
+        generator = make_generator([lunch, evening, next_morning], [lunch])
 
-        self.assertEqual(
-            generator.days[day]['lunch'],
-            [early_lunch, late_lunch],
-        )
+        self.assertEqual(generator.days[self.day]['after'], [evening])
+        self.assertEqual(generator.days[next_day], {'before': [next_morning], 'lunch': [], 'after': []})
 
 
 class ApplyBinaryOpToListTest(SimpleTestCase):
-    """Tests for apply_binary_op_to_list()."""
+
+    class TokenList:
+        """ Stands in for BooleanExpression, keeping its tokens in memory. """
+        def __init__(self):
+            self.stack = []
+
+        def add_token(self, token):
+            self.stack.append(BooleanToken(text=token) if isinstance(token, str) else token)
 
     def setUp(self):
-        self.generator = LunchConstraintGenerator.__new__(
-            LunchConstraintGenerator
-        )
-        self.expression = MagicMock()
+        self.generator = make_generator([])
 
-    def test_empty_tokens_do_not_add_anything(self):
-        result = self.generator.apply_binary_op_to_list(
-            self.expression, 'OR', '0', []
-        )
+    def test_empty_list_adds_nothing(self):
+        expression = self.TokenList()
 
-        self.assertIs(result, self.expression)
-        self.expression.add_token.assert_not_called()
+        result = self.generator.apply_binary_op_to_list(expression, 'OR', '0', [])
 
-    def test_single_token_uses_identity_value(self):
-        self.generator.apply_binary_op_to_list(
-            self.expression, 'OR', '0', ['A']
-        )
+        self.assertIs(result, expression)
+        self.assertEqual(expression.stack, [])
 
-        self.assertEqual(
-            self.expression.add_token.call_args_list,
-            [call('A'), call('0'), call('OR')],
-        )
+    def test_matches_truth_table(self):
+        for operator_text, identity_value, reduce_func in [('OR', '0', any), ('AND', '1', all)]:
+            for values in itertools.chain.from_iterable(itertools.product([False, True], repeat=n) for n in range(1, 6)):
+                with self.subTest(operator=operator_text, values=values):
+                    expression = self.TokenList()
+                    tokens = [BooleanToken(text='1' if v else '0') for v in values]
 
-    def test_two_tokens_are_combined(self):
-        tokens = ['A', 'B']
+                    self.generator.apply_binary_op_to_list(expression, operator_text, identity_value, tokens)
+                    value, remaining = BooleanToken.evaluate(expression.stack)
 
-        self.generator.apply_binary_op_to_list(
-            self.expression, 'OR', '0', tokens
-        )
-
-        self.assertEqual(
-            self.expression.add_token.call_args_list,
-            [call('B'), call('A'), call('OR')],
-        )
-        self.assertEqual(tokens, [])
-
-    def test_multiple_tokens_are_combined_recursively(self):
-        self.generator.apply_binary_op_to_list(
-            self.expression,
-            'OR',
-            '0',
-            ['A', 'B', 'C', 'D'],
-        )
-
-        self.assertEqual(
-            self.expression.add_token.call_args_list,
-            [
-                call('B'),
-                call('A'),
-                call('OR'),
-                call('D'),
-                call('C'),
-                call('OR'),
-                call('OR'),
-            ],
-        )
+                    self.assertEqual(value, reduce_func(values))
+                    self.assertEqual(remaining, [])
 
 
-class LunchCategoryTest(SimpleTestCase):
-    """Tests for retrieving or creating the lunch category."""
+class LunchConstraintGeneratorDBTest(CacheFlushTestCase):
 
     def setUp(self):
-        self.generator = LunchConstraintGenerator.__new__(
-            LunchConstraintGenerator
-        )
-        self.generator.program = MagicMock()
-
-    @patch(
-        'esp.program.controllers.lunch_constraints.ClassCategories.get_lunch'
-    )
-    def test_reuses_existing_category(self, get_lunch):
-        category = MagicMock()
-        get_lunch.return_value = category
-
-        result = self.generator.get_lunch_category()
-
-        self.assertIs(result, category)
-        get_lunch.assert_called_once_with()
-        self.generator.program.class_categories.add.assert_called_once_with(
-            category
-        )
-
-    @patch(
-        'esp.program.controllers.lunch_constraints.ClassCategories.get_lunch',
-        return_value=None,
-    )
-    @patch(
-        'esp.program.controllers.lunch_constraints.ClassCategories.objects.create'
-    )
-    def test_creates_category_when_missing(
-        self, create_category, get_lunch
-    ):
-        category = MagicMock()
-        create_category.return_value = category
-
-        result = self.generator.get_lunch_category()
-
-        self.assertIs(result, category)
-        create_category.assert_called_once_with(
-            category='Lunch',
-            is_lunch=True,
-            symbol='L',
-        )
-        self.generator.program.class_categories.add.assert_called_once_with(
-            category
-        )
-
-
-class LunchSubjectTest(SimpleTestCase):
-    """Tests for retrieving or creating a lunch subject."""
-
-    def setUp(self):
-        self.generator = LunchConstraintGenerator.__new__(
-            LunchConstraintGenerator
-        )
-        self.day = datetime.date(2026, 10, 8)
-        self.timeslot = SimpleNamespace(
-            duration=lambda: datetime.timedelta(minutes=60),
-        )
-
-        self.generator.days = {
-            self.day: {
-                'before': [],
-                'lunch': [self.timeslot],
-                'after': [],
-            },
-        }
-
-        self.generator.program = MagicMock()
-        self.generator.program.id = 10
-        self.generator.program.program_size_max = 100
-
-    @patch('esp.program.controllers.lunch_constraints.ClassSubject')
-    def test_returns_existing_subject(self, subject_model):
-        subject = MagicMock()
-        subjects = MagicMock()
-        subjects.count.return_value = 1
-        subjects.__getitem__.return_value = subject
-        subject_model.objects.filter.return_value = subjects
-
-        with patch.object(
-            self.generator,
-            'get_lunch_category',
-            return_value=MagicMock(),
-        ):
-            result = self.generator.get_lunch_subject(self.day)
-
-        self.assertIs(result, subject)
-        subject_model.assert_not_called()
-        subject.save.assert_not_called()
-
-    @patch('esp.program.controllers.lunch_constraints.ClassSubject')
-    def test_creates_subject_when_missing(self, subject_model):
-        subjects = MagicMock()
-        subjects.count.return_value = 0
-        subject_model.objects.filter.return_value = subjects
-
-        new_subject = subject_model.return_value
-        category = MagicMock()
-
-        with patch.object(
-            self.generator,
-            'get_lunch_category',
-            return_value=category,
-        ):
-            result = self.generator.get_lunch_subject(self.day)
-
-        self.assertIs(result, new_subject)
-        self.assertEqual(new_subject.grade_min, 7)
-        self.assertEqual(new_subject.grade_max, 12)
-        self.assertEqual(
-            new_subject.parent_program,
-            self.generator.program,
-        )
-        self.assertEqual(new_subject.category, category)
-        self.assertEqual(new_subject.class_size_min, 0)
-        self.assertEqual(new_subject.class_size_max, 100)
-        self.assertEqual(new_subject.duration, '1.0000')
-        self.assertEqual(
-            new_subject.message_for_directors,
-            self.day.isoformat(),
-        )
-        self.assertEqual(new_subject.title, 'Lunch Period')
-        self.assertEqual(new_subject.status, ClassStatus.ACCEPTED)
-        self.assertEqual(new_subject.save.call_count, 2)
-
-    @patch('esp.program.controllers.lunch_constraints.ClassSubject')
-    def test_uses_fallback_when_program_size_is_unset(
-        self, subject_model
-    ):
-        subjects = MagicMock()
-        subjects.count.return_value = 0
-        subject_model.objects.filter.return_value = subjects
-        self.generator.program.program_size_max = None
-
-        with patch.object(
-            self.generator,
-            'get_lunch_category',
-            return_value=MagicMock(),
-        ):
-            self.generator.get_lunch_subject(self.day)
-
-        self.assertEqual(
-            subject_model.return_value.class_size_max,
-            10**6,
-        )
-
-
-class LunchSectionsTest(SimpleTestCase):
-    """Tests for retrieving and creating lunch sections."""
-
-    def setUp(self):
-        self.generator = LunchConstraintGenerator.__new__(
-            LunchConstraintGenerator
-        )
-        self.day = datetime.date(2026, 10, 8)
-        self.timeslot = SimpleNamespace(id=12)
-
-        self.generator.days = {
-            self.day: {
-                'before': [],
-                'lunch': [self.timeslot],
-                'after': [],
-            },
-        }
-
-    def test_creates_section_when_none_exists(self):
-        subject = MagicMock()
-        subject.sections.filter.return_value.count.return_value = 0
-
-        section = MagicMock()
-        subject.add_section.return_value = section
-        subject.get_sections.return_value = [section]
-
-        with patch.object(
-            self.generator,
-            'get_lunch_subject',
-            side_effect=[subject, subject],
-        ):
-            result = self.generator.get_lunch_sections(self.day)
-
-        self.assertEqual(result, [section])
-        subject.sections.filter.assert_called_once_with(
-            meeting_times__id=12
-        )
-        subject.add_section.assert_called_once_with(
-            status=ClassStatus.ACCEPTED
-        )
-        section.meeting_times.add.assert_called_once_with(self.timeslot)
-
-    def test_reactivates_existing_sections(self):
-        subject = MagicMock()
-        existing_section = MagicMock()
-
-        sections = MagicMock()
-        sections.count.return_value = 1
-        sections.__iter__.return_value = iter([existing_section])
-        subject.sections.filter.return_value = sections
-        subject.get_sections.return_value = [existing_section]
-
-        with patch.object(
-            self.generator,
-            'get_lunch_subject',
-            side_effect=[subject, subject],
-        ):
-            result = self.generator.get_lunch_sections(self.day)
-
-        self.assertEqual(result, [existing_section])
-        self.assertEqual(
-            existing_section.status,
-            ClassStatus.ACCEPTED,
-        )
-        existing_section.save.assert_called_once_with()
-        subject.add_section.assert_not_called()
-
-
-class LunchFailureFunctionTest(SimpleTestCase):
-    """Tests for generating the lunch failure callback."""
-
-    def test_includes_lunch_timeslot_ids(self):
-        day = datetime.date(2026, 10, 8)
-        generator = LunchConstraintGenerator.__new__(
-            LunchConstraintGenerator
-        )
-        generator.days = {
-            day: {
-                'before': [],
-                'lunch': [
-                    SimpleNamespace(id=12),
-                    SimpleNamespace(id=13),
-                ],
-                'after': [],
-            },
-        }
-
-        result = generator.get_failure_function(day)
-
-        self.assertIn('lunch_choices = [12, 13]', result)
-        self.assertIn(
-            'Unable to autoschedule lunch.',
-            result,
-        )
-        self.assertIn(
-            'schedule_map.add_section(dest_sec)',
-            result,
-        )
-
-    def test_empty_lunch_timeslots_produce_empty_choices(self):
-        day = datetime.date(2026, 10, 8)
-        generator = LunchConstraintGenerator.__new__(
-            LunchConstraintGenerator
-        )
-        generator.days = {
-            day: {
-                'before': [],
-                'lunch': [],
-                'after': [],
-            },
-        }
-
-        result = generator.get_failure_function(day)
-
-        self.assertIn('lunch_choices = []', result)
-
-
-class ClearExistingConstraintsTest(SimpleTestCase):
-    """Tests for deleting previously generated lunch constraints."""
-
-    @patch('esp.program.controllers.lunch_constraints.ScheduleConstraint')
-    @patch('esp.program.controllers.lunch_constraints.ClassSubject')
-    @patch('esp.program.controllers.lunch_constraints.ClassSection')
-    def test_deletes_old_sections_subjects_and_constraints(
-        self,
-        section_model,
-        subject_model,
-        constraint_model,
-    ):
-        generator = LunchConstraintGenerator.__new__(
-            LunchConstraintGenerator
-        )
-        generator.program = MagicMock()
-        generator.lunch_timeslots = [MagicMock()]
-
-        old_section = MagicMock()
-        section_model.objects.filter.return_value.exclude.return_value = [
-            old_section,
-        ]
-
-        old_subject = MagicMock()
-        subject_model.objects.filter.return_value = [old_subject]
-
-        old_constraint = MagicMock()
-        old_constraint.condition = MagicMock()
-        old_constraint.requirement = MagicMock()
-        constraint_model.objects.filter.return_value = [old_constraint]
-
-        with patch.object(
-            generator,
-            'get_lunch_category',
-            return_value=MagicMock(),
-        ):
-            generator.clear_existing_constraints()
-
-        old_section.delete.assert_called_once_with()
-        old_subject.delete.assert_called_once_with()
-        old_constraint.condition.delete.assert_called_once_with()
-        old_constraint.requirement.delete.assert_called_once_with()
-        old_constraint.delete.assert_called_once_with()
-
-        section_model.objects.filter.assert_called_once()
-        section_model.objects.filter.return_value.exclude.assert_called_once()
-        subject_model.objects.filter.assert_called_once()
-        constraint_model.objects.filter.assert_called_once_with(
-            program=generator.program
-        )
-
-
-class GenerateAllConstraintsTest(SimpleTestCase):
-    """Tests for coordinating lunch constraint generation."""
-
-    def setUp(self):
-        self.day = datetime.date(2026, 10, 8)
-        self.generator = LunchConstraintGenerator.__new__(
-            LunchConstraintGenerator
-        )
-        self.generator.generate_constraints = True
-        self.generator.days = {
-            self.day: {
-                'before': [],
-                'lunch': [SimpleNamespace(id=1)],
-                'after': [],
-            },
-        }
-
-    def test_generates_constraint_for_day_with_lunch(self):
-        with (
-            patch.object(
-                self.generator,
-                'clear_existing_constraints',
-            ) as clear,
-            patch.object(
-                self.generator,
-                'get_lunch_subject',
-            ) as get_subject,
-            patch.object(
-                self.generator,
-                'get_lunch_sections',
-            ) as get_sections,
-            patch.object(
-                self.generator,
-                'generate_constraint',
-            ) as generate,
-        ):
-            self.generator.generate_all_constraints()
-
-        clear.assert_called_once_with()
-        get_subject.assert_called_once_with(self.day)
-        get_sections.assert_called_once_with(self.day)
-        generate.assert_called_once_with(self.day)
-
-    def test_skips_days_without_lunch_timeslots(self):
-        second_day = datetime.date(2026, 10, 9)
-        self.generator.days[second_day] = {
-            'before': [SimpleNamespace(id=2)],
-            'lunch': [],
-            'after': [],
-        }
-
-        with (
-            patch.object(
-                self.generator,
-                'clear_existing_constraints',
-            ),
-            patch.object(
-                self.generator,
-                'get_lunch_subject',
-            ) as get_subject,
-            patch.object(
-                self.generator,
-                'get_lunch_sections',
-            ) as get_sections,
-            patch.object(
-                self.generator,
-                'generate_constraint',
-            ) as generate,
-        ):
-            self.generator.generate_all_constraints()
-
-        get_subject.assert_called_once_with(self.day)
-        get_sections.assert_called_once_with(self.day)
-        generate.assert_called_once_with(self.day)
-
-    def test_does_not_generate_constraint_when_disabled(self):
-        self.generator.generate_constraints = False
-
-        with (
-            patch.object(
-                self.generator,
-                'clear_existing_constraints',
-            ),
-            patch.object(
-                self.generator,
-                'get_lunch_subject',
-            ),
-            patch.object(
-                self.generator,
-                'get_lunch_sections',
-            ),
-            patch.object(
-                self.generator,
-                'generate_constraint',
-            ) as generate,
-        ):
-            self.generator.generate_all_constraints()
-
-        generate.assert_not_called()
-
-
-class GenerateConstraintTest(SimpleTestCase):
-    """Tests for creating schedule constraints and their expressions."""
-
-    def setUp(self):
-        self.day = datetime.date(2026, 10, 8)
-
-        self.morning = SimpleNamespace(id=1)
-        self.lunch = SimpleNamespace(id=2)
-        self.afternoon = SimpleNamespace(id=3)
-
-        self.generator = LunchConstraintGenerator.__new__(
-            LunchConstraintGenerator
-        )
-        self.generator.program = MagicMock()
-        self.generator.program.niceName.return_value = 'Test Program'
-        self.generator.days = {
-            self.day: {
-                'before': [self.morning],
-                'lunch': [self.lunch],
-                'after': [self.afternoon],
-            },
-        }
-        self.generator.autocorrect = False
-        self.generator.include_conditions = True
-
-    @patch(
-        'esp.program.controllers.lunch_constraints.ScheduleTestOccupied'
-    )
-    @patch(
-        'esp.program.controllers.lunch_constraints.ScheduleTestCategory'
-    )
-    @patch(
-        'esp.program.controllers.lunch_constraints.ScheduleConstraint'
-    )
-    @patch(
-        'esp.program.controllers.lunch_constraints.BooleanExpression'
-    )
-    def test_creates_constraint_and_schedule_tests(
-        self,
-        expression_model,
-        constraint_model,
-        category_test_model,
-        occupied_test_model,
-    ):
-        requirement = MagicMock()
-        requirement.id = 101
-
-        condition = MagicMock()
-        condition.id = 102
-
-        expression_model.side_effect = [requirement, condition]
-
-        constraint = constraint_model.return_value
-
-        lunch_test = MagicMock()
-        category_test_model.side_effect = [lunch_test]
-
-        morning_test = MagicMock()
-        afternoon_test = MagicMock()
-        occupied_test_model.side_effect = [
-            morning_test,
-            afternoon_test,
-        ]
-
-        category = MagicMock()
-
-        with patch.object(
-            self.generator,
-            'get_lunch_category',
-            return_value=category,
-        ):
-            self.generator.generate_constraint(self.day)
-
-        self.assertEqual(
-            requirement.label,
-            'choose a lunch period on Thursday',
-        )
-        self.assertEqual(
-            condition.label,
-            'Test Program lunch constraint check for 2026-10-08',
-        )
-
-        requirement.save.assert_called_once_with()
-        condition.save.assert_called_once_with()
-        constraint.save.assert_called_once_with()
-
-        self.assertEqual(constraint.program, self.generator.program)
-        self.assertIs(constraint.condition, condition)
-        self.assertIs(constraint.requirement, requirement)
-
-        self.assertEqual(lunch_test.timeblock_id, self.lunch.id)
-        self.assertEqual(lunch_test.exp_id, requirement.id)
-        self.assertEqual(lunch_test.category, category)
-
-        self.assertEqual(
-            category_test_model.call_count,
-            1,
-        )
-        self.assertEqual(
-            occupied_test_model.call_count,
-            2,
-        )
-
-        self.assertEqual(
-            morning_test.timeblock_id,
-            self.morning.id,
-        )
-        self.assertEqual(morning_test.exp_id, condition.id)
-        self.assertEqual(
-            afternoon_test.timeblock_id,
-            self.afternoon.id,
-        )
-        self.assertEqual(afternoon_test.exp_id, condition.id)
-
-        self.assertEqual(
-            requirement.add_token.call_args_list,
-            [call(lunch_test), call('0'), call('OR')],
-        )
-        self.assertEqual(
-            condition.add_token.call_args_list,
-            [
-                call(morning_test),
-                call('0'),
-                call('OR'),
-                call(afternoon_test),
-                call('0'),
-                call('OR'),
-                call('AND'),
-            ],
-        )
-
-    @patch(
-        'esp.program.controllers.lunch_constraints.ScheduleTestOccupied'
-    )
-    @patch(
-        'esp.program.controllers.lunch_constraints.ScheduleTestCategory'
-    )
-    @patch(
-        'esp.program.controllers.lunch_constraints.ScheduleConstraint'
-    )
-    @patch(
-        'esp.program.controllers.lunch_constraints.BooleanExpression'
-    )
-    def test_skips_conditions_when_disabled(
-        self,
-        expression_model,
-        constraint_model,
-        category_test_model,
-        occupied_test_model,
-    ):
-        requirement = MagicMock()
-        requirement.id = 201
-
-        condition = MagicMock()
-        condition.id = 202
-
-        expression_model.side_effect = [requirement, condition]
-        self.generator.include_conditions = False
-
-        with patch.object(
-            self.generator,
-            'get_lunch_category',
-            return_value=MagicMock(),
-        ):
-            self.generator.generate_constraint(self.day)
-
-        self.assertEqual(
-            condition.add_token.call_args_list,
-            [call('1')],
-        )
-        occupied_test_model.assert_not_called()
-        category_test_model.assert_called_once()
+        super().setUp()
+        self.program = make_program(num_timeslots=4)
+        self.timeslots = list(self.program.getTimeSlots())
+        self.day = self.timeslots[0].start.date()
+        self.other_category = ClassCategories.objects.create(category='Other', symbol='O')
+
+    def generate(self, lunch_timeslots, **kwargs):
+        generator = LunchConstraintGenerator(self.program, lunch_timeslots, **kwargs)
+        generator.generate_all_constraints()
+        return generator
+
+    def lunch_subjects(self):
+        return ClassSubject.objects.filter(parent_program=self.program, category__is_lunch=True)
+
+    def lunch_sections(self):
+        return ClassSection.objects.filter(parent_class__parent_program=self.program, parent_class__category__is_lunch=True)
+
+    def add_day(self, days_later):
+        """ Copy the program's first day of timeslots onto a later day. """
+        event_type = EventType.get_from_desc('Class Time Block')
+        offset = datetime.timedelta(days=days_later)
+        for ts in self.timeslots:
+            Event.objects.create(program=self.program, event_type=event_type, start=ts.start + offset, end=ts.end + offset,
+                                 short_description=ts.short_description, description=ts.description)
+        return [ts for ts in self.program.getTimeSlots() if ts.start.date() == self.day + offset]
+
+    def satisfied(self, schedule):
+        """ Whether the program's only constraint accepts a {timeslot: section} schedule. """
+        schedule_map = {ts.id: [] for ts in self.program.getTimeSlots()}
+        for ts, section in schedule.items():
+            schedule_map[ts.id].append(section)
+        return ScheduleConstraint.objects.get(program=self.program).evaluate(SimpleNamespace(map=schedule_map))
+
+    def test_creates_lunch_class_and_sections(self):
+        lunch_timeslots = self.timeslots[1:3]
+
+        self.generate(lunch_timeslots)
+
+        subject = self.lunch_subjects().get()
+        self.assertEqual(subject.title, 'Lunch Period')
+        self.assertEqual(subject.status, ClassStatus.ACCEPTED)
+        self.assertEqual(subject.message_for_directors, self.day.isoformat())
+        self.assertEqual(subject.class_size_max, self.program.program_size_max)
+        self.assertAlmostEqual(float(subject.duration), 50 / 60, places=2)
+        self.assertIn(subject.category, self.program.class_categories.all())
+        self.assertEqual(sorted(sec.meeting_times.get().id for sec in subject.get_sections()), [ts.id for ts in lunch_timeslots])
+        self.assertTrue(all(sec.status == ClassStatus.ACCEPTED for sec in subject.get_sections()))
+
+    def test_creates_lunch_category_if_missing(self):
+        ClassCategories.objects.filter(is_lunch=True).delete()
+
+        self.generate([self.timeslots[1]])
+
+        category = ClassCategories.objects.get(is_lunch=True)
+        self.assertIn(category, self.program.class_categories.all())
+
+    def test_class_size_falls_back_without_program_max(self):
+        self.program.program_size_max = None
+        self.program.save()
+
+        self.generate([self.timeslots[1]])
+
+        self.assertEqual(self.lunch_subjects().get().class_size_max, 10**6)
+
+    def test_constraint_settings(self):
+        for enforce, autocorrect in [(False, False), (True, False), (True, True)]:
+            with self.subTest(enforce=enforce, autocorrect=autocorrect):
+                self.generate([self.timeslots[1]], enforce=enforce, autocorrect=autocorrect)
+
+                constraint = ScheduleConstraint.objects.get(program=self.program)
+                self.assertEqual((constraint.enforce, constraint.autocorrect), (enforce, autocorrect))
+                self.assertEqual(constraint.requirement.label, f'choose a lunch period on {self.day.strftime("%A")}')
+                self.assertEqual(constraint.condition.label, f'{self.program.niceName()} lunch constraint check for {self.day.isoformat()}')
+
+    def test_lunch_required_between_classes(self):
+        morning, lunch_ts, afternoon = self.timeslots[0], self.timeslots[1], self.timeslots[2]
+        self.generate([lunch_ts])
+        lunch = self.lunch_sections().get()
+        other = SimpleNamespace(category=self.other_category)
+
+        self.assertFalse(self.satisfied({morning: other, afternoon: other}))
+        self.assertFalse(self.satisfied({morning: other, lunch_ts: other, afternoon: other}))
+        self.assertTrue(self.satisfied({morning: other, lunch_ts: lunch, afternoon: other}))
+        # Students without classes on both sides of lunch don't need one
+        self.assertTrue(self.satisfied({morning: other}))
+        self.assertTrue(self.satisfied({afternoon: other}))
+        self.assertTrue(self.satisfied({}))
+
+    def test_any_lunch_period_satisfies(self):
+        morning, lunch1, lunch2, afternoon = self.timeslots
+        self.generate([lunch1, lunch2])
+        sections = {sec.meeting_times.get(): sec for sec in self.lunch_sections()}
+        other = SimpleNamespace(category=self.other_category)
+
+        self.assertTrue(self.satisfied({morning: other, lunch1: sections[lunch1], afternoon: other}))
+        self.assertTrue(self.satisfied({morning: other, lunch2: sections[lunch2], afternoon: other}))
+        self.assertFalse(self.satisfied({morning: other, lunch1: other, lunch2: other, afternoon: other}))
+
+    def test_no_requirement_when_lunch_is_first_timeslot(self):
+        self.generate([self.timeslots[0]])
+        other = SimpleNamespace(category=self.other_category)
+
+        self.assertTrue(self.satisfied({ts: other for ts in self.timeslots[1:]}))
+
+    def test_lunch_always_required_without_conditions(self):
+        lunch_ts = self.timeslots[1]
+        self.generate([lunch_ts], include_conditions=False)
+
+        self.assertFalse(self.satisfied({}))
+        self.assertTrue(self.satisfied({lunch_ts: self.lunch_sections().get()}))
+
+    def test_one_lunch_class_and_constraint_per_day(self):
+        second_day = self.add_day(1)
+        self.add_day(2)  # no lunch on the third day
+
+        self.generate([self.timeslots[1], second_day[1]])
+
+        days = [self.day.isoformat(), second_day[1].start.date().isoformat()]
+        self.assertEqual(sorted(self.lunch_subjects().values_list('message_for_directors', flat=True)), days)
+        for subject in self.lunch_subjects():
+            self.assertEqual(subject.get_sections()[0].meeting_times.get().start.date().isoformat(), subject.message_for_directors)
+        self.assertEqual(ScheduleConstraint.objects.filter(program=self.program).count(), 2)
+
+    def test_does_not_generate_constraints_when_disabled(self):
+        self.generate([self.timeslots[1]], generate_constraints=False)
+
+        self.assertEqual(self.lunch_sections().count(), 1)
+        self.assertFalse(ScheduleConstraint.objects.filter(program=self.program).exists())
+
+    def test_rerunning_does_not_duplicate(self):
+        self.generate([self.timeslots[1]])
+        subject_id = self.lunch_subjects().get().id
+        num_expressions = BooleanExpression.objects.count()
+
+        self.generate([self.timeslots[1]])
+
+        self.assertEqual(self.lunch_subjects().get().id, subject_id)
+        self.assertEqual(self.lunch_sections().count(), 1)
+        self.assertEqual(ScheduleConstraint.objects.filter(program=self.program).count(), 1)
+        self.assertEqual(BooleanExpression.objects.count(), num_expressions)
+
+    def test_moving_lunch_replaces_section(self):
+        self.generate([self.timeslots[1]])
+
+        self.generate([self.timeslots[2]])
+
+        self.assertEqual(self.lunch_subjects().count(), 1)
+        self.assertEqual(self.lunch_sections().get().meeting_times.get().id, self.timeslots[2].id)
+
+    def test_removing_all_lunch_timeslots_clears_lunch(self):
+        self.generate([self.timeslots[1]])
+
+        generator = self.generate([])
+
+        self.assertFalse(self.lunch_subjects().exists())
+        self.assertFalse(ScheduleConstraint.objects.filter(program=self.program).exists())
+        self.assertEqual(generator.undeleted_sections, [])
