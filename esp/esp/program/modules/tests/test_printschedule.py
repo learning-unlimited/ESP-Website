@@ -1,5 +1,6 @@
 """Regression tests for #6280: OnsiteClassSchedule.printschedule."""
 from esp.program.tests import ProgramFrameworkTest
+from esp.users.models import Permission
 from esp.utils.models import Printer, PrintRequest
 
 
@@ -64,6 +65,30 @@ class PrintScheduleTest(ProgramFrameworkTest):
         response = self.client.post(self.url, {'user': self.student.id})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(PrintRequest.objects.get().user_id, self.student.id)
+
+    def morph_as_onsite_staff(self):
+        """Log in as a teacher with Onsite permission and morph into self.student."""
+        onsite_staff = self.teachers[0]
+        Permission.objects.create(user=onsite_staff, permission_type='Onsite', program=self.program)
+        self.login(onsite_staff)
+        response = self.client.post('/onsite/%s/schedule_students' % self.program.getUrlBase(),
+                                    {'student_selected': self.student.id})
+        self.assertRedirects(response, self.default_next, fetch_redirect_response=False)
+        self.assertEqual(self.client.session['user_morph']['olduser_id'], onsite_staff.id)
+        return onsite_staff
+
+    def test_onsite_staff_morphed_into_student_can_print_for_another_user(self):
+        self.morph_as_onsite_staff()
+        response = self.client.post(self.url, {'user': self.other_student.id})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(PrintRequest.objects.get().user_id, self.other_student.id)
+
+    def test_morphed_user_needs_onsite_on_original_account(self):
+        onsite_staff = self.morph_as_onsite_staff()
+        Permission.objects.filter(user=onsite_staff, permission_type='Onsite').delete()
+        response = self.client.post(self.url, {'user': self.other_student.id})
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(PrintRequest.objects.exists())
 
     def test_query_string_params_are_ignored(self):
         printer = Printer.objects.create(name='Front Desk')

@@ -36,7 +36,7 @@ from django.http     import Http404, HttpResponseNotAllowed, HttpResponseRedirec
 from django.utils.http import url_has_allowed_host_and_scheme
 from esp.users.views import search_for_user
 from esp.utils.web import render_to_response
-from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, needs_onsite, needs_onsite_no_switchback, main_call, aux_call
+from esp.program.modules.base import ProgramModuleObj, is_onsite_or_admin, needs_student_in_grade, needs_onsite, needs_onsite_no_switchback, main_call, aux_call
 from esp.program.modules.handlers.programprintables import ProgramPrintables
 from esp.users.models import ESPUser
 from esp.utils.models import Printer, PrintRequest
@@ -55,16 +55,6 @@ class OnsiteClassSchedule(ProgramModuleObj):
             "choosable": 1,
             }
 
-    def _is_onsite_or_admin(self, request):
-        """Same test as needs_onsite_no_switchback: onsite or admin, either
-        directly or as the original user behind a morph."""
-        user = request.user
-        if user.isOnsite(self.program) or user.isAdmin(self.program):
-            return True
-        user.updateOnsite(request)
-        ouser = user.get_old(request)
-        return bool(user.other_user and (ouser.isOnsite(self.program) or ouser.isAdmin(self.program)))
-
     @aux_call
     @needs_student_in_grade
     def printschedule(self, request, tl, one, two, module, extra, prog):#(self, request, *args, **kwargs):
@@ -74,7 +64,7 @@ class OnsiteClassSchedule(ProgramModuleObj):
 
         if 'user' in request.POST:
             # Check permission before the lookup, so students can't probe which ids exist.
-            if parse_id(request.POST['user']) != request.user.id and not self._is_onsite_or_admin(request):
+            if parse_id(request.POST['user']) != request.user.id and not is_onsite_or_admin(self, request):
                 response = render_to_response('errors/program/notonsite.html', request, {})
                 response.status_code = 403
                 return response
