@@ -778,18 +778,29 @@ def needs_admin(method):
     _checkAdmin.has_auth_check = True
     return _checkAdmin
 
+def morphed_from_onsite_or_admin(moduleObj, request):
+    """True if the user has morphed from an onsite user or admin of the program."""
+    user = request.user
+    user.updateOnsite(request)
+    ouser = user.get_old(request)
+    return bool(user.other_user and (ouser.isOnsite(moduleObj.program) or ouser.isAdmin(moduleObj.program)))
+
+def is_onsite_or_admin(moduleObj, request):
+    """True if the user is an onsite user or admin of the program, either
+    directly or as the original user behind a morph."""
+    user = request.user
+    return (user.isOnsite(moduleObj.program) or user.isAdmin(moduleObj.program)
+            or morphed_from_onsite_or_admin(moduleObj, request))
+
 def needs_onsite(method):
     def _checkAdmin(moduleObj, request, *args, **kwargs):
         if not_logged_in(request):
             return _login_redirect(request)
 
         if not request.user.isOnsite(moduleObj.program) and not request.user.isAdmin(moduleObj.program):
-            user = request.user
-            user.updateOnsite(request)
-            ouser = user.get_old(request)
-            if not user.other_user or (not ouser.isOnsite(moduleObj.program) and not ouser.isAdmin(moduleObj.program)):
+            if not morphed_from_onsite_or_admin(moduleObj, request):
                 return render_to_response('errors/program/notonsite.html', request, {})
-            user.switch_back(request)
+            request.user.switch_back(request)
         return method(moduleObj, request, *args, **kwargs)
     _checkAdmin.call_tl = 'onsite'
     _checkAdmin.method = method
@@ -801,12 +812,8 @@ def needs_onsite_no_switchback(method):
         if not_logged_in(request):
             return _login_redirect(request)
 
-        if not request.user.isOnsite(moduleObj.program) and not request.user.isAdmin(moduleObj.program):
-            user = request.user
-            user.updateOnsite(request)
-            ouser = user.get_old(request)
-            if not user.other_user or (not ouser.isOnsite(moduleObj.program) and not ouser.isAdmin(moduleObj.program)):
-                return render_to_response('errors/program/notonsite.html', request, {})
+        if not is_onsite_or_admin(moduleObj, request):
+            return render_to_response('errors/program/notonsite.html', request, {})
         return method(moduleObj, request, *args, **kwargs)
     _checkAdmin.call_tl = 'onsite'
     _checkAdmin.method = method
