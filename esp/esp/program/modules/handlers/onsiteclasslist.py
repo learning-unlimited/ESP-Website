@@ -282,54 +282,37 @@ class OnSiteClassList(ProgramModuleObj):
 
         if ignore_changes:
             data = [[section.id, section.isFullIgnoreChanges()] for section in sections]
-            json.dump(data, resp)
-            return resp
+        else:
+            #   Precompute program-level attendance data once, rather than per section in isFull()
+            now = datetime.now()
+            switch_settings = ClassSection.attendance_switch_settings(prog, now)
+            switch_time = switch_settings[0]
+            program_checked_in = None
+            checked_in_counts = {}
+            if switch_time and now >= switch_time:
+                checked_in_students = prog.currentlyCheckedInStudents()
+                program_checked_in = checked_in_students.count() >= 5
+                if program_checked_in:
+                    counts_qs = StudentRegistration.objects.filter(
+                        StudentRegistration.is_valid_qobject(now),
+                        section__in=sections,
+                        relationship__name='Enrolled',
+                        user__in=checked_in_students,
+                    ).values('section_id').annotate(count=Count('user_id', distinct=True))
+                    checked_in_counts = {row['section_id']: row['count'] for row in counts_qs}
 
-        now = datetime.now()
-        switch_time = None
-        tag_val = Tag.getProgramTag('switch_time_program_attendance', program=prog)
-        if tag_val:
-            try:
-                switch_time_str = now.strftime("%Y/%m/%d ") + tag_val
-                switch_time = datetime.strptime(switch_time_str, "%Y/%m/%d %H:%M")
-            except ValueError:
-                pass
-
-        switch_lag = None
-        tag_val = Tag.getProgramTag('switch_lag_class_attendance', program=prog)
-        if tag_val:
-            try:
-                switch_lag = int(tag_val)
-            except ValueError:
-                pass
-
-        program_checked_in = None
-        if switch_time and now >= switch_time:
-            program_checked_in = prog.currentlyCheckedInStudents().count() >= 5
-
-        checked_in_counts = {}
-        if program_checked_in:
-            counts_qs = StudentRegistration.objects.filter(
-                StudentRegistration.is_valid_qobject(now),
-                section__in=sections,
-                relationship__name='Enrolled',
-                user__in=prog.currentlyCheckedInStudents(),
-            ).values('section_id').annotate(count=Count('user_id', distinct=True))
-            checked_in_counts = {row['section_id']: row['count'] for row in counts_qs}
-
-        data = [
-            [
-                section.id,
-                section.isFull(
-                    webapp=True,
-                    switch_time=switch_time,
-                    switch_lag=switch_lag,
-                    program_checked_in=program_checked_in,
-                    num_checked_in=checked_in_counts.get(section.id, 0),
-                ),
+            data = [
+                [
+                    section.id,
+                    section.isFull(
+                        webapp=True,
+                        switch_settings=switch_settings,
+                        program_checked_in=program_checked_in,
+                        num_checked_in=checked_in_counts.get(section.id, 0) if program_checked_in else None,
+                    ),
+                ]
+                for section in sections
             ]
-            for section in sections
-        ]
         json.dump(data, resp)
         return resp
 

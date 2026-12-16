@@ -2,16 +2,21 @@ import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.contrib.contenttypes.models import ContentType
+from django.db import connection
 from django.http import HttpResponse
 from django.test import SimpleTestCase, RequestFactory
+from django.test.utils import CaptureQueriesContext
 
 from esp.program.modules.handlers.onsiteclasslist import OnSiteClassList
 from esp.program.models import (BooleanExpression, BooleanToken, ClassCategories, ClassSection, ClassSubject,
                                 Program, RegistrationType, ScheduleConstraint,
                                 ScheduleTestCategory, ScheduleTestOccupied, StudentRegistration)
 from esp.program.tests import ProgramFrameworkTest
+from esp.resources.models import ResourceAssignment
+from esp.tagdict.models import Tag
 from esp.tests.util import CacheFlushTestCase, user_role_setup
-from esp.users.models import ESPUser
+from esp.users.models import ESPUser, Record, RecordType
 
 
 class UpdateScheduleJsonTests(SimpleTestCase):
@@ -546,12 +551,47 @@ class FullStatusTests(ProgramFrameworkTest):
         self.factory = RequestFactory()
         self.admin = self.admins[0]
 
-    def _call(self):
-        request = self.factory.get('/onsite/full_status')
+    def _call(self, params=None):
+        request = self.factory.get('/onsite/full_status', params or {})
         request.user = self.admin
         fn = getattr(OnSiteClassList.full_status, 'method', OnSiteClassList.full_status)
         module = SimpleNamespace()
         return fn(module, request, None, None, None, None, None, self.program)
+
+    def _set_program_tag(self, key, value):
+        Tag.setTag(key, target=self.program, value=value)
+        prog_ct = ContentType.objects.get_for_model(self.program)
+        #   Deleting (not just rolling back) the tag invalidates the cached tag value
+        self.addCleanup(
+            Tag.objects.filter(key=key, content_type=prog_ct, object_id=self.program.id).delete
+        )
+
+    def _check_in_students(self, users):
+        rec_type = RecordType.objects.get(name='attended')
+        for u in users:
+            Record.objects.create(user=u, program=self.program, event=rec_type)
+        self.addCleanup(Record.objects.filter(user__in=users, program=self.program).delete)
+
+    def _assert_query_count_independent_of_section_count(self, params=None):
+        """Adding scheduled, roomed sections must not add queries (issue #4385)."""
+        self._call(params)
+        with CaptureQueriesContext(connection) as before:
+            self._call(params)
+
+        first_sec = self.program.sections().filter(meeting_times__isnull=False).distinct()[0]
+        meeting_times = list(first_sec.meeting_times.all())
+        rooms = list(first_sec.classrooms())
+        self.assertTrue(meeting_times and rooms)
+        for _ in range(18):
+            section = ClassSection.objects.create(parent_class=first_sec.parent_class, status=10)
+            section.meeting_times.set(meeting_times)
+            for room in rooms:
+                ResourceAssignment.objects.create(resource=room, target=section)
+
+        with CaptureQueriesContext(connection) as after:
+            self._call(params)
+        self.assertEqual(len(after), len(before),
+                         f"Query count scaled with number of sections: {len(before)} -> {len(after)}")
 
     def test_returns_200(self):
         """full_status must return HTTP 200."""
@@ -620,144 +660,34 @@ class FullStatusTests(ProgramFrameworkTest):
         self.assertIsNotNone(entry, "Section not found in full_status result")
         self.assertTrue(entry[1])
 
-    def test_query_count_is_bounded_and_avoids_n_plus_one(self):
-        """Proof for issue #4385: full_status must execute a bounded number
-        of queries (O(1)) regardless of the number of class sections, rather
-        than producing N+1 queries from per-section isFull() loops."""
-        from django.db import connection, reset_queries
-        from django.conf import settings
-        from esp.program.models import ClassSection
+    def test_query_count_is_bounded(self):
+        self._assert_query_count_independent_of_section_count()
 
-        self._call()
+    def test_query_count_is_bounded_with_ignore_changes(self):
+        self._assert_query_count_independent_of_section_count({'ignore_changes': 'true'})
 
-        old_debug = settings.DEBUG
-        settings.DEBUG = True
-        try:
-            reset_queries()
-            self._call()
-            initial_query_count = len(connection.queries)
+    def test_query_count_is_bounded_in_class_attendance_mode(self):
+        """Mode 1: 'switch_lag_class_attendance' is set."""
+        self._set_program_tag('switch_lag_class_attendance', '0')
+        self._assert_query_count_independent_of_section_count()
 
-            first_sec = self.program.sections()[0]
-            new_secs = [
-                ClassSection.objects.create(parent_class=first_sec.parent_class, status=10)
-                for _ in range(18)
-            ]
-            meeting_times = list(first_sec.meeting_times.all())
-            for section in new_secs:
-                section.meeting_times.set(meeting_times)
-            self.addCleanup(
-                ClassSection.objects.filter(id__in=[s.id for s in new_secs]).delete
-            )
-
-            reset_queries()
-            self._call()
-            scaled_query_count = len(connection.queries)
-
-            self.assertEqual(
-                scaled_query_count,
-                initial_query_count,
-                f"Query count scaled with number of sections: {initial_query_count} -> {scaled_query_count}"
-            )
-            self.assertLessEqual(scaled_query_count, 10)
-        finally:
-            settings.DEBUG = old_debug
-
-    def test_query_count_is_bounded_and_avoids_n_plus_one_in_attendance_mode(self):
-        """Proof for issue #4385: full_status must execute a bounded number
-        of queries (O(1)) in attendance switch mode (Mode 2) where switch_time
-        has passed and >= 5 students are checked into the program."""
-        from django.db import connection, reset_queries
-        from django.conf import settings
-        from django.contrib.contenttypes.models import ContentType
-        from esp.program.models import ClassSection
-        from esp.tagdict.models import Tag
-        from esp.users.models import ESPUser, Record, RecordType
-
-        Tag.setTag('switch_time_program_attendance', target=self.program, value='00:00')
-        prog_ct = ContentType.objects.get_for_model(self.program)
-        self.addCleanup(
-            Tag.objects.filter(
-                key='switch_time_program_attendance',
-                content_type=prog_ct,
-                object_id=self.program.id,
-            ).delete
-        )
-
-        rec_type = RecordType.objects.get(name='attended')
-        attn_users = [
-            ESPUser.objects.create(
-                username=f'attn_test_student_{i}',
-                email=f'attn_{i}@example.com',
-            )
+    def test_query_count_is_bounded_in_program_attendance_mode(self):
+        """Mode 2: switch time has passed and >= 5 students are checked in."""
+        self._set_program_tag('switch_time_program_attendance', '00:00')
+        self._check_in_students([
+            ESPUser.objects.create(username=f'attn_test_student_{i}', email=f'attn_{i}@example.com')
             for i in range(5)
-        ]
-        for u in attn_users:
-            Record.objects.create(user=u, program=self.program, event=rec_type)
-
-        self.addCleanup(
-            Record.objects.filter(user__in=attn_users, program=self.program).delete
-        )
-        self.addCleanup(
-            ESPUser.objects.filter(id__in=[u.id for u in attn_users]).delete
-        )
-
-        self._call()
-
-        old_debug = settings.DEBUG
-        settings.DEBUG = True
-        try:
-            reset_queries()
-            self._call()
-            initial_query_count = len(connection.queries)
-
-            first_sec = self.program.sections()[0]
-            new_secs = [
-                ClassSection.objects.create(parent_class=first_sec.parent_class, status=10)
-                for _ in range(18)
-            ]
-            meeting_times = list(first_sec.meeting_times.all())
-            for section in new_secs:
-                section.meeting_times.set(meeting_times)
-            self.addCleanup(
-                ClassSection.objects.filter(id__in=[s.id for s in new_secs]).delete
-            )
-
-            reset_queries()
-            self._call()
-            scaled_query_count = len(connection.queries)
-
-            self.assertEqual(
-                scaled_query_count,
-                initial_query_count,
-                f"Query count scaled with sections in attendance mode: {initial_query_count} -> {scaled_query_count}"
-            )
-            self.assertLessEqual(scaled_query_count, 10)
-        finally:
-            settings.DEBUG = old_debug
+        ])
+        self._assert_query_count_independent_of_section_count()
 
     def test_attendance_mode_fullness_evaluation(self):
         """In attendance switch mode (Mode 2), verify that section fullness
         is evaluated against checked-in students rather than raw enrollment."""
-        from django.contrib.contenttypes.models import ContentType
-        from esp.program.models import RegistrationType, StudentRegistration
-        from esp.tagdict.models import Tag
-        from esp.users.models import ESPUser, Record, RecordType
-
         section = self.program.sections()[0]
         capacity = section.capacity
         self.assertGreater(capacity, 0)
 
-        Tag.setTag('switch_time_program_attendance', target=self.program, value='00:00')
-        prog_ct = ContentType.objects.get_for_model(self.program)
-        self.addCleanup(
-            Tag.objects.filter(
-                key='switch_time_program_attendance',
-                content_type=prog_ct,
-                object_id=self.program.id,
-            ).delete
-        )
-
-        rec_type = RecordType.objects.get(name='attended')
+        self._set_program_tag('switch_time_program_attendance', '00:00')
         rt_enrolled = RegistrationType.objects.get(name='Enrolled')
 
         attn_users = [
@@ -767,15 +697,7 @@ class FullStatusTests(ProgramFrameworkTest):
             )
             for i in range(max(5, capacity))
         ]
-        for u in attn_users:
-            Record.objects.create(user=u, program=self.program, event=rec_type)
-
-        self.addCleanup(
-            Record.objects.filter(user__in=attn_users, program=self.program).delete
-        )
-        self.addCleanup(
-            ESPUser.objects.filter(id__in=[u.id for u in attn_users]).delete
-        )
+        self._check_in_students(attn_users)
 
         orig_enrolled = section.enrolled_students
         section.enrolled_students = capacity + 5
@@ -791,17 +713,12 @@ class FullStatusTests(ProgramFrameworkTest):
         self.assertIsNotNone(entry)
         self.assertFalse(entry[1], "Section should not be full when checked-in students count is 0")
 
-        created_regs = []
         for i in range(capacity):
-            reg = StudentRegistration.objects.create(
+            StudentRegistration.objects.create(
                 section=section,
                 user=attn_users[i],
                 relationship=rt_enrolled,
             )
-            created_regs.append(reg)
-        self.addCleanup(
-            StudentRegistration.objects.filter(id__in=[r.id for r in created_regs]).delete
-        )
 
         resp = self._call()
         data = json.loads(resp.content)
