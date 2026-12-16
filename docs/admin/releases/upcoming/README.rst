@@ -126,6 +126,13 @@ file browser. The file browser (``/admin/filebrowser/browse/``) still manages al
 of the site's media files, including folders such as ``images``, and is linked
 from the Site Media Manager page.
 
+Droplets Content Background
+===========================
+
+The "Scaffolding" section of the theme editor (``/themes/customize``) now has a "Content Background (main content)" colour for the droplets theme, separate from its page "Background". When the two colours differ, the main content area is drawn as a panel in the content colour. With a Bootswatch theme, the content background stays the Bootswatch theme's background until it is changed.
+
+Droplets sites that had already changed the page Background will show their main content on a white panel the next time the theme is compiled. To keep the old look, set Content Background to the same colour as Background.
+
 Bug Fixes
 =========
 
@@ -133,10 +140,14 @@ Bug Fixes
 - The "First Step" and "Prev Step" buttons on custom forms no longer require the current page to be filled in correctly, so users can go back without completing it first.
 - Custom form questions linked to contact info (name, email, phone, address or text message request) now show and save the user's own contact info.
 - Pressing Enter on a later page of a custom form (standalone, or a teacher or student registration step) now goes to the next page instead of back a page.
+- Teachers can no longer load or modify a custom form they did not create through the form builder's metadata and modify endpoints (we will be adding more direction for teachers to make and use their own custom forms in the future).
 - Logged-in users who can't use the custom form builder (such as students and volunteers) now see an "Access Denied" page on the ``/customforms/`` pages. Previously they were sent to the login page, which sent them straight back, in an endless redirect loop.
 - Director email addresses and outgoing "From" addresses now accept ``learningu.org`` at any subdomain depth. The rule previously allowed at most one subdomain label, so an address like ``info@a.b.learningu.org`` was rejected even though the director email help text has always described any valid subdomain as acceptable. This applies to the program creation and program settings forms, the ``director_email`` model validator, and the "From" address checks used by the comm panel and automated mail.
 - On the student profile, the "Use my parents as my emergency contact" button is now shown only when the parent/guardian section is on the page, and it copies only the parent/guardian and home address fields that are shown. Previously, with the parent/guardian section turned off (``student_profile_show_guardian_info``) or some of its fields hidden (``student_profile_hide_fields``), clicking the button cleared the matching emergency contact fields.
 - The PDF course catalog (``/learn/<program>/catalog_pdf``) now works for students and logged-out visitors while the catalog is open. It previously sent everyone except administrators to the login page or an "access denied" page, because it was generated through the admin-only course catalog printable.
+- The ``catalog_sort_fields`` tag no longer breaks the catalog when it names a field that doesn't exist (such as ``timeblock`` or a typo): the web catalog falls back to sorting classes by ID, and the PDF course catalog to sorting them by category. ``timeblock`` now means ``earliest_start`` everywhere, and the tag setting rejects fields that don't exist.
+- Sorting the PDF course catalog by ``earliest_start`` after another field now orders classes by their sections' start times.
+- The catalog's category headings now follow a first field of ``category`` (by category ID) or a descending category field (such as ``-category__symbol``), instead of crashing on ``category`` and leaving out the headings for a descending field.
 - Changing a student's grade, and approving or rejecting a grade change request, on the admin user view page now requires a POST request.
 - Teachers can now edit their class website pages inline. Inline editing controls and the "Edit this page" button were previously only shown to administrators, even though teachers of a class have permission to edit its pages. Logged-in non-admins now see the editing controls for any page or inline text block they have permission to edit, and nothing else.
 - Several AJAX endpoints (QSD preview, the AJAX scheduler's change log, and class details on teacher check-in) and the theme overwrite confirmation page now answer a request with missing or invalid input with an error response or a redirect, instead of crashing. The unused ``set_donation_amount`` JSON endpoint, which changed a student's donation even on a plain page visit, has been removed.
@@ -148,9 +159,11 @@ Bug Fixes
 - The catalog's difficulty filter now lists the difficulty ratings when the ``teacherreg_difficulty_choices`` tag isn't set, instead of "This Shouldn't Appear!" placeholders. The tag now has a default, the four ratings ``*`` to ``****`` that the class creation form already offered, so the catalog's filter and class listings show each rating's description, such as "** – Should not be too difficult for most students.". On the class creation form, teachers see these descriptions without the stars in front.
 - The ``teacherreg_difficulty_choices`` tag setting now only accepts a list of [rating, description] pairs, each with a different rating. If the tag already holds a value that isn't, the class creation form, class search and catalog use the default ratings instead of showing an error or no ratings.
 - Applying colours in the theme editor (``/themes/customize``) no longer saves unchanged colours as overrides. The colour pickers turn short defaults such as ``#333`` into ``#333333``, which counted as a change.
+- The "Headings" colour in the theme editor (``/themes/customize``) now takes effect when no Bootswatch theme is selected. Headings previously took the text colour instead.
 - Contact links and navigation tabs in theme setup (``/themes/setup``) keep text with an apostrophe (for example "Parents' night") when the page is reopened, instead of cutting it off at the apostrophe.
 - After morphing into a user, the welcome box on the page you land on names the user you morphed into, instead of still naming you until you opened another page. Switching back works the same way.
 - Error messages on custom forms filled in during registration (for example "Enter a valid phone number") are white on their red box again, instead of red text on red.
+- The financial aid approval page now checks the dollar amount and percent discount before approving anyone. An invalid, blank or out-of-range value (such as a negative amount or a discount over 100%) previously crashed the page or was saved as is; now no requests are approved and the page explains what to fix. Either value can now be left blank as long as the other is nonzero.
 - The charts on the multi-program statistics page (``/manage/statistics/``) now show a point for each program, so visualizing statistics for a single program now works.
 - The "commonly used searches" for teachers and volunteers on the communications panel and list generator no longer include grade filters.
 - The "Not a Teacher!" page now puts a space between the organization name and "teacher" (for example "Splash teacher", not "Splashteacher").
@@ -159,6 +172,8 @@ Bug Fixes
 - On the nametag options page, a title edited under "Other" is kept when switching to "Blank".
 - In the AJAX scheduler, pressing Delete while typing in a text box (such as a class filter) no longer unschedules the selected class, and typing "/" there no longer jumps to the class search box. Pressing Delete with no class selected no longer causes a JavaScript error.
 - On the statistics page (``/manage/statistics``), the "Enrollment and Attendance by # of Timeblocks" chart for the class hours query is drawn again, with each series' average in the legend. It had been blank since the site's charting library was updated to Highcharts 12. A series with no data, such as attendance before the program, is now listed without an average instead of "NaN".
+- On the big board, Shift-dragging a "popular classes" chart pans it again, up to the top of the tallest stacked column. Panning had stopped working, with a JavaScript error on every mouse move, since the site's charting library was updated to Highcharts 12.
+- In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
 
 Developer Notes
 ===============
