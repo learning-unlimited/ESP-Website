@@ -40,7 +40,7 @@ from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, n
 from esp.program.modules.handlers.programprintables import ProgramPrintables
 from esp.users.models import ESPUser
 from esp.utils.models import Printer, PrintRequest
-from esp.utils.ids import get_by_id_or_404
+from esp.utils.ids import get_by_id_or_404, parse_id
 
 class OnsiteClassSchedule(ProgramModuleObj):
     doc = """Get and/or print a student's schedule for the program."""
@@ -68,27 +68,28 @@ class OnsiteClassSchedule(ProgramModuleObj):
     @aux_call
     @needs_student_in_grade
     def printschedule(self, request, tl, one, two, module, extra, prog):#(self, request, *args, **kwargs):
-        '''Sends a schedule printing request to the schedule-printing script.  Defaults to the current (probably onsite-morphed) user, but onsite users and admins can take a GET parameter instead.  Creates a PrintRequest, so it only accepts POST.'''
+        '''Sends a schedule printing request to the schedule-printing script.  Defaults to the current (probably onsite-morphed) user, but onsite users and admins can name another user in the "user" POST parameter.  Creates a PrintRequest, so it only accepts POST.'''
         if request.method != 'POST':
             return HttpResponseNotAllowed(['POST'])
 
-        printer = request.GET.get('printer', None)
+        if 'user' in request.POST:
+            # Check permission before the lookup, so students can't probe which ids exist.
+            if parse_id(request.POST['user']) != request.user.id and not self._is_onsite_or_admin(request):
+                response = render_to_response('errors/program/notonsite.html', request, {})
+                response.status_code = 403
+                return response
+            user = get_by_id_or_404(ESPUser, request.POST['user'])
+        else:
+            user = request.user
+
+        printer = request.POST.get('printer')
         if printer is not None:
             try:
                 printer = Printer.objects.get(name=printer)
             except Printer.DoesNotExist:
                 raise Http404('No such printer.')
 
-        if 'user' in request.GET:
-            user = get_by_id_or_404(ESPUser, request.GET['user'])
-            if user != request.user and not self._is_onsite_or_admin(request):
-                response = render_to_response('errors/program/notonsite.html', request, {})
-                response.status_code = 403
-                return response
-        else:
-            user = request.user
-
-        redirectURL = request.GET.get('next')
+        redirectURL = request.POST.get('next')
         if not redirectURL or not url_has_allowed_host_and_scheme(
                 url=redirectURL,
                 allowed_hosts={request.get_host()},

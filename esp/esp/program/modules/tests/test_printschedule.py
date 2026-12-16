@@ -29,42 +29,59 @@ class PrintScheduleTest(ProgramFrameworkTest):
 
     def test_next_on_same_site_is_followed(self):
         self.login(self.student)
-        response = self.client.post(self.url + '?next=/manage/userview?username=x')
+        response = self.client.post(self.url, {'next': '/manage/userview?username=x'})
         self.assertRedirects(response, '/manage/userview?username=x', fetch_redirect_response=False)
 
     def test_next_to_other_site_is_ignored(self):
         self.login(self.student)
         for bad in ('https://example.com', '//example.com/x', 'javascript:alert(1)'):
-            response = self.client.post(self.url, {}, QUERY_STRING='next=' + bad)
-            self.assertRedirects(response, self.default_next, fetch_redirect_response=False)
+            with self.subTest(next=bad):
+                response = self.client.post(self.url, {'next': bad})
+                self.assertRedirects(response, self.default_next, fetch_redirect_response=False)
 
     def test_student_cannot_print_for_another_user(self):
         self.login(self.student)
-        response = self.client.post(self.url + '?user=%d' % self.other_student.id)
+        response = self.client.post(self.url, {'user': self.other_student.id})
         self.assertEqual(response.status_code, 403)
+        self.assertFalse(PrintRequest.objects.exists())
+
+    def test_student_gets_403_not_404_for_unknown_user(self):
+        self.login(self.student)
+        for bad in ('999999', 'abc'):
+            with self.subTest(user=bad):
+                response = self.client.post(self.url, {'user': bad})
+                self.assertEqual(response.status_code, 403)
         self.assertFalse(PrintRequest.objects.exists())
 
     def test_student_can_name_themselves_in_user_param(self):
         self.login(self.student)
-        response = self.client.post(self.url + '?user=%d' % self.student.id)
+        response = self.client.post(self.url, {'user': self.student.id})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(PrintRequest.objects.get().user_id, self.student.id)
 
     def test_admin_can_print_for_another_user(self):
         self.login(self.admin)
-        response = self.client.post(self.url + '?user=%d' % self.student.id)
+        response = self.client.post(self.url, {'user': self.student.id})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(PrintRequest.objects.get().user_id, self.student.id)
 
+    def test_query_string_params_are_ignored(self):
+        printer = Printer.objects.create(name='Front Desk')
+        self.login(self.student)
+        response = self.client.post('%s?user=%d&printer=%s&next=/x' % (self.url, self.other_student.id, printer.name))
+        self.assertRedirects(response, self.default_next, fetch_redirect_response=False)
+        request = PrintRequest.objects.get()
+        self.assertEqual((request.user_id, request.printer), (self.student.id, None))
+
     def test_unknown_printer_is_404(self):
         self.login(self.student)
-        response = self.client.post(self.url + '?printer=doesnotexist')
+        response = self.client.post(self.url, {'printer': 'doesnotexist'})
         self.assertEqual(response.status_code, 404)
         self.assertFalse(PrintRequest.objects.exists())
 
     def test_known_printer_is_used(self):
-        printer = Printer.objects.create(name='Front Desk')
+        printer = Printer.objects.create(name='Front & Back Desk')
         self.login(self.student)
-        response = self.client.post(self.url + '?printer=Front Desk')
+        response = self.client.post(self.url, {'printer': printer.name})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(PrintRequest.objects.get().printer, printer)

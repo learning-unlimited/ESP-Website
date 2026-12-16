@@ -12,7 +12,8 @@
 <br />
 {% if printers %}
 {% for printer in printers %}
-<form action="/onsite/{{program.getUrlBase}}/printschedule?printer={{ printer }}" method="post">{% csrf_token %}
+<form action="/onsite/{{program.getUrlBase}}/printschedule" method="post">{% csrf_token %}
+<input type="hidden" name="printer" value="{{ printer }}"/>
 <a href="#" onclick="this.parentNode.submit();return false;">Print Student Schedule to {{ printer }}</a>
 </form>
 {% endfor %}
