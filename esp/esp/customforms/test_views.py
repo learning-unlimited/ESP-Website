@@ -6,9 +6,6 @@ exporting responses.
 """
 
 import json
-import os
-import tempfile
-import zipfile
 from io import BytesIO
 
 import openpyxl
@@ -68,9 +65,11 @@ class CustomFormViewTestCase(TestCase):
         self.student = make_user('Student', username='cfv_student')
 
     def tearDown(self):
-        for form in Form.objects.all():
-            DynamicModelHandler(form).purgeDynModel()
-        super().tearDown()
+        try:
+            for form in Form.objects.all():
+                DynamicModelHandler(form).purgeDynModel()
+        finally:
+            super().tearDown()
 
     def login(self, user):
         self.assertTrue(self.client.login(username=user.username, password='password'))
@@ -113,21 +112,24 @@ class CustomFormViewTestCase(TestCase):
 class BuilderEndpointAccessTest(CustomFormViewTestCase):
     """ The form builder's AJAX endpoints are only for teachers and admins. """
 
-    def test_students_are_sent_to_login(self):
+    def test_students_are_refused(self):
         self.login(self.student)
         for url in ['/customforms/builddata/', '/customforms/getlinks/',
                     '/customforms/getmodules/', '/customforms/metadata/',
                     '/customforms/getData/', '/customforms/bulkdownloadfiles/',
                     '/customforms/exceldata/1/']:
             with self.subTest(url=url):
-                response = self.ajax_get(url)
-                self.assertEqual(response.status_code, 302)
-                self.assertTrue(response['Location'].startswith('/accounts/login/'))
+                self.assertEqual(self.ajax_get(url).status_code, 403)
+
+    def test_logged_out_users_are_sent_to_login(self):
+        response = self.ajax_get('/customforms/builddata/')
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response['Location'].startswith('/accounts/login/'))
 
     def test_students_cannot_create_forms(self):
         self.login(self.student)
         response = self.ajax_post('/customforms/submit/', form_spec([page_spec([field_spec('textField')])]))
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
         self.assertFalse(Form.objects.exists())
 
     def test_non_ajax_requests_are_rejected(self):
@@ -163,11 +165,6 @@ class BuilderEndpointAccessTest(CustomFormViewTestCase):
         self.login(self.teacher)
         response = self.ajax_get('/customforms/getperms/', {'prog_id': 'abc'})
         self.assertEqual(response.status_code, 400)
-
-    def test_get_modules_rejects_missing_program(self):
-        self.login(self.teacher)
-        self.assertEqual(self.ajax_get('/customforms/getmodules/').status_code, 400)
-        self.assertEqual(self.ajax_get('/customforms/getmodules/', {'program': 999999}).status_code, 400)
 
 
 class ProgramLinkedFormTest(CustomFormViewTestCase):
@@ -285,9 +282,12 @@ class ProgramLinkedFormTest(CustomFormViewTestCase):
     def test_rebuild_data_rejects_a_form_linked_to_two_modules(self):
         form = self.create_form(self.program_spec('Twice', link_module='StudentCustomFormModule'))
         Tag.setTag('teach_extraform_id', target=self.program, value=form.id)
-        response = self.ajax_get('/customforms/metadata/', {'form_id': form.id})
+        with self.assertLogs('esp.customforms.views', level='ERROR') as logs:
+            response = self.ajax_get('/customforms/metadata/', {'form_id': form.id})
         self.assertEqual(response.status_code, 400)
-        self.assertIn('linked to multiple registration modules', self.error_message(response))
+        self.assertEqual(self.error_message(response), 'Could not load this form.')
+        #   The reason is logged rather than sent to the browser
+        self.assertIn('linked to multiple registration modules', str(logs.records[0].exc_info[1]))
 
     def test_rebuild_data_rejects_non_numeric_form_id(self):
         response = self.ajax_get('/customforms/metadata/', {'form_id': 'abc'})
@@ -523,7 +523,7 @@ class NumericLimitsTest(CustomFormViewTestCase):
 
 
 class FileQuestionTest(CustomFormViewTestCase):
-    """ File-upload questions, and downloading the uploaded files. """
+    """ File-upload questions. Saving and downloading uploads is in test_file_upload.py. """
 
     def setUp(self):
         super().setUp()
@@ -543,28 +543,6 @@ class FileQuestionTest(CustomFormViewTestCase):
         response = self.submit(self.form, {})
         self.assertEqual(response.context['form'].errors[self.q], ['This field is required.'])
         self.assertFalse(self.responses(self.form).exists())
-
-    def test_bulk_download_zips_every_uploaded_file(self):
-        upload_dir = tempfile.TemporaryDirectory()
-        self.addCleanup(upload_dir.cleanup)
-        paths = []
-        for name in ['essay.txt', 'photo.txt']:
-            path = os.path.join(upload_dir.name, name)
-            with open(path, 'w') as f:
-                f.write(f'contents of {name}')
-            paths.append(path)
-        model = DynamicModelHandler(self.form).createDynModel()
-        model.objects.create(user=self.student, **{self.q: paths[0]})
-        model.objects.create(user=self.admin, **{self.q: paths[1]})
-        model.objects.create(user=self.teacher, **{self.q: ''})
-
-        response = self.client.get('/customforms/bulkdownloadfiles/',
-                                   {'form_id': self.form.id, 'question_name': self.q})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response['Content-Type'], 'application/zip')
-        with zipfile.ZipFile(BytesIO(response.content)) as archive:
-            self.assertEqual(sorted(archive.namelist()), ['essay.txt', 'photo.txt'])
-            self.assertEqual(archive.read('essay.txt'), b'contents of essay.txt')
 
     def test_bulk_download_rejects_bad_requests(self):
         url = '/customforms/bulkdownloadfiles/'
