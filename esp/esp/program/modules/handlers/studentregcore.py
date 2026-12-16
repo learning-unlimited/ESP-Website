@@ -273,7 +273,7 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
         scrmi = prog.studentclassregmoduleinfo
         verbs = RTC.getVisibleRegistrationTypeNames(prog)
         if scrmi.cancel_button_dereg:
-            sections = request.user.getSections()
+            sections = request.user.getSections(program=prog)
             for sec in sections:
                 sec.unpreregister_student(request.user, verbs)
 
