@@ -22,6 +22,7 @@ from esp.program.models import (
     StudentRegistration,
     StudentSubjectInterest,
 )
+from esp.program.models.class_ import CLOSED
 from esp.program.modules.base import ProgramModule, ProgramModuleObj
 from esp.program.tests import ProgramFrameworkTest
 from esp.tagdict.models import Tag
@@ -427,6 +428,32 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
         with self.assertLogs(self.LOGGER_NAME, level='WARNING'):
             self._save_priorities_post(student, other_slot, cls.id)
         self.assertEqual(self._priority_sections(student, cls), [])
+
+    def test_save_priorities_prefers_open_section(self):
+        """If the lowest-id section is closed to registration, the open one is used."""
+        timeslot, cls, sec = self._first_timeslot_with_scheduled_section()
+        extra = self._add_section_in_same_timeblock(cls, sec)
+        ClassSection.objects.filter(id=sec.id).update(registration_status=CLOSED)
+        student = self.students[0]
+
+        self._save_priorities_post(student, timeslot, cls.id)
+        self.assertEqual(self._priority_sections(student, cls), [extra.id])
+
+    def test_save_priorities_moves_expired_priority_off_unapproved_section(self):
+        """Re-picking a class doesn't revive a priority on a now-unapproved section."""
+        timeslot, cls, sec = self._first_timeslot_with_scheduled_section()
+        extra = self._add_section_in_same_timeblock(cls, sec)
+        first, second = sorted([sec, extra], key=lambda s: s.id)
+        student = self.students[0]
+
+        self._save_priorities_post(student, timeslot, cls.id)
+        self.assertEqual(self._priority_sections(student, cls), [first.id])
+        self._save_priorities_post(student, timeslot, '')
+        self.assertEqual(self._priority_sections(student, cls), [])
+
+        ClassSection.objects.filter(id=first.id).update(status=ClassStatus.UNREVIEWED)
+        self._save_priorities_post(student, timeslot, cls.id)
+        self.assertEqual(self._priority_sections(student, cls), [second.id])
 
     # Tests: Minimum class requirement (twophase_min_classes tag)
     # ---------------------------------------------------------------

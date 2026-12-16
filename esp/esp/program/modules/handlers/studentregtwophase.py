@@ -423,14 +423,16 @@ class StudentRegTwoPhase(ProgramModuleObj):
 
             cls_id = int(cls_id)
             # A class can have several sections starting in the same
-            # timeblock, but a priority is stored on a single section.  Use
-            # an approved section if there is one, and the lowest id
-            # otherwise, so the choice is deterministic.
-            sec = ClassSection.objects.annotate(Min('meeting_times__start'))
-            sec = sec.filter(parent_class=cls_id,
-                             parent_class__parent_program=prog,
-                             meeting_times__start__min=timeslot.start)
-            sec = sec.order_by('-status', 'id').first()
+            # timeblock, but a priority is stored on a single section.  Prefer
+            # an approved section, then one open for registration (the lottery
+            # only uses approved, open sections), then the lowest id, so the
+            # choice is deterministic.
+            secs = ClassSection.objects.annotate(Min('meeting_times__start'))
+            secs = secs.filter(parent_class=cls_id,
+                               parent_class__parent_program=prog,
+                               meeting_times__start__min=timeslot.start)
+            sec = min(secs, default=None,
+                      key=lambda s: (s.status <= 0, not s.isRegOpen(), s.id))
             if sec is None:
                 logger.warning("Could not save priority for class %s in "
                                "timeblock %s", cls_id, timeslot_id)
@@ -459,10 +461,10 @@ class StudentRegTwoPhase(ProgramModuleObj):
                 for duplicate in duplicates:
                     duplicate.expire()
 
-            # Modify as needed to ensure the section is correct and
-            # expiration date is valid
-            if sr.section_id is None or sr.section.parent_class.id != cls_id:
-                sr.section = sec
+            # Ensure the section is the one chosen above (an existing
+            # registration may be on another, possibly unapproved, section
+            # of the same class) and expiration date is valid
+            sr.section = sec
             sr.unexpire(save=False)
             sr.save()
 

@@ -173,6 +173,7 @@ Bug Fixes
 - In the AJAX scheduler, pressing Delete while typing in a text box (such as a class filter) no longer unschedules the selected class, and typing "/" there no longer jumps to the class search box. Pressing Delete with no class selected no longer causes a JavaScript error.
 - On the statistics page (``/manage/statistics``), the "Enrollment and Attendance by # of Timeblocks" chart for the class hours query is drawn again, with each series' average in the legend. It had been blank since the site's charting library was updated to Highcharts 12. A series with no data, such as attendance before the program, is now listed without an average instead of "NaN".
 - On the big board, Shift-dragging a "popular classes" chart pans it again, up to the top of the tallest stacked column. Panning had stopped working, with a JavaScript error on every mouse move, since the site's charting library was updated to Highcharts 12.
+- In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice. It was previously dropped without any message. The choice is saved on one of those sections: an approved section open for registration if there is one. If a saved choice is on a section that is no longer approved, ranking the class again moves it to an approved section, so the lottery does not stop with an error on it.
 
 Developer Notes
 ===============
