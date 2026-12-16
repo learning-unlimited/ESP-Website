@@ -11,8 +11,8 @@ $j('#side-dashboard a').prop('href', function() {
 	return '/manage/programs/';
 });
 
-//Select the appropriate nav-list <li> that contains an <a> which points to the current 
-//page, and make it active.
+//Make every nav-list <li> whose <a> points to the current page active (themes
+//may render the same menu more than once, e.g. desktop and mobile copies).
 function highlightNavLink() {
   const path = window.location.pathname
   let candidateUrls = [
@@ -27,8 +27,9 @@ function highlightNavLink() {
   }
   
   candidateUrls.forEach((url)=>{
-    let elem = document.querySelector(`ul.nav li a[href="${url}"]`)
-    if (elem) elem.parentElement.classList.add("active")
+    document.querySelectorAll(`ul.nav li a[href="${url}"]`).forEach((elem) => {
+      elem.parentElement.classList.add("active")
+    })
   })
 }
 

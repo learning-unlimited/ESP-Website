@@ -74,13 +74,14 @@ body {
     // behaviour where @linkColor never touched the navbar.  Exclude the navbar
     // link elements (.nav-link, .navbar-brand) here: a bare `a:not(.btn)` is
     // specificity (0,1,1) and would beat the navbar's `.nav-link` colour (0,1,0),
-    // leaking the body-link colour onto the navbar.
+    // leaking the body-link colour onto the navbar.  Sidebar links (bigpicture)
+    // have their own fields too.
     @if index($esp-overridden, 'linkColor') {
-        a:not(.btn):not(.nav-link):not(.navbar-brand) { color: $linkColor; }
+        a:not(.btn):not(.nav-link):not(.navbar-brand):where(:not(.module_link_large, .link_button, .sidebar a)) { color: $linkColor; }
     }
     @if index($esp-overridden, 'linkColorHover') {
-        a:not(.btn):not(.nav-link):not(.navbar-brand):hover,
-        a:not(.btn):not(.nav-link):not(.navbar-brand):focus { color: $linkColorHover; }
+        a:not(.btn):not(.nav-link):not(.navbar-brand):where(:not(.module_link_large, .link_button, .sidebar a)):hover,
+        a:not(.btn):not(.nav-link):not(.navbar-brand):where(:not(.module_link_large, .link_button, .sidebar a)):focus { color: $linkColorHover; }
     }
     @if index($esp-overridden, 'btnPrimaryBackground') {
         .btn-primary {
@@ -200,4 +201,9 @@ input.hasDatepicker {
 
 #theme_editor_accordion .collapse.show {
     display: block;
+}
+
+// Open with the time-reverse of the closing curve so tall panels reveal as smoothly as they close.
+.accordion-header:has(> .accordion-button:not(.collapsed)) + .accordion-collapse.collapsing {
+    transition-timing-function: cubic-bezier(0.75, 0, 0.75, 0.9);
 }

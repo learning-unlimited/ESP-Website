@@ -457,3 +457,98 @@ class StudentClassRegModuleTest(ProgramFrameworkTest):
         module = self.program.getModule('StudentClassRegModule')
         desc = module.studentDesc()
         self.assertIn('enrolled', desc)
+
+    def test_sort_categories_catalog_sort_fields(self):
+        """sort_categories() follows the first catalog_sort_fields field, as written in the tag."""
+        from esp.program.modules.handlers.studentclassregmodule import StudentClassRegModule
+        classes = list(self.program.classes())
+        expected = {
+            'category': ('id', False),
+            'media_count, category__symbol': ('symbol', False),
+            ' category__id , id': ('id', False),
+            '-category__symbol': ('symbol', True),
+            '-category__category, id': ('category', True),
+        }
+        for value, (key, descending) in expected.items():
+            with self.subTest(catalog_sort_fields=value):
+                Tag.setTag('catalog_sort_fields', target=self.program, value=value)
+                categories = StudentClassRegModule.sort_categories(classes, self.program)
+                self.assertGreater(len(categories), 1)
+                keys = [cat[key] for cat in categories]
+                self.assertEqual(keys, sorted(keys, reverse=descending))
+
+    def test_sort_categories_not_by_category(self):
+        """Without a category sort there are no headings, except on separate catalog pages, which sort them by symbol."""
+        from esp.program.modules.handlers.studentclassregmodule import StudentClassRegModule
+        classes = list(self.program.classes())
+        for value in ('-earliest_start, category__symbol', '--category__symbol', 'category__no_such_field',
+                      'category__symbol, no_such_field'):
+            with self.subTest(catalog_sort_fields=value):
+                Tag.setTag('catalog_sort_fields', target=self.program, value=value)
+                self.assertIsNone(StudentClassRegModule.sort_categories(classes, self.program))
+                symbols = [cat['symbol'] for cat in
+                           StudentClassRegModule.sort_categories(classes, self.program, force_sort=True)]
+                self.assertEqual(symbols, sorted(symbols))
+
+    def test_prepare_default_context_independent_across_calls(self):
+        """Separate calls to prepare() without context must not share dictionary state."""
+        from unittest.mock import patch
+        module = self.program.getModule('StudentClassRegModule')
+        module.user = self.student
+        with patch('esp.program.modules.handlers.studentclassregmodule.get_current_request') as mock_req:
+            mock_req.return_value.user = self.student
+            res1 = module.prepare()
+            res2 = module.prepare()
+
+            self.assertIsNot(res1, res2)
+            res1['injected_leak'] = 'leaked_data'
+            res3 = module.prepare()
+            self.assertNotIn('injected_leak', res3)
+
+    def test_prepare_explicit_context_preserved(self):
+        """Explicit context dictionary must be mutated and returned without re-instantiation."""
+        from unittest.mock import patch
+        module = self.program.getModule('StudentClassRegModule')
+        module.user = self.student
+        with patch('esp.program.modules.handlers.studentclassregmodule.get_current_request') as mock_req:
+            mock_req.return_value.user = self.student
+            explicit_ctx = {'initial_key': 'initial_val'}
+            result = module.prepare(explicit_ctx)
+            self.assertIs(result, explicit_ctx)
+            self.assertEqual(result['initial_key'], 'initial_val')
+            self.assertIn('timeslots', result)
+
+    def test_prepare_explicit_empty_dict_preserved(self):
+        """An explicit empty dictionary {} must not be replaced by a new dictionary."""
+        from unittest.mock import patch
+        module = self.program.getModule('StudentClassRegModule')
+        module.user = self.student
+        with patch('esp.program.modules.handlers.studentclassregmodule.get_current_request') as mock_req:
+            mock_req.return_value.user = self.student
+            empty_ctx = {}
+            result = module.prepare(empty_ctx)
+            self.assertIs(result, empty_ctx)
+            self.assertIn('timeslots', result)
+
+    def test_prepare_static_default_context_independent_across_calls(self):
+        """Separate calls to prepare_static() without context must receive independent dictionaries."""
+        from esp.program.modules.handlers.studentclassregmodule import StudentClassRegModule
+        res1 = StudentClassRegModule.prepare_static(self.student, self.program)
+        res2 = StudentClassRegModule.prepare_static(self.student, self.program)
+
+        self.assertIsNot(res1, res2)
+        res1['injected_leak'] = 'leaked_data'
+        res3 = StudentClassRegModule.prepare_static(self.student, self.program)
+        self.assertNotIn('injected_leak', res3)
+
+    def test_prepare_static_explicit_context_preserved(self):
+        """Explicit context dictionary to prepare_static must be preserved and mutated."""
+        from esp.program.modules.handlers.studentclassregmodule import StudentClassRegModule
+        explicit_ctx = {'existing_key': 42}
+        result = StudentClassRegModule.prepare_static(self.student, self.program, context=explicit_ctx)
+        self.assertIs(result, explicit_ctx)
+        self.assertEqual(result['existing_key'], 42)
+
+        empty_ctx = {}
+        result_empty = StudentClassRegModule.prepare_static(self.student, self.program, context=empty_ctx)
+        self.assertIs(result_empty, empty_ctx)
