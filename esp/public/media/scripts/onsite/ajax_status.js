@@ -45,6 +45,14 @@ var data_status = {
     students_received: false
 };
 
+//  Pending auto-refresh timeout (refresh_interval_ms is set by the template)
+var refresh_timer = null;
+//  Requests of the batch in flight, and whether its redraw should skip messages
+var current_requests = [];
+var refresh_quiet = false;
+//  Bound each request so a hung one can't stop auto-refresh
+var REQUEST_TIMEOUT_MS = 120000;
+
 //  This function resets all the flags
 function reset_status()
 {
@@ -292,9 +300,9 @@ function download_schedule_pdf()
 function add_message(msg, cls)
 {
     if (!cls)
-        $j("#messages").append($j("<div/>").addClass("message").html(msg));
+        $j("#messages").append($j("<div/>").addClass("message").text(msg));
     else
-        $j("#messages").append($j("<div/>").addClass(cls).html(msg));
+        $j("#messages").append($j("<div/>").addClass(cls).text(msg));
     $j("#messages").prop("scrollTop", $j("#messages").prop("scrollHeight"));
 }
 
@@ -436,14 +444,17 @@ function handle_schedule_response(new_data, text_status, jqxhr)
         update_checkboxes();
 }
 
-//  Set the currently active student
-function set_current_student(student_id)
+//  Set the currently active student (quiet: redraw without logging, for auto-refreshes)
+function set_current_student(student_id, quiet)
 {
 
     if (student_id)
     {
         state.student_id = student_id;
         state.display_mode = "classchange";
+        //  Before the first data load (e.g. ?student_id= in the URL), handle_completed() shows this student
+        if (!data.students)
+            return;
         var schedule_resp = $j.ajax({
             url: program_base_url + "get_schedule_json?user=" + student_id,
             async: false,
@@ -451,7 +462,7 @@ function set_current_student(student_id)
             success: handle_schedule_response
         });
 
-        render_classchange_table(student_id);
+        render_classchange_table(student_id, quiet);
         $j("#status_switch").prop("disabled", false);
         $j("#schedule_print").prop("disabled", false);
         $j("#schedule_pdf").prop("disabled", false);
@@ -466,7 +477,7 @@ function set_current_student(student_id)
     {
         state.student_id = null;
         state.display_mode = "status";
-        render_status_table();
+        render_status_table(quiet);
         $j("#student_selector").attr("value", "");
         $j("#status_switch").attr("disabled", "disabled");
         $j("#schedule_print").attr("disabled", "disabled");
@@ -570,7 +581,7 @@ function add_student(student_id, section_id, size_override)
     
     //  Commit changes to server
     var schedule_resp = $j.ajax({
-        url: program_base_url + "update_schedule_json?user=" + student_id + "&sections=[" + new_sections.toString() + "]&override=" + size_override + "&check_in=" + settings.check_in_student.toString(),
+        url: program_base_url + "update_schedule_json?user=" + student_id + "&sections=[" + new_sections.toString() + "]&override=" + size_override + "&override_constraints=" + settings.override_full + "&check_in=" + settings.check_in_student.toString(),
         dataType: 'json',
         success: handle_schedule_response,
         complete: [update_checkboxes, unlock_schedule]
@@ -606,7 +617,7 @@ function remove_student(student_id, section_id)
    
     //  Commit changes to server
     var schedule_resp = $j.ajax({
-        url: program_base_url + "update_schedule_json?user=" + student_id + "&sections=[" + new_sections.toString() + "]" + "&check_in=" + settings.check_in_student.toString(),
+        url: program_base_url + "update_schedule_json?user=" + student_id + "&sections=[" + new_sections.toString() + "]" + "&override_constraints=" + settings.override_full + "&check_in=" + settings.check_in_student.toString(),
         dataType: 'json',
         success: handle_schedule_response,
         complete: [update_checkboxes, unlock_schedule]
@@ -1077,16 +1088,20 @@ function render_table(display_mode, student_id)
     update_search_filter();
 }
     
-function render_status_table()
+function render_status_table(quiet)
 {
     render_table("status", null);
+    if (quiet)
+        return;
     add_message("Displaying status matrix", "message_header");
     add_message("To view/change classes for a student, begin typing their name or ID number into the box below; then click on an entry, or use the arrow keys and Enter to select a student.");
 }
 
-function render_classchange_table(student_id)
+function render_classchange_table(student_id, quiet)
 {
     render_table("classchange", student_id);
+    if (quiet)
+        return;
     var studentLabel = data.students[student_id].first_name + " " + data.students[student_id].last_name + " (" + student_id + ")";
     add_message("Displaying class changes matrix for " + studentLabel + ", grade " + data.students[student_id].grade, "message_header");
 
@@ -1254,7 +1269,11 @@ function populate_rooms()
     //  Assign rooms
     for (var i in data.rooms)
     {
-        data.sections[data.rooms[i][0]].rooms = data.rooms[i][1];
+        var sec_id = data.rooms[i][0];
+        if (!data.sections[sec_id])
+            console.warn("Could not find section " + sec_id);
+        else
+            data.sections[sec_id].rooms = data.rooms[i][1];
     }
 }
 
@@ -1363,61 +1382,71 @@ function handle_completed()
     
     //  Re-draw the table of sections in the appropriate mode.
     if (state.display_mode == "status")
-        set_current_student(null);
+        set_current_student(null, refresh_quiet);
     else if (state.display_mode == "classchange")
-        set_current_student(state.student_id);
+        set_current_student(state.student_id, refresh_quiet);
+
+    $j("#last_refresh").text("Last updated: " + new Date().toLocaleTimeString());
 }
 
-function fetch_all(avoid_catalog)
+function fetch_all(avoid_catalog, quiet)
 {
+    //  A new batch supersedes any in flight, so stale responses can't mix into its data_status flags
+    clearTimeout(refresh_timer);
+    var stale = current_requests;
+    var batch = current_requests = [];
+    stale.forEach(function (xhr) { xhr.abort(); });
+    refresh_quiet = !!quiet;
     reset_status();
-    if (!avoid_catalog)
+
+    var finished = 0;
+    function request(endpoint, handler)
     {
-        $j.ajax({
-            url: program_base_url + "catalog_status",
+        //  Schedule the next poll once every request in this batch has settled
+        var settled = false;
+        function settle() {
+            if (settled)
+                return;
+            settled = true;
+            if (current_requests === batch && ++finished === batch.length)
+                schedule_refresh();
+        }
+        batch.push($j.ajax({
+            url: program_base_url + endpoint,
             dataType: 'json',
-            success: handle_catalog
-        });
+            timeout: REQUEST_TIMEOUT_MS,
+            //  jQuery skips complete if success throws, so settle here too
+            success: function () {
+                try { handler.apply(this, arguments); } finally { settle(); }
+            },
+            complete: settle
+        }));
     }
+
+    //  Also fetch the catalog if an earlier batch was superseded before it arrived
+    if (!avoid_catalog || !data.catalog)
+        request("catalog_status", handle_catalog);
     else
-    {
         data_status.catalog_received = true;
-    }
-    $j.ajax({
-        url: program_base_url + "enrollment_status",
-        dataType: 'json',
-        success: handle_enrollment
-    });
-    $j.ajax({
-        url: program_base_url + "checkin_status",
-        dataType: 'json',
-        success: handle_checkins
-    });
-    $j.ajax({
-        url: program_base_url + "counts_status",
-        dataType: 'json',
-        success: handle_counts
-    });
-    $j.ajax({
-        url: program_base_url + "full_status",
-        dataType: 'json',
-        success: handle_full
-    });
-    $j.ajax({
-        url: program_base_url + "rooms_status",
-        dataType: 'json',
-        success: handle_rooms
-    });
-    $j.ajax({
-        url: program_base_url + "students_status",
-        dataType: 'json',
-        success: handle_students
-    });
+    request("enrollment_status", handle_enrollment);
+    request("checkin_status", handle_checkins);
+    request("counts_status", handle_counts);
+    request("full_status", handle_full);
+    request("rooms_status", handle_rooms);
+    request("students_status", handle_students);
 }
 
-function refresh_counts() {
-    add_message("Pinging server for updated information, please stand by...", "message_header");
-    fetch_all(true);
+function schedule_refresh()
+{
+    clearTimeout(refresh_timer);
+    refresh_timer = setTimeout(function () { refresh_counts(true); }, refresh_interval_ms);
+}
+
+function refresh_counts(silent) {
+    //  Auto-refreshes don't log, so #messages doesn't grow on every poll.
+    if (!silent)
+        add_message("Pinging server for updated information, please stand by...", "message_header");
+    fetch_all(true, silent);
 }
 
 $j(document).on("scroll", function(){
@@ -1488,8 +1517,6 @@ $j(document).ready(function () {
     setup_settings();
     setup_sidebar();
     setup_search();
+    //  Also schedules the periodic refresh (see schedule_refresh()).
     fetch_all();
-    
-    //  Update enrollment counts and list of students once per minute.
-    setInterval(refresh_counts, 300000);
 });

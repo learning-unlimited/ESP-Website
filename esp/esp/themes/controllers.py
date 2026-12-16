@@ -34,6 +34,7 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
+import colorsys
 import datetime
 import logging
 logger = logging.getLogger(__name__)
@@ -119,6 +120,31 @@ _BOOTSTRAP5_SCSS = os.path.join(
 _BOOTSWATCH_DIST = os.path.join(
     _THEME_EDITOR_DIR, 'node_modules', 'bootswatch', 'dist'
 ).replace('\\', '/')
+
+_SHORT_HEX_COLOUR_RE = re.compile(r'^#([0-9a-f]{3,4})$')
+
+
+def _normalized_scss_value(value):
+    """Trim and lower-case a variable value, writing short hex colours in full (#abc -> #aabbcc).
+
+    The editor's colour pickers always submit six-digit colours, so this keeps an
+    unchanged default such as #333 from counting as an override.
+    """
+    value = str(value).strip().lower()
+    match = _SHORT_HEX_COLOUR_RE.match(value)
+    if match:
+        value = '#' + ''.join(c * 2 for c in match.group(1))
+    return value
+
+
+# Strings first so a `/*` or `//` inside one is kept; `://` is a URL, not a comment
+_SCSS_COMMENT_RE = re.compile(r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|/\*.*?\*/|(?<!:)//[^\n]*', re.DOTALL)
+
+
+def _strip_scss_comments(scss_data):
+    """Remove /* */ and // comments from SCSS source, leaving quoted strings intact."""
+    return _SCSS_COMMENT_RE.sub(lambda m: m.group(1) or '', scss_data)
+
 
 def _sanitize_scss_value(variable_name, value):
     """Return value if it is safe to embed in a SCSS declaration; log and return None otherwise.
@@ -323,6 +349,8 @@ class ThemeController(object):
             logger.debug('find_scss_variables: including file %s', safe_filename)
             with open(safe_filename) as f:
                 scss_data = f.read()
+            # Skip comments, which can quote `$name: value;` examples
+            scss_data = _strip_scss_comments(scss_data)
             for item in re.findall(r'\$([a-zA-Z0-9_-]+):\s*(.*?);', scss_data):
                 local_results[item[0]] = item[1]
             if flat:
@@ -371,6 +399,14 @@ class ThemeController(object):
         def lin(c):
             return c/12.92 if c <= 0.03928 else ((c + 0.055)/1.055) ** 2.4
         return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+
+    @classmethod
+    def _contrast_ratio(cls, hex1, hex2):
+        """WCAG contrast ratio of two '#rrggbb' colours (Bootstrap contrast-ratio()), or 1 if unparseable."""
+        l1, l2 = cls._relative_luminance(hex1), cls._relative_luminance(hex2)
+        if l1 is None or l2 is None:
+            return 1
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
 
     # Mirror Bootstrap's color-contrast($background): iterate the candidate
     # foregrounds (light/white first, then dark/black) and return the FIRST whose
@@ -435,14 +471,15 @@ class ThemeController(object):
         return cls._rgb_to_hex(tuple(a[i]*weight + b[i]*(1 - weight) for i in range(3)))
 
     @classmethod
+    def _adjust_lightness_hex(cls, color, amount):
+        """Sass darken()/lighten(): shift HSL lightness by amount (-1..1)."""
+        h, l, s = colorsys.rgb_to_hls(*(c / 255 for c in cls._hex_to_rgb(color)))
+        return cls._rgb_to_hex(c * 255 for c in colorsys.hls_to_rgb(h, min(1, max(0, l + amount)), s))
+
+    @classmethod
     def _shade_hex(cls, color, weight):
         """Sass shade-color($color, $weight): mix black into color by weight (0..1)."""
         return cls._mix_hex('#000000', color, weight)
-
-    @classmethod
-    def _tint_hex(cls, color, weight):
-        """Sass tint-color($color, $weight): mix white into color by weight (0..1)."""
-        return cls._mix_hex('#ffffff', color, weight)
 
     def get_bootswatch_esp_vars(self, bootswatch_theme, esp_theme=None):
         """Return ESP-variable-name→value dict derived from a Bootswatch theme.
@@ -485,6 +522,13 @@ class ThemeController(object):
             # Pure variable reference: $other-var
             if re.fullmatch(r'\$[a-zA-Z0-9_-]+', val):
                 return _resolve(val[1:], depth + 1)
+            # darken()/lighten() of a variable (e.g. morph's $link-color).
+            m = re.fullmatch(r'(darken|lighten)\(\s*\$([a-zA-Z0-9_-]+)\s*,\s*([0-9.]+)%\s*\)', val)
+            if m:
+                base = self._norm_hex(_resolve(m.group(2), depth + 1))
+                if base:
+                    amount = float(m.group(3)) / 100
+                    return self._adjust_lightness_hex(base, -amount if m.group(1) == 'darken' else amount)
             return val
 
         resolved = {name: _resolve(name) for name in raw}
@@ -503,7 +547,8 @@ class ThemeController(object):
         light      = norm(resolved.get('light'))      or '#f8f9fa'
         dark       = norm(resolved.get('dark'))       or '#212529'
         body_bg    = norm(resolved.get('body-bg'))    or '#ffffff'
-        body_color = norm(resolved.get('body-color')) or '#212529'
+        # Bootstrap's $body-color defaults to $gray-900, which some themes override.
+        body_color = norm(resolved.get('body-color')) or norm(resolved.get('gray-900')) or '#212529'
         link_color = norm(resolved.get('link-color')) or primary
         link_hover = norm(resolved.get('link-hover-color')) or self._shade_hex(link_color, 0.2)
         # $headings-color styles <h*> (and content page titles).  It is a real
@@ -570,19 +615,21 @@ class ThemeController(object):
             put('navbarInverseBrandColor', contrast(primary))
         elif esp_theme == 'bigpicture':
             # bigpicture's admin navbar renders on $primary with
-            # color-contrast($primary) foregrounds; the sidebar is NOT gated by
-            # $bootswatch-active, so derive its colours from the palette too.
+            # color-contrast($primary) foregrounds.  The sidebar colours mirror
+            # the `@if $bootswatch-active` derivation in bigpicture/scss/main.scss.
             put('navbarBackground', primary)
             put('navbarBackgroundHighlight', self._shade_hex(primary, 0.15))
             put('navbarText', contrast(primary))
             put('navbarLinkColor', contrast(primary))
             put('navbarLinkColorHover', contrast(primary))
-            put('sidebarBackground', light)
+            sidebar_bg = self._mix_hex(body_color, body_bg, 0.05)
+            put('sidebarBackground', sidebar_bg)
             put('sidebarText', body_color)
             put('sidebarLink', link_color)
-            put('sidebarHeader', primary)
-            put('sidebarLinkHover', link_hover)
-            put('sidebarHover', self._tint_hex(primary, 0.9))
+            put('sidebarHeader', primary
+                if self._contrast_ratio(sidebar_bg, primary) >= 4.5 else body_color)
+            put('sidebarLinkHover', link_color)
+            put('sidebarHover', self._mix_hex(body_color, body_bg, 0.12))
             put('sidebarActive', contrast(primary))
             put('sidebarActiveBackground', primary)
             # $accent1/$accent2 are gated behind `@if not $bootswatch-active`
@@ -769,8 +816,8 @@ class ThemeController(object):
                 name for name in scss_defaults
                 if name in variable_data
                 and re.match(r'^[a-zA-Z0-9_]+$', name)
-                and str(variable_data[name]).strip().lower()
-                    != str(effective_defaults.get(name, scss_defaults[name])).strip().lower()
+                and _normalized_scss_value(variable_data[name])
+                    != _normalized_scss_value(effective_defaults.get(name, scss_defaults[name]))
             ]
             esp_overridden = '(' + ''.join("'%s', " % n for n in overridden) + ')'
             scss_data = ('$bootswatch-active: true;\n'
@@ -1095,7 +1142,7 @@ class ThemeController(object):
         vars_diff = {}
         for key in vars:
             if (key in vars_available and len(vars[key].strip()) > 0
-                    and str(vars[key]).strip().lower() != str(vars_available[key]).strip().lower()):
+                    and _normalized_scss_value(vars[key]) != _normalized_scss_value(vars_available[key])):
                 logger.debug('Customizing: %s -> %s', key, vars[key])
                 vars_diff[key] = vars[key]
         logger.debug('Customized %d variables for theme %s', len(vars_diff), theme_name)

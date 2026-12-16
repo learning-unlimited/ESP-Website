@@ -46,9 +46,9 @@ import re
 from django.conf import settings
 from django.db import models, transaction
 from django.db.models.query import Q
-from django.db.models import Count, Min, OuterRef, Subquery, signals, Sum
+from django.db.models import Count, Min, OuterRef, Subquery, signals, Sum, Value
 from django.db.models.manager import Manager
-from django.utils.html import format_html
+from django.core.exceptions import FieldError
 from django.dispatch import receiver
 from django.template.loader import render_to_string
 from django.template import Template, Context
@@ -75,7 +75,6 @@ from esp.qsd.models import QuasiStaticData
 from esp.qsdmedia.models import Media
 from esp.users.models import ESPUser, Permission, PersistentQueryFilter
 from esp.program.models import StudentRegistration, StudentSubjectInterest, RegistrationType, RegistrationProfile
-from esp.program.models import ScheduleMap, ScheduleConstraint
 from esp.program.models import ArchiveClass
 from esp.resources.models         import Resource, ResourceRequest, ResourceAssignment, ResourceType
 from argcache                     import cache_function, wildcard
@@ -141,6 +140,63 @@ class ClassSizeRange(models.Model):
 #   not available to order_by().
 CATALOG_UNSORTABLE_FIELDS = frozenset(['media_count', '_index_qsd', '_studentapps_count'])
 
+#   Legacy names for 'earliest_start' in the catalog_sort_fields tag.
+CATALOG_EARLIEST_START_ALIASES = frozenset(['sections__meeting_times__start', 'timeblock'])
+
+
+def parse_catalog_sort_fields(fields):
+    """Turn a catalog_sort_fields value (a comma-separated string, or a list of
+    fields) into order_by() arguments: strip whitespace, drop empty entries and
+    translate legacy time fields to 'earliest_start', keeping any '-' prefix."""
+    if not fields:
+        return []
+    if isinstance(fields, str):
+        fields = fields.split(',')
+    order_args = []
+    for field in (f.strip() for f in fields):
+        sign, name = ('-', field[1:]) if field.startswith('-') else ('', field)
+        if not name:
+            continue
+        if name in CATALOG_EARLIEST_START_ALIASES:
+            name = 'earliest_start'
+        order_args.append(sign + name)
+    return order_args
+
+
+def annotate_earliest_start(classes):
+    """Annotate a ClassSubject QuerySet with 'earliest_start', the start of each
+    class's earliest meeting time in a section that isn't cancelled."""
+    #   A correlated subquery, so that the sections → meeting_times join does
+    #   not multiply rows and corrupt other aggregates such as _num_students.
+    return classes.annotate(
+        earliest_start=Subquery(
+            ClassSubject.objects.filter(pk=OuterRef('pk'))
+            .annotate(
+                _es=Min(
+                    'sections__meeting_times__start',
+                    filter=~Q(sections__status=ClassStatus.CANCELLED),
+                )
+            )
+            .values('_es')[:1]
+        )
+    )
+
+
+def unresolvable_catalog_sort_fields(order_args):
+    """The fields in order_args (from parse_catalog_sort_fields) that the
+    catalog can't order classes by."""
+    #   Building the SQL (without running it) checks each part of a field name;
+    #   order_by() alone only checks the first.
+    classes = annotate_earliest_start(ClassSubject.objects.annotate(_num_students=Value(0)))
+    unresolvable = []
+    for field in order_args:
+        try:
+            classes.order_by(field).query.sql_with_params()
+        except FieldError:
+            unresolvable.append(field)
+    return unresolvable
+
+
 class ClassManager(Manager):
     def __repr__(self):
         return "ClassManager()"
@@ -205,16 +261,9 @@ class ClassManager(Manager):
             program_sort_fields = Tag.getProgramTag('catalog_sort_fields', program)
             if program_sort_fields:
                 #   If you found one, use it.
-                order_args = [f.strip() for f in program_sort_fields.split(',') if f.strip()]
-
-        #   Translate legacy ordering fields to use earliest_start so that
-        #   older configurations keep working with the new stable behavior.
-        order_args = [
-            'earliest_start' if f == 'sections__meeting_times__start'
-            else '-earliest_start' if f == '-sections__meeting_times__start'
-            else f
-            for f in order_args
-        ]
+                #   Legacy ordering fields are translated to earliest_start so that
+                #   older configurations keep working with the new stable behavior.
+                order_args = parse_catalog_sort_fields(program_sort_fields)
 
         #   A stale tag naming one of these should still render a catalog.
         kept_order_args = [f for f in order_args if f.lstrip('-') not in CATALOG_UNSORTABLE_FIELDS]
@@ -229,27 +278,21 @@ class ClassManager(Manager):
         #   Only add the earliest_start annotation when the ordering uses it,
         #   to avoid unnecessary aggregate + joins for other sort configurations.
         if any(f.lstrip('-') == 'earliest_start' for f in order_args):
-            #   Compute earliest_start via a correlated subquery so that the
-            #   sections → meeting_times join does not multiply rows and
-            #   corrupt the earlier _num_students aggregate.
-            classes = classes.annotate(
-                earliest_start=Subquery(
-                    ClassSubject.objects.filter(pk=OuterRef('pk'))
-                    .annotate(
-                        _es=Min(
-                            'sections__meeting_times__start',
-                            filter=~Q(sections__status=ClassStatus.CANCELLED),
-                        )
-                    )
-                    .values('_es')[:1]
-                )
+            classes = annotate_earliest_start(classes)
+
+        #   Order the QuerySet using the specified list.  A tag naming a field
+        #   that doesn't exist (e.g. a typo) should still render a catalog.
+        #   Evaluated here, since a bad field after a relation (e.g.
+        #   category__typo) only raises when the SQL is built.
+        try:
+            classes = list(classes.order_by(*order_args).distinct())
+        except FieldError:
+            logger.warning(
+                "Ignoring catalog sort fields %s for program %s: not all of them can be sorted by.",
+                order_args,
+                program,
             )
-
-        #   Order the QuerySet using the specified list.
-        classes = classes.order_by(*order_args)
-
-        classes = classes.distinct()
-        classes = list(classes)
+            classes = list(classes.order_by('id').distinct())
 
         #   Filter out duplicates by ID.  This is necessary because Django's ORM
         #   adds the related fields (e.g. sections__meeting_times) to the SQL
@@ -781,7 +824,8 @@ class ClassSection(models.Model):
 
         #   This means we have to clear the classrooms.
         #   But we will try to re-assign the same room at the new times if it is available.
-        current_rooms = self.initial_rooms()
+        #   list() so this is evaluated before clearRooms() deletes the assignments.
+        current_rooms = list(self.initial_rooms())
 
         self.clearRooms()
         self.clearFloatingResources()
@@ -793,7 +837,7 @@ class ClassSection(models.Model):
         availability = True
         for e in event_list:
             for room in current_rooms:
-                if not room.is_available(e):
+                if not room.is_available(timeslot=e):
                     availability = False
 
         #   If the desired rooms are available, assign them.  (If not, no big deal.)
@@ -960,38 +1004,13 @@ class ClassSection(models.Model):
         return self.meeting_times.all().values_list('id', flat=True)
     timeslot_ids.depend_on_m2m('program.ClassSection', 'meeting_times', lambda instance, object: {'self': instance})
 
-    def cannotRemove(self, user):
-        relevantConstraints = self.parent_program.getScheduleConstraints()
-        if relevantConstraints:
-            sm = ScheduleMap(user, self.parent_program)
-            sm.remove_section(self)
-            for exp in relevantConstraints:
-                if not exp.evaluate(sm, recursive=False):
-                    return f"You can't remove this class from your schedule because it would violate the requirement that you {exp.requirement.label}.  You can go back and correct this."
-        return False
-
-    def cannotAdd(self, user, checkFull=True, autocorrect_constraints=True, ignore_constraints=False, webapp=False):
+    def cannotAdd(self, user, checkFull=True, webapp=False):
         """ Go through and give an error message if this user cannot add this section to their schedule. """
 
         # Check if section is full
         if checkFull and self.isFull(webapp=webapp):
             scrmi = self.parent_class.parent_program.studentclassregmoduleinfo
             return scrmi.temporarily_full_text
-
-        # Test any scheduling constraints
-        if ignore_constraints:
-            relevantConstraints = ScheduleConstraint.objects.none()
-        else:
-            relevantConstraints = self.parent_program.getScheduleConstraints()
-
-        if relevantConstraints:
-            # Set up a ScheduleMap; fake-insert this class into it
-            sm = ScheduleMap(user, self.parent_program)
-            sm.add_section(self)
-
-            for exp in relevantConstraints:
-                if not exp.evaluate(sm, recursive=autocorrect_constraints):
-                    return format_html("Adding <i>{}</i> to your schedule requires that you {}.  You can go back and correct this.", self.title(), exp.requirement.label)
 
         scrmi = self.parent_program.studentclassregmoduleinfo
         section_list = user.getEnrolledSectionsFromProgram(self.parent_program)
@@ -1052,9 +1071,11 @@ class ClassSection(models.Model):
         user = teacher
         if meeting_times is None:
             meeting_times = self.meeting_times.all()
+        meeting_times = list(meeting_times)
         for sec in user.getTaughtSections(self.parent_program, include_cancelled = False).exclude(id=self.id):
             for time in sec.meeting_times.all():
-                if meeting_times.filter(id = time.id).exists():
+                # Compare actual times so overlapping blocks of different types conflict
+                if any(mt.start < time.end and time.start < mt.end for mt in meeting_times):
                     return (sec, time)
 
         return None
@@ -1982,7 +2003,7 @@ class ClassSubject(models.Model, CustomFormsLinkModel):
         # check to see if there's a conflict with each section of the subject, or if the user
         # has already signed up for one of the sections of this class
         for section in sections:
-            res = section.cannotAdd(user, checkFull, autocorrect_constraints=False, webapp=webapp)
+            res = section.cannotAdd(user, checkFull, webapp=webapp)
             if not res: # if any *can* be added, then return False--we can add this class
                 return res
         #   Pass on any errors that were triggered by the individual sections
@@ -2005,11 +2026,13 @@ class ClassSubject(models.Model, CustomFormsLinkModel):
 
     def conflicts(self, teacher):
         user = teacher
+        my_sections = [(sec.id, list(sec.meeting_times.all())) for sec in self.sections.all()]
         for cls in user.getTaughtClasses(self.parent_program, include_cancelled = False):
             for section in cls.get_sections():
                 for time in section.meeting_times.all():
-                    for sec in self.sections.all().exclude(id=section.id):
-                        if sec.meeting_times.filter(id = time.id).exists():
+                    # Compare actual times so overlapping blocks of different types conflict
+                    for sec_id, times in my_sections:
+                        if sec_id != section.id and any(t.start < time.end and time.start < t.end for t in times):
                             return True
 
         #   Check that adding this teacher as a coteacher would not overcommit them
