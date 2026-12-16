@@ -428,6 +428,22 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
             self._save_priorities_post(student, other_slot, cls.id)
         self.assertEqual(self._priority_sections(student, cls), [])
 
+    def test_save_priorities_moves_expired_priority_off_unapproved_section(self):
+        """Re-picking a class doesn't revive a priority on a now-unapproved section."""
+        timeslot, cls, sec = self._first_timeslot_with_scheduled_section()
+        extra = self._add_section_in_same_timeblock(cls, sec)
+        first, second = sorted([sec, extra], key=lambda s: s.id)
+        student = self.students[0]
+
+        self._save_priorities_post(student, timeslot, cls.id)
+        self.assertEqual(self._priority_sections(student, cls), [first.id])
+        self._save_priorities_post(student, timeslot, '')
+        self.assertEqual(self._priority_sections(student, cls), [])
+
+        ClassSection.objects.filter(id=first.id).update(status=ClassStatus.UNREVIEWED)
+        self._save_priorities_post(student, timeslot, cls.id)
+        self.assertEqual(self._priority_sections(student, cls), [second.id])
+
     # Tests: Minimum class requirement (twophase_min_classes tag)
     # ---------------------------------------------------------------
     def test_min_classes_rejects(self):
