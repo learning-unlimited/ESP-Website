@@ -797,3 +797,47 @@ class AJAXSchedulingModuleTest(AJAXSchedulingModuleTestBase):
             params = {} if bad_idx is None else {'last_fetched_index': bad_idx}
             r_log = self.client.get(self.changelog_url, params)
             self.assertEqual(r_log.status_code, 400)
+
+    def test_occupied_room_rolls_back_without_crashing(self):
+        """Verify an occupied-room failure returns a JSON error and restores the prior schedule."""
+        self.clearScheduleAvailability()
+        times = list(self.timeslots.order_by('start'))
+        room0 = self.rooms[0].identical_id()
+        room1 = self.rooms[1].identical_id()
+        sec = self.teachers[0].getTaughtSections(self.program)[0]
+        blocker = self.teachers[1].getTaughtSections(self.program)[0]
+
+        def assignreg(section, timeslot, room):
+            return self.client.post(
+                self.schedule_class_url,
+                {
+                    'action': 'assignreg',
+                    'cls': section.id,
+                    'block_room_assignments': f'{timeslot.id},{room}',
+                    'override': 'true',
+                },
+            )
+
+        self.assertTrue(json.loads(assignreg(sec, times[1], room1).content)['ret'])
+        self.assertTrue(json.loads(assignreg(blocker, times[0], room0).content)['ret'])
+        changelog_before = self.changelog.entries.count()
+
+        r_swap = self.client.post(
+            self.schedule_class_url,
+            {
+                'action': 'swap',
+                'assignments': json.dumps([
+                    {'section': sec.id, 'timeslots': [times[0].id], 'room_id': room0},
+                ]),
+                'override': 'true',
+            },
+        )
+        for response in (assignreg(sec, times[0], room0), r_swap):
+            self.assertEqual(response.status_code, 200)
+            self.assertFalse(json.loads(response.content)['ret'])
+            self.assertEqual(list(sec.get_meeting_times()), [times[1]])
+            self.assertEqual(
+                set(sec.classrooms().values_list('name', flat=True)),
+                {self.rooms[1].name},
+            )
+            self.assertEqual(self.changelog.entries.count(), changelog_before)

@@ -79,7 +79,7 @@ def _get_program_section(prog, raw_id):
     sec_id = _parse_pos_int32(raw_id)
     if sec_id is None:
         return None
-    return ClassSection.objects.filter(
+    return ClassSection.objects.select_related('parent_class').filter(
         id=sec_id,
         parent_class__parent_program=prog,
     ).first()
@@ -217,13 +217,6 @@ class AJAXSchedulingModule(ProgramModuleObj):
 
         classroom = classrooms[0]
 
-        if not _room_covers_timeslots(classroom, parsed_timeslot_ids):
-            return self.makeret(
-                prog,
-                ret=False,
-                msg=f"Room {classroom.name} does not exist at the times requested by {cls.emailcode()}.",
-            )
-
         cannot_schedule = False
         if not override:
             cannot_schedule = cls.cannotSchedule(times, ignore_classes=False)
@@ -235,7 +228,9 @@ class AJAXSchedulingModule(ProgramModuleObj):
             status, errors = cls.assign_room(classroom, clear_others=True)
             if not status: # If we failed any of the scheduling-constraints checks in assign_room()
                 transaction.set_rollback(True)
-                return self.makeret(prog, ret=False, msg=" | ".join(errors))
+        # makeret queries the DB, so it must run after the rolled-back block has exited
+        if not status:
+            return self.makeret(prog, ret=False, msg=" | ".join(errors))
 
         #add things to the change log here
         self.get_change_log(prog).appendScheduling([int(t.id) for t in times], basic_cls, int(cls.id), user)
