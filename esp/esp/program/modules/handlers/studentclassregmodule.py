@@ -782,15 +782,17 @@ class StudentClassRegModule(ProgramModuleObj):
         </p>
 """
 
-        class_category_id = None
+        prev_category_id = None
         for cls in classes:
-            if cls.category.id != class_category_id and categories_sort:
-                class_category_id = cls.category.id
-                if (class_category_id != None):
+            if categories_sort and cls.category.id != prev_category_id:
+                if prev_category_id is not None:
                     class_blobs.append('</div>')
-                class_blobs.append(category_header_str.format(cat_id=class_category_id, cat_name=cls.category.category, category_list_href=category_list_href))
+                prev_category_id = cls.category.id
+                class_blobs.append(category_header_str.format(cat_id=prev_category_id, cat_name=cls.category.category, category_list_href=category_list_href))
             class_blobs.append(render_class_direct(cls))
             class_blobs.append('<br />')
+        if prev_category_id is not None:
+            class_blobs.append('</div>')
         context['class_descs'] = ''.join(class_blobs)
         context['difficulty_choices'] = Tag.getDifficultyChoices()
         #   Include the program explicitly; this is a cached page, without RequestContext
