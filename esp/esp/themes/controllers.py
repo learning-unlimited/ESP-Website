@@ -875,8 +875,8 @@ class ThemeController(object):
                 name for name in scss_defaults
                 if name in variable_data
                 and re.match(r'^[a-zA-Z0-9_]+$', name)
-                and str(variable_data[name]).strip().lower()
-                    != str(scss_defaults[name]).strip().lower()
+                and _normalized_scss_value(variable_data[name])
+                    != _normalized_scss_value(scss_defaults[name])
             ]
             esp_overridden = '(' + ''.join("'%s', " % n for n in overridden) + ')'
             scss_data = (f'$esp-overridden: {esp_overridden};\n'
