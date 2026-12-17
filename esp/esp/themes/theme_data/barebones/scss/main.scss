@@ -40,3 +40,35 @@
     --bs-navbar-hover-color: #{$navbarLinkColorHover};
   }
 }
+
+/*  Sidebar customizer fields, each applied only once the admin changes it.
+    nav.js marks the item linking to the current page active. */
+.sidebar {
+  @if index($esp-overridden, 'sidebarBackground') {
+    background: $sidebarBackground;
+  }
+  @if index($esp-overridden, 'sidebarHeader') {
+    .dropdown-header { color: $sidebarHeader; }
+  }
+  li:not(.dropdown-header) {
+    @if index($esp-overridden, 'sidebarLink') {
+      > a { color: $sidebarLink; }
+    }
+    &:hover, &:focus-within {
+      @if index($esp-overridden, 'sidebarHover') {
+        background-color: $sidebarHover;
+      }
+      @if index($esp-overridden, 'sidebarLinkHover') {
+        > a { color: $sidebarLinkHover; }
+      }
+    }
+    &.active {
+      @if index($esp-overridden, 'sidebarActiveBackground') {
+        background-color: $sidebarActiveBackground;
+      }
+      @if index($esp-overridden, 'sidebarActive') {
+        > a { color: $sidebarActive; }
+      }
+    }
+  }
+}

@@ -653,6 +653,14 @@ class ThemeController(object):
                 or navbar_light('navbar-light-active-color', 1))
             put('navbarLinkColor', navbar_light('navbar-light-color', 0.65))
             put('navbarLinkColorHover', navbar_light('navbar-light-hover-color', 0.8))
+            # Its sidebar is plain links and text on the page background.
+            put('sidebarBackground', body_bg)
+            put('sidebarHeader', body_color)
+            put('sidebarLink', link_color)
+            put('sidebarLinkHover', link_hover)
+            put('sidebarHover', body_bg)
+            put('sidebarActive', link_color)
+            put('sidebarActiveBackground', body_bg)
         elif esp_theme == 'fruitsalad':
             # Mirror the @each tab palette in fruitsalad/scss/main.scss so the
             # "Fruitsalad Tabs" accordion reflects the tabs that actually render

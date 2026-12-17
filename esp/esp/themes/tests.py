@@ -817,6 +817,21 @@ class BarebonesEditorFieldsTest(TestCase):
         self.assertEqual(derived['navbarText'], '#222222')
         self.assertEqual(derived['navbarLinkColor'], ThemeController._mix_hex('#222222', '#adb5bd', 0.7))
 
+    def test_sidebar_unchanged_by_default(self):
+        self.assertNotIn('.sidebar', self.compile({}))
+
+    def test_sidebar_fields_apply(self):
+        css = self.compile({'sidebarBackground': '#1a2b3c', 'sidebarHeader': '#fefefe',
+                            'sidebarLink': '#dddddd', 'sidebarLinkHover': '#eeeeee', 'sidebarHover': '#2b3c4d',
+                            'sidebarActive': '#ffffff', 'sidebarActiveBackground': '#3c4d5e'})
+        self.assertIn('.sidebar {\n  background: #1a2b3c;', css)
+        self.assertIn('.sidebar .dropdown-header {\n  color: #fefefe;', css)
+        self.assertIn('.sidebar li:not(.dropdown-header) > a {\n  color: #dddddd;', css)
+        self.assertIn('background-color: #2b3c4d;', css)
+        self.assertIn('color: #eeeeee;', css)
+        self.assertIn('.sidebar li:not(.dropdown-header).active {\n  background-color: #3c4d5e;', css)
+        self.assertIn('.sidebar li:not(.dropdown-header).active > a {\n  color: #ffffff;', css)
+
 
 class RecompileThemeCommandTest(TestCase):
     """recompile_theme management command must resolve names before retry."""
