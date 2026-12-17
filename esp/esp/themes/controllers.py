@@ -632,9 +632,9 @@ class ThemeController(object):
             put('sidebarHover', self._mix_hex(body_color, body_bg, 0.12))
             put('sidebarActive', contrast(primary))
             put('sidebarActiveBackground', primary)
-            # $accent1/$accent2 are gated behind `@if not $bootswatch-active`
-            # (unused while a Bootswatch theme is active), but the accordion
-            # still shows them, so mirror the palette for a coherent preview.
+            # Under a Bootswatch theme $accent1/$accent2 apply only once edited
+            # (see accent-applies() in bigpicture/scss/main.scss); until then the
+            # palette drives the page, so mirror it for a coherent preview.
             put('accent2', primary)
             put('accent1', secondary)
         elif esp_theme == 'barebones':

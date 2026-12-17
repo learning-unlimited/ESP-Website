@@ -850,6 +850,36 @@ class BarebonesEditorFieldsTest(TestCase):
         self.assertIn('.jumbotron {\n  background-color: #1a2b3c;', self.compile({'heroUnitBackground': '#1a2b3c'}))
 
 
+class BigpictureAccentTest(TestCase):
+    """Under a Bootswatch theme, bigpicture's accents apply only once the admin edits them."""
+
+    def setUp(self):
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+        self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+        if 'darkly' not in self.tc.get_bootswatch_themes():
+            self.skipTest('Bootswatch 5 npm package not installed')
+
+    def tearDown(self):
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(self.css_filename):
+            os.remove(self.css_filename)
+
+    def compile(self, variable_data):
+        self.tc.compile_css('bigpicture', variable_data, self.css_filename, bootswatch_theme='darkly')
+        with open(self.css_filename) as f:
+            return f.read()
+
+    def test_accents_omitted_until_edited(self):
+        self.assertNotIn('#main h1, #main .h1 {\n  color:', self.compile({}))
+
+    def test_edited_accents_apply(self):
+        css = self.compile({'accent2': '#1a2b3c', 'accent1': '#3c2b1a'})
+        self.assertIn('#main h1, #main .h1 {\n  color: #1a2b3c;', css)
+        self.assertIn('#main .btn:active, #main .btn:focus {\n  border-color: #3c2b1a;', css)
+
+
 class RecompileThemeCommandTest(TestCase):
     """recompile_theme management command must resolve names before retry."""
 
