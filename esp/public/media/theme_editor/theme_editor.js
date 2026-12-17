@@ -15,6 +15,7 @@ function showColor() {
         var resetButton = $j('<button class="reset-color" type="button" style="margin-left: 1.5px;">Reset Color</button>').on('click', function() {
             var $inp = $j(this).siblings("input");
             $inp.spectrum("set", $inp.data("default")); // Reset color to current default
+            updateContrastWarnings();
         });
         // Create the "Remove" button
         var removeButton = $j('<button class="remove-color" type="button" style="margin-left: 5px;">Remove Variable</button>').on('click', function() {
@@ -71,11 +72,132 @@ function showCustomPalette() {
     });
 }
 
+//  Contrast warnings: colour pairs the site draws together are checked against
+//  the WCAG AA minimum for text (4.5:1).  They only warn; saving is never blocked.
+var CONTRAST_MIN_RATIO = 4.5;
+
+function colorField(name) {
+    return $j('#theme_editor_accordion input.color[name="' + name + '"]');
+}
+
+//  "#abc" or "#aabbcc" as "#aabbcc"; null for anything else (e.g. an SCSS expression).
+function normalizedHex(value) {
+    var match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec($j.trim(String(value || '')));
+    if (!match) {
+        return null;
+    }
+    var hex = match[1].toLowerCase();
+    return '#' + (hex.length === 3 ? hex.replace(/(.)/g, '$1$1') : hex);
+}
+
+//  Mirrors ThemeController._relative_luminance and _contrast_ratio.
+function relativeLuminance(hex) {
+    var channels = [1, 3, 5].map(function (i) {
+        var c = parseInt(hex.substr(i, 2), 16) / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(hex1, hex2) {
+    var l1 = relativeLuminance(hex1), l2 = relativeLuminance(hex2);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function colorFieldChanged($input) {
+    return normalizedHex($input.val()) !== normalizedHex($input.data('default'));
+}
+
+//  The field's label, prefixed with its subheading (e.g. "Hover Links") where the section has one.
+function colorFieldLabel($input) {
+    var label = $j.trim($j('label[for="' + $input.attr('id') + '"]').text()).replace(/:$/, '');
+    var $group = $input.closest('.control-group');
+    var $subheading = $group.prevAll('h5').first();
+    if ($subheading.length && !$subheading.is($group.parent().children('h5').first())) {
+        label = $j.trim($subheading.text()) + ' ' + label;
+    }
+    return label;
+}
+
+//  [foreground, background] field names; pairs with a field missing from the page are skipped.
+function contrastPairs() {
+    //  Page text sits on the content frame in the themes that have one.
+    var surface = colorField('contentBackground').length ? 'contentBackground' : 'bodyBackground';
+    var pairs = [
+        ['textColor', surface], ['headingsColor', surface],
+        ['linkColor', surface], ['linkColorHover', surface],
+        ['btnLinkColor', 'btnBackground'], ['btnPrimaryLinkColor', 'btnPrimaryBackground'],
+        ['navbarInverseLinkColor', 'navbarInverseBackground'],
+        ['navbarInverseBrandColor', 'navbarInverseBackground'],
+        ['sidebarActive', 'sidebarActiveBackground'], ['sidebarLinkHover', 'sidebarHover']
+    ];
+    //  Other themes use these navbar and sidebar fields for borders or backgrounds, not text.
+    if ($j('#theme_editor_accordion').data('theme') === 'bigpicture') {
+        pairs = pairs.concat([
+            ['navbarText', 'navbarBackground'], ['navbarText', 'navbarBackgroundHighlight'],
+            ['navbarLinkColor', 'navbarBackground'], ['navbarLinkColorHover', 'navbarBackground'],
+            ['sidebarText', 'sidebarBackground'], ['sidebarLink', 'sidebarBackground'],
+            ['sidebarHeader', 'sidebarBackground'], ['sidebarLinkHover', 'sidebarBackground']
+        ]);
+    }
+    return pairs;
+}
+
+//  Under Bootswatch, an unchanged button label follows a changed button colour
+//  automatically (see theme_editor/scss/main.scss), so there is nothing to check.
+var AUTO_CONTRAST_LABELS = {btnLinkColor: 'btnBackground', btnPrimaryLinkColor: 'btnPrimaryBackground'};
+
+function updateContrastWarnings() {
+    var bootswatchActive = !!$j('#bootswatch-theme-select').val();
+    var $summaryList = $j('#contrast-summary ul').empty();
+    var failures = [];
+    $j('#theme_editor_accordion .contrast-warning').remove();
+    $j.each(contrastPairs(), function (i, pair) {
+        var $fg = colorField(pair[0]), $bg = colorField(pair[1]);
+        if (!$fg.length || !$bg.length) {
+            return;
+        }
+        if (bootswatchActive && AUTO_CONTRAST_LABELS[pair[0]] === pair[1]
+                && !colorFieldChanged($fg) && colorFieldChanged($bg)) {
+            return;
+        }
+        var fg = normalizedHex($fg.val()), bg = normalizedHex($bg.val());
+        if (!fg || !bg) {
+            return;
+        }
+        var ratio = contrastRatio(fg, bg);
+        if (ratio >= CONTRAST_MIN_RATIO) {
+            return;
+        }
+        //  Round down so a ratio just under the minimum never reads as 4.5:1.
+        var shown = (Math.floor(ratio * 10) / 10).toFixed(1) + ':1';
+        var section = $j.trim($bg.closest('.card').find('.card-header button').text());
+        $j('<div class="contrast-warning"></div>')
+            .text('Contrast with ' + colorFieldLabel($bg) + ' is ' + shown
+                  + ', below the WCAG AA minimum of 4.5:1.')
+            .appendTo($fg.closest('.controls'));
+        failures.push({field: $fg[0], text: section + ': ' + colorFieldLabel($fg) + ' on '
+                                            + colorFieldLabel($bg) + ' (' + shown + ')'});
+    });
+    //  List them in page order.
+    failures.sort(function (a, b) {
+        return a.field === b.field ? 0
+            : (a.field.compareDocumentPosition(b.field) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+    });
+    $j.each(failures, function (i, failure) {
+        $j('<li></li>').text(failure.text).appendTo($summaryList);
+    });
+    $j('#contrast-summary').prop('hidden', failures.length === 0);
+}
+
 $j(document).ready(function(){
     
     showColor();
     showBasePalette();
     showCustomPalette();
+    updateContrastWarnings();
+    $j(document).on('move.spectrum change hide.spectrum', '#theme_editor_accordion input.color',
+                    updateContrastWarnings);
     $j(".length, .text").each(function(){
         var el = $j(this)
         var default_val = el.data("default");
