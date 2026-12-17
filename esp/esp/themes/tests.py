@@ -198,6 +198,17 @@ class ThemesTest(TestCase):
         Tag.unSetTag('current_theme_name')
         self.client.logout()
 
+    def test_editor_hides_sidebar_active_colours_for_circles(self):
+        """circles has no active sidebar link for these fields to colour."""
+        self.client.login(username=self.admin.username, password='password')
+        tc = ThemeController()
+        tc.clear_theme()
+        tc.load_theme('circles')
+        html = self.client.get('/themes/customize/').content.decode()
+        self.assertIn('name="sidebarLink"', html)
+        self.assertNotIn('name="sidebarActive"', html)
+        self.assertNotIn('name="sidebarActiveBackground"', html)
+
     def testEditor(self):
         """ Check that the theme editor backend functionality is working. """
 

@@ -163,6 +163,7 @@ Bug Fixes
 - In the barebones theme, the Navbar colours in the theme editor (``/themes/customize``) now take effect. They previously changed nothing, because they only styled the dark navbar other themes use. Their defaults now show the navbar's current colours (or the Bootswatch theme's), so the navbar only changes once one of them is edited.
 - In the barebones theme, the Sidebar colours in the theme editor now take effect; nothing in barebones used them before. Their defaults show the sidebar's current colours, so it only changes once one of them is edited.
 - In the barebones theme, "Hero Unit Background" in the theme editor now colours the homepage banner (shown as a padded panel); it previously did nothing. It defaults to the page background, so the homepage only changes once it is edited.
+- The theme editor no longer offers the circles theme the sidebar's "Active" colours, which had nothing in circles to apply to.
 - Contact links and navigation tabs in theme setup (``/themes/setup``) keep text with an apostrophe (for example "Parents' night") when the page is reopened, instead of cutting it off at the apostrophe.
 - After morphing into a user, the welcome box on the page you land on names the user you morphed into, instead of still naming you until you opened another page. Switching back works the same way.
 - Error messages on custom forms filled in during registration (for example "Enter a valid phone number") are white on their red box again, instead of red text on red.
