@@ -9,7 +9,7 @@
 <p>
     You do not meet the grade requirements for {{ program.niceName }}
     (program session: {{ program.program_instance }}).
-    This program accepts students in grades
+    This program accepts students {% if program.incrementGrade %}entering{% else %}in{% endif %} grades
     {{ program.grade_min }}–{{ program.grade_max }}.
 </p>
 

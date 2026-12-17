@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-
+from unittest.mock import patch
 from django.test import override_settings
 
 from esp.program.models import ProgramModule, StudentRegistration
@@ -351,8 +351,18 @@ class StudentOnsiteGradeRangeTest(StudentOnsiteBaseTest):
             f'program session: {self.program.program_instance}',
         )
         self.assertContains(response, '11–12')
+        self.assertContains(response, 'This program accepts students in grades')
         self.assertContains(response, 'href="/learn/index.html"')
+    def test_wrong_grade_message_describes_rising_grades(self):
+        self.make_student_out_of_grade()
+        self.login(self.student)
 
+        with patch.object(type(self.program), 'incrementGrade', return_value=1):
+            response = self.client.get(self.url('studentonsite'))
+
+        self.assertTemplateUsed(response, 'errors/program/wronggrade.html')
+        self.assertContains(response, 'This program accepts students entering grades')
+        self.assertContains(response, '11–12')
     def test_student_outside_grade_range_cannot_add_a_class(self):
         section = self.program.sections().first()
         self.make_student_out_of_grade()
