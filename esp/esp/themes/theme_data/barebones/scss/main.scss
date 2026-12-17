@@ -72,3 +72,14 @@
     }
   }
 }
+
+/*  Hero Unit Background, once the admin changes it: the homepage .jumbotron
+    becomes a padded panel in that colour. */
+@if index($esp-overridden, 'heroUnitBackground') {
+  .jumbotron {
+    background-color: $heroUnitBackground;
+    padding: 2rem;
+    margin-bottom: 1.5rem;
+    border-radius: var(--bs-border-radius-lg);
+  }
+}

@@ -832,6 +832,12 @@ class BarebonesEditorFieldsTest(TestCase):
         self.assertIn('.sidebar li:not(.dropdown-header).active {\n  background-color: #3c4d5e;', css)
         self.assertIn('.sidebar li:not(.dropdown-header).active > a {\n  color: #ffffff;', css)
 
+    def test_hero_unit_unchanged_by_default(self):
+        self.assertNotIn('.jumbotron {\n  background-color:', self.compile({}))
+
+    def test_hero_unit_background_applies(self):
+        self.assertIn('.jumbotron {\n  background-color: #1a2b3c;', self.compile({'heroUnitBackground': '#1a2b3c'}))
+
 
 class RecompileThemeCommandTest(TestCase):
     """recompile_theme management command must resolve names before retry."""

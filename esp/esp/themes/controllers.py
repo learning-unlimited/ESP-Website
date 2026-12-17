@@ -653,6 +653,8 @@ class ThemeController(object):
                 or navbar_light('navbar-light-active-color', 1))
             put('navbarLinkColor', navbar_light('navbar-light-color', 0.65))
             put('navbarLinkColorHover', navbar_light('navbar-light-hover-color', 0.8))
+            # Its hero unit (the homepage .jumbotron) has no background of its own.
+            put('heroUnitBackground', body_bg)
             # Its sidebar is plain links and text on the page background.
             put('sidebarBackground', body_bg)
             put('sidebarHeader', body_color)
