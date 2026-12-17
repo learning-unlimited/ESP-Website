@@ -127,7 +127,8 @@ function colorFieldLabel($input) {
 //  [foreground, background, mode] field names; pairs with a field missing from the page are
 //  skipped.  mode limits a pair under a Bootswatch theme: 'stock' skips it, 'drawn' skips it
 //  until the background is edited (the theme only draws it then), and 'scss' checks unedited
-//  fields at their SCSS defaults, which rules that ignore Bootswatch still render.
+//  fields at their SCSS defaults, which rules that ignore Bootswatch still render.  A function
+//  mode is called with whether a Bootswatch theme is selected and says whether to check.
 function contrastPairs() {
     var theme = $j('#theme_editor_accordion').data('theme');
     //  Page text sits on the content frame in the themes that have one.
@@ -138,9 +139,14 @@ function contrastPairs() {
         ['btnLinkColor', 'btnBackground'], ['btnPrimaryLinkColor', 'btnPrimaryBackground'],
         ['navbarInverseLinkColor', 'navbarInverseBackground'],
         ['navbarInverseBrandColor', 'navbarInverseBackground'],
-        //  droplets' hovered navbar items, dropdown items and buttons.
+        //  droplets' hovered and active navbar items (plus, without Bootswatch, its dropdown
+        //  items and buttons) on the highlight; under Bootswatch an unedited highlight isn't
+        //  drawn, so hovered items sit on the navbar itself.
         ['navbarInverseLinkColorHover', 'navbarInverseBackgroundHighlight', 'drawn'],
-        ['navbarInverseLinkColor', 'navbarInverseBackgroundHighlight', 'stock'],
+        ['navbarInverseLinkColor', 'navbarInverseBackgroundHighlight', 'drawn'],
+        ['navbarInverseLinkColorHover', 'navbarInverseBackground', function (bootswatchActive) {
+            return bootswatchActive && !colorFieldChanged(colorField('navbarInverseBackgroundHighlight'));
+        }],
         //  floaty's page titles.
         ['titleColor', 'contentTitleBackground', 'scss'],
         ['sidebarActive', 'sidebarActiveBackground'], ['sidebarLinkHover', 'sidebarHover']
@@ -194,6 +200,9 @@ function updateContrastWarnings() {
             return;
         }
         if (bootswatchActive && (pair[2] === 'stock' || (pair[2] === 'drawn' && !colorFieldChanged($bg)))) {
+            return;
+        }
+        if (typeof pair[2] === 'function' && !pair[2](bootswatchActive)) {
             return;
         }
         var fg = renderedHex($fg, pair[2], bootswatchActive), bg = renderedHex($bg, pair[2], bootswatchActive);

@@ -90,7 +90,13 @@ class ThemeEditorContrastWarningTest(SeleniumTestCase):
         self.assertIn('below the WCAG AA minimum', self.warning_for('navbarInverseLinkColorHover'))
         if 'darkly' not in self.tc.get_bootswatch_themes():
             self.skipTest('Bootswatch 5 npm package not installed')
-        #   Under Bootswatch the highlight is only drawn once edited.
+        #   Under Bootswatch the highlight is only drawn once edited; until then hovered
+        #   items sit on the navbar itself.
         self.selenium.execute_script("$j('#bootswatch-theme-select').val('darkly').trigger('change');")
         self.set_color('navbarInverseLinkColorHover', '#eeeeee')
         self.assertEqual(self.warning_for('navbarInverseLinkColorHover'), '')
+        self.set_color('navbarInverseBackground', '#ffffff')
+        self.assertIn('Contrast with Background', self.warning_for('navbarInverseLinkColorHover'))
+        self.set_color('navbarInverseBackgroundHighlight', '#ffffff')
+        self.set_color('navbarInverseLinkColor', '#eeeeee')
+        self.assertIn('Contrast with Highlight', self.warning_for('navbarInverseLinkColor'))
