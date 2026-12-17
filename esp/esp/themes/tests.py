@@ -827,6 +827,12 @@ class ShortHexOverrideTest(TestCase):
         self.tc.customize_theme(submitted)
         self.assertEqual(self.tc.get_current_params(), {'linkColor': '#c0392b'})
 
+    def test_six_digit_form_of_short_default_is_not_overridden_when_compiling(self):
+        """Without Bootswatch, compile_css must also expand short hex before diffing."""
+        with mock.patch.object(ThemeController, 'compile_scss', return_value=b'') as compile_scss:
+            self.tc.compile_css('fruitsalad', {'textColor': '#333333', 'linkColor': '#c0392b'}, self.css_filename)
+        self.assertIn("$esp-overridden: ('linkColor', );", compile_scss.call_args[0][0])
+
 
 class EspOverriddenBehaviorTest(TestCase):
     """Guarantees around the $esp-overridden set when a Bootswatch theme is
