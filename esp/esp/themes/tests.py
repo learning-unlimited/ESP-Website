@@ -773,6 +773,51 @@ class HeadingsColorTest(TestCase):
         self.assertIn('--bs-heading-color: #0088cc;', css)
 
 
+class BarebonesEditorFieldsTest(TestCase):
+    """barebones applies the navbar, sidebar and hero fields the editor shows for it,
+    each only once the admin changes it."""
+
+    def setUp(self):
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+        self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+
+    def tearDown(self):
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(self.css_filename):
+            os.remove(self.css_filename)
+
+    def compile(self, variable_data, bootswatch_theme=None):
+        self.tc.compile_css('barebones', variable_data, self.css_filename, bootswatch_theme=bootswatch_theme)
+        with open(self.css_filename) as f:
+            return f.read()
+
+    def test_navbar_unchanged_by_default(self):
+        self.assertNotIn('.navbar.bg-light {', self.compile({}))
+
+    def test_navbar_fields_apply(self):
+        css = self.compile({'navbarBackground': '#1a2b3c', 'navbarText': '#fefefe',
+                            'navbarLinkColor': '#dddddd', 'navbarLinkColorHover': '#eeeeee'})
+        self.assertIn('background: #1a2b3c !important;', css)
+        self.assertIn('--bs-navbar-brand-color: #fefefe;', css)
+        self.assertIn('--bs-navbar-color: #dddddd;', css)
+        self.assertIn('--bs-navbar-hover-color: #eeeeee;', css)
+
+    def test_navbar_background_fades_into_changed_highlight(self):
+        css = self.compile({'navbarBackground': '#1a2b3c', 'navbarBackgroundHighlight': '#3c2b1a'})
+        self.assertIn('background: linear-gradient(#1a2b3c, #3c2b1a) !important;', css)
+
+    def test_navbar_editor_defaults_follow_bootswatch_light_navbar(self):
+        """Darkly sets $navbar-light-color to rgba($gray-900, .7) over its $light."""
+        if 'darkly' not in self.tc.get_bootswatch_themes():
+            self.skipTest('Bootswatch 5 npm package not installed')
+        derived = self.tc.get_bootswatch_esp_vars('darkly', esp_theme='barebones')
+        self.assertEqual(derived['navbarBackground'], '#adb5bd')
+        self.assertEqual(derived['navbarText'], '#222222')
+        self.assertEqual(derived['navbarLinkColor'], ThemeController._mix_hex('#222222', '#adb5bd', 0.7))
+
+
 class RecompileThemeCommandTest(TestCase):
     """recompile_theme management command must resolve names before retry."""
 

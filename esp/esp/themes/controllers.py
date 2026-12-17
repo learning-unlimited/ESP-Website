@@ -637,6 +637,22 @@ class ThemeController(object):
             # still shows them, so mirror the palette for a coherent preview.
             put('accent2', primary)
             put('accent1', secondary)
+        elif esp_theme == 'barebones':
+            # barebones' navbar is .navbar-light.bg-light: $light behind the
+            # $navbar-light-* foregrounds, which default to translucent black.
+            def navbar_light(name, alpha):
+                raw = (resolved.get(name) or '').strip()
+                m = re.fullmatch(r'rgba\(\s*\$([a-zA-Z0-9_-]+)\s*,\s*([0-9.]+)\s*\)', raw)
+                if m and norm(_resolve(m.group(1))):
+                    return self._mix_hex(norm(_resolve(m.group(1))), light, float(m.group(2)))
+                return norm(raw) or (self._mix_hex('#000000', light, alpha) if alpha else None)
+            put('navbarBackground', light)
+            put('navbarBackgroundHighlight', light)
+            # Bootstrap's brand colour falls back to the active colour.
+            put('navbarText', navbar_light('navbar-light-brand-color', None)
+                or navbar_light('navbar-light-active-color', 1))
+            put('navbarLinkColor', navbar_light('navbar-light-color', 0.65))
+            put('navbarLinkColorHover', navbar_light('navbar-light-hover-color', 0.8))
         elif esp_theme == 'fruitsalad':
             # Mirror the @each tab palette in fruitsalad/scss/main.scss so the
             # "Fruitsalad Tabs" accordion reflects the tabs that actually render
