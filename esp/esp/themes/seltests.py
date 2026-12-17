@@ -1,0 +1,85 @@
+import os
+
+from django.conf import settings
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
+
+from esp.seltests.util import SeleniumTestCase, try_normal_login
+from esp.tagdict.models import Tag
+from esp.themes import settings as themes_settings
+from esp.themes.controllers import ThemeController
+from esp.themes.tests import worker_css_file
+from esp.users.models import ESPUser
+
+
+class ThemeEditorContrastWarningTest(SeleniumTestCase):
+    """The theme editor warns about text colours below the WCAG AA contrast minimum."""
+
+    PASSWORD = 'password'
+
+    def setUp(self):
+        super().setUp()
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.addCleanup(self.restore_css_file)
+        Tag.unSetTag('bootswatch_theme')
+        self.tc = ThemeController()
+        self.tc.load_theme('droplets')
+        self.admin, _ = ESPUser.objects.get_or_create(username='contrast_admin')
+        self.admin.set_password(self.PASSWORD)
+        self.admin.save()
+        self.admin.makeAdmin()
+        self.selenium.get(self.live_server_url + '/')
+        try_normal_login(self.selenium, self.live_server_url, self.admin.username, self.PASSWORD)
+        self.selenium.get(self.live_server_url + '/themes/customize/')
+        WebDriverWait(self.selenium, 10).until(
+            EC.presence_of_element_located((By.ID, 'contrast-summary'))
+        )
+
+    def restore_css_file(self):
+        css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(css_filename):
+            os.remove(css_filename)
+
+    def set_color(self, name, value):
+        self.selenium.execute_script(
+            "var $i = $j('#theme_editor_accordion input.color[name=\"' + arguments[0] + '\"]');"
+            "$i.spectrum('set', arguments[1]); $i.trigger('move.spectrum');",
+            name, value,
+        )
+
+    def warning_for(self, name):
+        return self.selenium.execute_script(
+            "return $j('#theme_editor_accordion input.color[name=\"' + arguments[0] + '\"]')"
+            ".closest('.controls').find('.contrast-warning').text();",
+            name,
+        )
+
+    def test_contrast_ratio_matches_server(self):
+        ratio = self.selenium.execute_script("return contrastRatio('#777777', '#ffffff');")
+        self.assertAlmostEqual(ratio, ThemeController._contrast_ratio('#777777', '#ffffff'), places=6)
+
+    def test_low_contrast_text_warns_until_reset(self):
+        self.assertEqual(self.warning_for('textColor'), '')
+        self.set_color('textColor', '#eeeeee')
+        self.assertIn('1.1:1', self.warning_for('textColor'))
+        summary = self.selenium.execute_script(
+            "return $j('#contrast-summary').prop('hidden') ? '' : $j('#contrast-summary').text();"
+        )
+        self.assertIn('Text on Content Background', summary)
+        self.selenium.execute_script(
+            "$j('#theme_editor_accordion input.color[name=textColor]').siblings('.reset-color').click();"
+        )
+        self.assertEqual(self.warning_for('textColor'), '')
+
+    def test_bootswatch_button_label_following_its_background_is_not_checked(self):
+        bootswatch_themes = self.tc.get_bootswatch_themes()
+        if 'darkly' not in bootswatch_themes:
+            self.skipTest('Bootswatch 5 npm package not installed')
+        self.selenium.execute_script("$j('#bootswatch-theme-select').val('darkly').trigger('change');")
+        self.set_color('btnBackground', '#ffffff')
+        self.assertEqual(self.warning_for('btnLinkColor'), '')
+        self.set_color('btnLinkColor', '#eeeeee')
+        self.assertIn('below the WCAG AA minimum', self.warning_for('btnLinkColor'))

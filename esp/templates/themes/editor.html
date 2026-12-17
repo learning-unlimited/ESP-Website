@@ -76,6 +76,9 @@ var palette_list = [{% for color in palette.base %} "{{color}}", {% endfor %}{% 
      light tint).  Bootswatch's `.bg-primary h1..h6 { color: #fff }` rule assumes a
      solid dark .bg-primary, so it turns the title white-on-light. Force it dark. */
   #theme_editor_accordion .card-header h4, #theme_editor_accordion .card-header .h4 { color: #212529; }
+
+  /* Low-contrast warnings added by updateContrastWarnings() in theme_editor.js. */
+  #theme_editor_accordion .contrast-warning { color: #842029; font-size: 0.875rem; margin-top: 0.25rem; }
 </style>
 {% endblock %}
 {% block title %}Theme Editor{% endblock %}
@@ -116,7 +119,11 @@ var palette_list = [{% for color in palette.base %} "{{color}}", {% endfor %}{% 
     <div class="col-md-12">
         <form class="form-horizontal centered-form" method="post" action="{% url 'themes_editor' %}">
             {% csrf_token %} 
-            <div class="accordion" id="theme_editor_accordion">
+            <div id="contrast-summary" class="alert alert-warning" role="status" hidden>
+                <p class="mb-1">Some text colors may be hard to read: their contrast with the background is below the WCAG AA minimum of 4.5:1. You can still save them.</p>
+                <ul class="mb-0"></ul>
+            </div>
+            <div class="accordion" id="theme_editor_accordion" data-theme="{{ theme_name }}">
                 {% if bootswatch_themes %}
                 <div class="card">
                     <div class="card-header">
@@ -720,6 +727,7 @@ var palette_list = [{% for color in palette.base %} "{{color}}", {% endfor %}{% 
           try { $j(this).spectrum('destroy'); } catch (e) {}
         });
         showColor();
+        updateContrastWarnings();
       });
     });
     </script>

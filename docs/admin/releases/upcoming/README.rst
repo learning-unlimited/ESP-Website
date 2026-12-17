@@ -133,6 +133,11 @@ The "Scaffolding" section of the theme editor (``/themes/customize``) now has a 
 
 Droplets sites that had already changed the page Background will show their main content on a white panel the next time the theme is compiled. To keep the old look, set Content Background to the same colour as Background.
 
+Theme Editor Contrast Warnings
+==============================
+
+The theme editor (``/themes/customize``) now warns when a text colour is hard to read against the background it is shown on. A warning appears under the text colour, and a list at the top of the page names every such pair, whenever their contrast is below 4.5:1, the WCAG AA minimum for text. The checks cover the page text, headings and links, both kinds of button, the droplets navigation bar, and the bigpicture navigation bar and sidebar (plus the active and hover sidebar links in other themes). The warnings update as colours are picked and include the colours a Bootswatch theme supplies; they never stop a theme from being saved. The site's default link and button colours are themselves below this minimum, so most sites will see a few warnings before changing anything.
+
 Bug Fixes
 =========
 
