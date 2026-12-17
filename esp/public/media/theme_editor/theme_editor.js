@@ -110,7 +110,12 @@ function colorFieldChanged($input) {
 
 //  The field's label, prefixed with its subheading (e.g. "Hover Links") where the section has one.
 function colorFieldLabel($input) {
-    var label = $j.trim($j('label[for="' + $input.attr('id') + '"]').text()).replace(/:$/, '');
+    //  Advanced-section labels point at the field's name rather than its id.
+    var $label = $j('label[for="' + $input.attr('id') + '"]');
+    if (!$label.length) {
+        $label = $j('label[for="' + $input.attr('name') + '"]');
+    }
+    var label = $j.trim($label.text()).replace(/:$/, '');
     var $group = $input.closest('.control-group');
     var $subheading = $group.prevAll('h5').first();
     if ($subheading.length && !$subheading.is($group.parent().children('h5').first())) {
@@ -119,8 +124,12 @@ function colorFieldLabel($input) {
     return label;
 }
 
-//  [foreground, background] field names; pairs with a field missing from the page are skipped.
+//  [foreground, background, mode] field names; pairs with a field missing from the page are
+//  skipped.  mode limits a pair under a Bootswatch theme: 'stock' skips it, 'drawn' skips it
+//  until the background is edited (the theme only draws it then), and 'scss' checks unedited
+//  fields at their SCSS defaults, which rules that ignore Bootswatch still render.
 function contrastPairs() {
+    var theme = $j('#theme_editor_accordion').data('theme');
     //  Page text sits on the content frame in the themes that have one.
     var surface = colorField('contentBackground').length ? 'contentBackground' : 'bodyBackground';
     var pairs = [
@@ -129,18 +138,41 @@ function contrastPairs() {
         ['btnLinkColor', 'btnBackground'], ['btnPrimaryLinkColor', 'btnPrimaryBackground'],
         ['navbarInverseLinkColor', 'navbarInverseBackground'],
         ['navbarInverseBrandColor', 'navbarInverseBackground'],
+        //  droplets' hovered navbar items, dropdown items and buttons.
+        ['navbarInverseLinkColorHover', 'navbarInverseBackgroundHighlight', 'drawn'],
+        ['navbarInverseLinkColor', 'navbarInverseBackgroundHighlight', 'stock'],
+        //  floaty's page titles.
+        ['titleColor', 'contentTitleBackground', 'scss'],
         ['sidebarActive', 'sidebarActiveBackground'], ['sidebarLinkHover', 'sidebarHover']
     ];
-    //  Other themes use these navbar and sidebar fields for borders or backgrounds, not text.
-    if ($j('#theme_editor_accordion').data('theme') === 'bigpicture') {
+    //  Other themes use these navbar fields for borders or backgrounds, not text.
+    if (theme === 'bigpicture') {
         pairs = pairs.concat([
             ['navbarText', 'navbarBackground'], ['navbarText', 'navbarBackgroundHighlight'],
             ['navbarLinkColor', 'navbarBackground'], ['navbarLinkColorHover', 'navbarBackground'],
-            ['sidebarText', 'sidebarBackground'], ['sidebarLink', 'sidebarBackground'],
-            ['sidebarHeader', 'sidebarBackground'], ['sidebarLinkHover', 'sidebarBackground']
+            ['navbarLinkColor', 'navbarBackgroundHighlight', 'stock'],
+            ['navbarLinkColorHover', 'navbarBackgroundHighlight', 'stock'],
+            ['sidebarHeader', 'sidebarBackground']
         ]);
     }
+    if (theme === 'bigpicture' || theme === 'circles') {
+        pairs = pairs.concat([
+            ['sidebarText', 'sidebarBackground'], ['sidebarLink', 'sidebarBackground'],
+            ['sidebarLinkHover', 'sidebarBackground']
+        ]);
+    }
+    if (theme === 'floaty') {
+        pairs.push(['sidebarLink', 'sidebarBackground']);
+    }
     return pairs;
+}
+
+//  The colour a field renders for a pair with the given mode.
+function renderedHex($input, mode, bootswatchActive) {
+    if (mode === 'scss' && bootswatchActive && !colorFieldChanged($input)) {
+        return normalizedHex($input.data('scss-default'));
+    }
+    return normalizedHex($input.val());
 }
 
 //  Under Bootswatch, an unchanged button label follows a changed button colour
@@ -161,7 +193,10 @@ function updateContrastWarnings() {
                 && !colorFieldChanged($fg) && colorFieldChanged($bg)) {
             return;
         }
-        var fg = normalizedHex($fg.val()), bg = normalizedHex($bg.val());
+        if (bootswatchActive && (pair[2] === 'stock' || (pair[2] === 'drawn' && !colorFieldChanged($bg)))) {
+            return;
+        }
+        var fg = renderedHex($fg, pair[2], bootswatchActive), bg = renderedHex($bg, pair[2], bootswatchActive);
         if (!fg || !bg) {
             return;
         }
