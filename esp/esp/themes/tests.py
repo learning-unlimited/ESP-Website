@@ -201,6 +201,13 @@ class ThemesTest(TestCase):
     def test_editor_colour_pickers_start_with_hex_values(self):
         """The colour picker reads any other value (e.g. an SCSS reference) as #000000,
         which the next save then stores as an override."""
+        #   A scratch MEDIA_ROOT, so clear_theme() can't delete real theme media
+        #   or race other test workers.
+        tmp_media = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp_media, 'styles'))
+        self.addCleanup(shutil.rmtree, tmp_media, ignore_errors=True)
+        self.addCleanup(setattr, settings, 'MEDIA_ROOT', settings.MEDIA_ROOT)
+        settings.MEDIA_ROOT = tmp_media
         self.client.login(username=self.admin.username, password='password')
         tc = ThemeController()
         for theme_name in tc.get_theme_names():
