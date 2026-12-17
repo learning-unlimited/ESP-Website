@@ -200,6 +200,13 @@ class ThemesTest(TestCase):
 
     def test_editor_hides_sidebar_active_colours_for_circles(self):
         """circles has no active sidebar link for these fields to colour."""
+        #   A scratch MEDIA_ROOT, so clear_theme() can't delete real theme media
+        #   or race other test workers.
+        tmp_media = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp_media, 'styles'))
+        self.addCleanup(shutil.rmtree, tmp_media, ignore_errors=True)
+        self.addCleanup(setattr, settings, 'MEDIA_ROOT', settings.MEDIA_ROOT)
+        settings.MEDIA_ROOT = tmp_media
         self.client.login(username=self.admin.username, password='password')
         tc = ThemeController()
         tc.clear_theme()
