@@ -144,8 +144,20 @@ class OnSiteClassList(ProgramModuleObj):
         resp = HttpResponse(content_type='application/json')
         #   Fetch a reduced version of the catalog to save time
         sections = list(ClassSection.objects.filter(parent_class__parent_program=prog, status__gt=0).extra({'event_ids':  """ARRAY(SELECT "cal_event"."id" FROM "cal_event", "program_classsection_meeting_times" WHERE ("program_classsection_meeting_times"."event_id" = "cal_event"."id" AND "program_classsection_meeting_times"."classsection_id" = "program_classsection"."id"))"""}).values('id', 'parent_class__id', 'enrolled_students', 'event_ids', 'registration_status'))
-        for i in range(0, len(sections)):
-            sections[i]['capacity'] = ClassSection.objects.get(id=sections[i]['id']).capacity
+        #   One query for the section objects and one for their classrooms,
+        #   rather than a ClassSection.objects.get() and a classrooms() query
+        #   per section.  _get_capacity() also reads the parent class, its
+        #   program and that program's registration settings, so those are
+        #   joined in.
+        section_objs = (
+            ClassSection.objects
+            .select_related('parent_class',
+                            'parent_class__parent_program',
+                            'parent_class__parent_program__studentclassregmoduleinfo')
+            .in_bulk([sec['id'] for sec in sections]))
+        ClassSection.prefetch_capacity_data(section_objs.values())
+        for sec in sections:
+            sec['capacity'] = section_objs[sec['id']].capacity
         data = {
             #   Todo: section current capacity ? (see ClassSection.get_capacity())
             'classes': list(ClassSubject.objects.filter(parent_program=prog, status__gt=0).extra({'teacher_names': """array_to_string(ARRAY(SELECT auth_user.first_name || ' ' || auth_user.last_name FROM auth_user,program_class_teachers WHERE program_class_teachers.classsubject_id=program_class.id AND auth_user.id=program_class_teachers.espuser_id), ', ')""", 'class_size_max_optimal': """SELECT program_classsizerange.range_max FROM program_classsizerange WHERE program_classsizerange.id = optimal_class_size_range_id"""}).values('id', 'class_size_max', 'class_size_max_optimal', 'class_info', 'prereqs', 'hardness_rating', 'grade_min', 'grade_max', 'title', 'teacher_names', 'category__symbol', 'category__id')),

@@ -1,13 +1,17 @@
 import json
+import random
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.db import connection
 from django.http import HttpResponse
 from django.test import SimpleTestCase, RequestFactory
+from django.test.utils import CaptureQueriesContext
 
 from esp.program.modules.handlers.onsiteclasslist import OnSiteClassList
-from esp.program.models import Program, RegistrationType, StudentRegistration
+from esp.program.models import ClassSection, Program, RegistrationType, StudentRegistration
 from esp.program.tests import ProgramFrameworkTest
+from esp.resources.models import Resource
 from esp.tests.util import CacheFlushTestCase, user_role_setup
 from esp.users.models import ESPUser
 
@@ -329,6 +333,62 @@ class CatalogStatusTests(ProgramFrameworkTest):
         data = json.loads(resp.content)
         class_ids = [c['id'] for c in data['classes']]
         self.assertNotIn(cls.id, class_ids)
+
+
+class CatalogStatusCapacityTests(ProgramFrameworkTest):
+    """catalog_status must preload section capacities instead of querying
+    them one section at a time."""
+
+    def setUp(self):
+        super().setUp(
+            num_timeslots=3,
+            num_rooms=6,
+            num_teachers=6,
+            classes_per_teacher=2,
+            num_students=0,
+        )
+        self.schedule_randomly()
+        #   Vary room sizes so the rooms, not class_size_max, decide some
+        #   capacities.  A local RNG avoids perturbing other tests.
+        rng = random.Random(4)
+        for room in Resource.objects.filter(event__program=self.program,
+                                            res_type__name="Classroom"):
+            room.num_students = rng.choice([5, 17, 40])
+            room.save()
+        self.factory = RequestFactory()
+
+    def _call(self):
+        request = self.factory.get('/onsite/catalog')
+        request.user = self.admins[0]
+        fn = getattr(OnSiteClassList.catalog_status, 'method', OnSiteClassList.catalog_status)
+        return fn(SimpleNamespace(), request, None, None, None, None, None, self.program)
+
+    def test_capacities_match_per_section(self):
+        """Preloaded capacities must agree with the per-section calculation."""
+        data = json.loads(self._call().content)
+        self.assertGreater(len(data['sections']), 1)
+        for sec in data['sections']:
+            expected = ClassSection.objects.get(pk=sec['id'])._get_capacity(use_cache=False)
+            self.assertEqual(sec['capacity'], expected,
+                             "capacity differs for section %d" % sec['id'])
+        self.assertGreater(
+            len({sec['capacity'] for sec in data['sections']}), 1,
+            "every section got the same capacity, so this test would pass "
+            "without exercising the room logic")
+
+    def test_query_count_does_not_scale_with_sections(self):
+        """One resource query in total, and fewer queries than sections."""
+        num_sections = ClassSection.objects.filter(
+            parent_class__parent_program=self.program, status__gt=0).count()
+        self.assertGreater(num_sections, 5, "need several sections to be meaningful")
+        with CaptureQueriesContext(connection) as ctx:
+            self._call()
+        resource_queries = [q for q in ctx.captured_queries if 'resources_' in q['sql']]
+        self.assertEqual(len(resource_queries), 1,
+                         "expected one resource query for %d sections, got %d"
+                         % (num_sections, len(resource_queries)))
+        self.assertLess(len(ctx.captured_queries), num_sections,
+                        "%d queries for %d sections" % (len(ctx.captured_queries), num_sections))
 
 
 class EnrollmentStatusTests(ProgramFrameworkTest):
