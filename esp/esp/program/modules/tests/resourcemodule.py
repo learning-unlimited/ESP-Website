@@ -34,8 +34,11 @@ Learning Unlimited, Inc.
 
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.modules.base import ProgramModule, ProgramModuleObj
+from esp.resources.models import Resource, ResourceType
+from esp.cal.models import Event, EventType
 
 import re
+from datetime import datetime
 
 class ResourceModuleTest(ProgramFrameworkTest):
     ## This test is very incomplete.
@@ -228,4 +231,211 @@ class ResourceModuleTest(ProgramFrameworkTest):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn('Edited Resource Type', self.checkDisplayedResourceTypeList())
 
+    def _create_import_resources(self):
+        """Create two source classrooms and two floating resources, each
+        with a distinct resource type, in a past program."""
+        self.create_past_program()
+        past_program = self.new_prog
+        past_timeslot = past_program.getTimeSlots().first()
 
+        classroom_type = ResourceType.get_or_create('Classroom')
+        selected_room = Resource.objects.create(
+            name='Past A', res_type=classroom_type, num_students=20,
+            event=past_timeslot)
+        unselected_room = Resource.objects.create(
+            name='Past B', res_type=classroom_type, num_students=20,
+            event=past_timeslot)
+
+        projector_type = ResourceType.objects.create(
+            name='Projector', description='Projector', program=past_program)
+        whiteboard_type = ResourceType.objects.create(
+            name='Whiteboard', description='Whiteboard', program=past_program)
+        Resource.objects.create(
+            name='Projector', res_type=projector_type, event=past_timeslot,
+            res_group=selected_room.res_group)
+        Resource.objects.create(
+            name='Whiteboard', res_type=whiteboard_type, event=past_timeslot,
+            res_group=unselected_room.res_group)
+
+        laptop_type = ResourceType.objects.create(
+            name='Laptop', description='Laptop', program=past_program)
+        camera_type = ResourceType.objects.create(
+            name='Camera', description='Camera', program=past_program)
+        selected_equipment = Resource.objects.create(
+            name='Laptop cart', res_type=laptop_type, event=past_timeslot)
+        Resource.objects.create(
+            name='Camera kit', res_type=camera_type, event=past_timeslot)
+        return (past_program, selected_room, unselected_room,
+                selected_equipment)
+
+    def _resource_import_url(self, kind):
+        return '/manage/%s/resources/%s_import' % (
+            self.program.getUrlBase(), kind)
+
+    def test_classroom_import_creates_types_only_for_selected_rooms(self):
+        """Furnishing types for unchecked classrooms are not imported."""
+        (past_program, selected_room, _, _) = \
+            self._create_import_resources()
+        post_data = {
+            'program': str(past_program.id),
+            'complete_availability': 'on',
+            'import_furnishings': 'on',
+            'import_confirm': 'yes',
+            'to_import': [str(selected_room.id)],
+        }
+
+        response = self.client.post(
+            self._resource_import_url('classroom'), post_data)
+
+        self.assertEqual(response.status_code, 200)
+        imported_types = set(ResourceType.objects.filter(
+            program=self.program).values_list('name', flat=True))
+        self.assertIn('Projector', imported_types)
+        self.assertNotIn('Whiteboard', imported_types)
+        self.assertTrue(Resource.objects.filter(
+            event__program=self.program, name='Past A',
+            res_type__name='Classroom').exists())
+        self.assertFalse(Resource.objects.filter(
+            event__program=self.program, name='Past B',
+            res_type__name='Classroom').exists())
+        self.assertFalse(Resource.objects.filter(
+            event__program=self.program, res_type__name='Whiteboard').exists())
+        self.assertEqual(Resource.objects.filter(
+            event__program=self.program, res_type__name='Projector').count(),
+            self.program.getTimeSlots().count())
+
+        # A retry should not duplicate the selected room or furnishing type.
+        self.client.post(self._resource_import_url('classroom'), post_data)
+        self.assertEqual(ResourceType.objects.filter(
+            program=self.program, name='Projector').count(), 1)
+        self.assertEqual(Resource.objects.filter(
+            event__program=self.program, name='Past A',
+            res_type__name='Classroom').count(),
+            self.program.getTimeSlots().count())
+
+    def test_complete_equipment_import_creates_types_only_for_selected_items(self):
+        """Complete-availability imports do not create unchecked equipment types."""
+        (past_program, _, _, selected_equipment) = \
+            self._create_import_resources()
+        post_data = {
+            'program': str(past_program.id),
+            'complete_availability': 'on',
+            'import_confirm': 'yes',
+            'to_import': [str(selected_equipment.id)],
+        }
+
+        response = self.client.post(
+            self._resource_import_url('equipment'), post_data)
+
+        self.assertEqual(response.status_code, 200)
+        imported_types = set(ResourceType.objects.filter(
+            program=self.program).values_list('name', flat=True))
+        self.assertIn('Laptop', imported_types)
+        self.assertNotIn('Camera', imported_types)
+        self.assertTrue(Resource.objects.filter(
+            event__program=self.program, name='Laptop cart').exists())
+        self.assertFalse(Resource.objects.filter(
+            event__program=self.program, name='Camera kit').exists())
+
+        # A retry should not duplicate the resource type or per-timeslot items.
+        self.client.post(self._resource_import_url('equipment'), post_data)
+        self.assertEqual(ResourceType.objects.filter(
+            program=self.program, name='Laptop').count(), 1)
+        self.assertEqual(Resource.objects.filter(
+            event__program=self.program, name='Laptop cart').count(),
+            self.program.getTimeSlots().count())
+
+    def _timeslot_url(self):
+        return '/manage/%s/resources/timeslot' % self.program.getUrlBase()
+
+    def _timeslot_data(self, name, start, **overrides):
+        data = {
+            'command': 'addedit',
+            'id': '',
+            'name': name,
+            'description': 'desc',
+            'start': start,
+            'hours': '1',
+            'minutes': '0',
+            'group': '',
+        }
+        data.update(overrides)
+        return data
+
+    def testTimeslotDuplicateRejected(self):
+        """Submitting an identical timeslot twice is rejected with a form error."""
+        data = self._timeslot_data('Duplicate Test Slot', '10/14/2027 09:00:00')
+
+        response = self.client.post(self._timeslot_url(), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Event.objects.filter(
+            program=self.program, short_description='Duplicate Test Slot').count(), 1)
+
+        response = self.client.post(self._timeslot_url(), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('already exists', response.content.decode('UTF-8'))
+        self.assertEqual(Event.objects.filter(
+            program=self.program, short_description='Duplicate Test Slot').count(), 1)
+
+    def testTimeslotDuplicateAllowsOtherType(self):
+        """A timeslot of a different type at the same times is not a duplicate."""
+        self.client.post(self._timeslot_url(),
+                         self._timeslot_data('Regular Slot', '10/16/2027 09:00:00'))
+        response = self.client.post(self._timeslot_url(),
+                                    self._timeslot_data('Open Slot', '10/16/2027 09:00:00', openclass='on'))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('already exists', response.content.decode('UTF-8'))
+        self.assertTrue(Event.objects.filter(
+            program=self.program, short_description='Open Slot').exists())
+
+    def testTimeslotEditWithoutChangeDoesNotSelfFlag(self):
+        """Re-saving an existing timeslot unchanged is not flagged as a duplicate of itself."""
+        data = self._timeslot_data('Edit Test Slot', '10/15/2027 09:00:00')
+        self.client.post(self._timeslot_url(), data)
+        created = Event.objects.get(program=self.program, short_description='Edit Test Slot')
+
+        response = self.client.post(self._timeslot_url(), dict(data, id=str(created.id)))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('already exists', response.content.decode('UTF-8'))
+        self.assertEqual(Event.objects.filter(
+            program=self.program, short_description='Edit Test Slot').count(), 1)
+
+    def testTimeslotEditIntoDuplicateRejected(self):
+        """Editing a timeslot so it matches another existing timeslot is rejected."""
+        self.client.post(self._timeslot_url(),
+                         self._timeslot_data('Slot A', '10/17/2027 09:00:00'))
+        self.client.post(self._timeslot_url(),
+                         self._timeslot_data('Slot B', '10/17/2027 11:00:00'))
+        slot_b = Event.objects.get(program=self.program, short_description='Slot B')
+
+        response = self.client.post(self._timeslot_url(), self._timeslot_data(
+            'Slot B', '10/17/2027 09:00:00', id=str(slot_b.id)))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('already exists', response.content.decode('UTF-8'))
+        slot_b.refresh_from_db()
+        self.assertEqual(slot_b.start.hour, 11)
+
+    def testTimeslotImportIgnoresOtherEventTypes(self):
+        """An imported class timeslot is not skipped because a non-class Event shares its times."""
+        self.create_past_program()
+        past_program = self.new_prog
+        # create_past_program's first slot is 07:05-07:55 on 7/7/1901
+        start, end = datetime(2030, 1, 5, 7, 5), datetime(2030, 1, 5, 7, 55)
+        Event.objects.create(
+            program=self.program, start=start, end=end,
+            short_description='Volunteer shift', description='Volunteer shift',
+            event_type=EventType.get_from_desc('Volunteer'))
+        post_data = {
+            'program': str(past_program.id),
+            'start_date': '01/05/2030',
+            'import_confirm': 'yes',
+            'to_import': [str(ts.id) for ts in past_program.getTimeSlots()],
+        }
+
+        response = self.client.post(self._resource_import_url('timeslot'), post_data)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.program.getTimeSlots().filter(start=start, end=end).count(), 1)
+
+        # A retry should still not duplicate the imported class timeslot.
+        self.client.post(self._resource_import_url('timeslot'), post_data)
+        self.assertEqual(self.program.getTimeSlots().filter(start=start, end=end).count(), 1)

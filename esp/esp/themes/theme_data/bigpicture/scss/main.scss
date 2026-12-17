@@ -13,7 +13,8 @@
         font-weight: normal;
         margin-bottom: 0.5em;
     }
-    h2 {
+    // Accordion headers must stay margin-free to sit flush with their panel.
+    h2:where(:not(.accordion-header)) {
         @if not $bootswatch-active { color: $accent2; }
         font-size: $h2FontSize;
         font-weight: normal;
@@ -132,53 +133,111 @@ div.navbar-collapse.collapse {
 }
 
 
-.sidebar {
-    & {
-        color: $navbarText;
-        background: $sidebarBackground;
+// The editor turns every `$name:` in this file into a field, so derived colours
+// are passed as function/mixin arguments instead of assigned (see fruitsalad).
+
+// Under Bootswatch, a sidebar field the admin left untouched takes its colour
+// from the palette.  Keep in sync with ThemeController.get_bootswatch_esp_vars().
+@function sidebar-color($name, $value, $derived) {
+    @return if($bootswatch-active and not index($esp-overridden, $name), $derived, $value);
+}
+
+// Ignores an admin "Links" edit, which has its own field.
+@function theme-link-color() {
+    @return if($esp-theme-link-color, $esp-theme-link-color, $primary);
+}
+
+@mixin sidebar($bg, $text, $link, $link-hover, $header, $hover, $active-bg, $active) {
+    .sidebar {
+        color: $text;
+        background: $bg;
         margin-bottom: 2em;
-    }
-    .nav-header,
-    .dropdown-header {
-        color: $sidebarHeader;
-    }
-    li > a:hover {
-        color: $sidebarLinkHover;
-        background-color: $sidebarHover;
-    }
-    > .active > a {
-        &, &:hover {
-            color: $sidebarActive;
-            background-color: $sidebarActiveBackground;
+
+        .nav-header,
+        .dropdown-header {
+            color: $header;
+            font-weight: bold;
+            text-transform: uppercase;
+            font-size: 13px;
+            padding: 12px 18px 6px;
+            margin-top: 6px;
+
+            &:first-child {
+                margin-top: 0;
+                padding-top: 10px;
+            }
+
+            a {
+                color: inherit;
+                text-decoration: none;
+                display: block;
+
+                &:hover, &:focus {
+                    color: $link-hover;
+                }
+            }
         }
-    }
-    > li > a {
-        padding: 8px 18px;
-        color: $sidebarLink;
-        font-size: 17px;
-    }
-    .active {
+        li:not(.dropdown-header):not(.nav-header) > a,
+        &#nav_accordion .card-header > a {
+            display: block;
+            padding: 10px 18px;
+            font-size: 17px;
+            text-decoration: none;
+        }
+        // .active is excluded so these colours never override the active item's.
+        li:not(.dropdown-header):not(.nav-header):not(.active) > a,
+        &#nav_accordion .card-header > a {
+            color: $link;
+
+            &:hover, &:focus {
+                color: $link-hover;
+                background-color: $hover;
+            }
+        }
+        // A header's padding is on the <li>, so highlight the whole row.
+        .dropdown-header.active,
+        .nav-header.active {
+            &, a, a:hover, a:focus {
+                color: $active;
+                background-color: $active-bg;
+            }
+        }
+        li.active:not(.dropdown-header, .nav-header) > a {
+            &, &:hover, &:focus {
+                color: $active;
+                background-color: $active-bg;
+            }
+        }
+        .active .bi {
+            color: $active;
+        }
         .bi {
-            color: $sidebarActive;
+            vertical-align: baseline;
+            margin-right: 6px;
         }
-    }
-    .bi {
-        vertical-align: baseline;
     }
 }
+
+// Each default depends only on the palette, never on another field's edit, so
+// the editor's displayed defaults always match what is compiled.
+@include sidebar(
+    sidebar-color('sidebarBackground', $sidebarBackground, mix($body-color, $body-bg, 5%)),
+    sidebar-color('sidebarText', $sidebarText, $body-color),
+    sidebar-color('sidebarLink', $sidebarLink, theme-link-color()),
+    sidebar-color('sidebarLinkHover', $sidebarLinkHover, theme-link-color()),
+    sidebar-color('sidebarHeader', $sidebarHeader,
+                  if(contrast-ratio(mix($body-color, $body-bg, 5%), $primary) >= 4.5, $primary, $body-color)),
+    sidebar-color('sidebarHover', $sidebarHover, mix($body-color, $body-bg, 12%)),
+    sidebar-color('sidebarActiveBackground', $sidebarActiveBackground, $primary),
+    sidebar-color('sidebarActive', $sidebarActive, color-contrast($primary))
+);
 
 #nav_accordion {
     & {
         border-radius: 4px;
     }
     .card-header {
-        a {
-            color: $sidebarLink;
-            font-size: 17px;
-            &:active, &:hover, &:focus {
-                text-decoration: none;
-            }
-        }
+        padding: 0;
     }
     .collapse {
         .sidebar {

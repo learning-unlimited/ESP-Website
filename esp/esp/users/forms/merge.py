@@ -11,3 +11,14 @@ class UserMergeForm(forms.Form):
         help_text='Should login forwarding be set up from the absorbee to the absorber?')
     deactivate = forms.BooleanField(label = 'Deactivate', required = False,
         help_text='Should the absorbee be deactivated?')
+
+    def clean(self):
+        """Reject merging an account into itself."""
+        cleaned_data = super().clean()
+        absorber = cleaned_data.get('absorber')
+        absorbee = cleaned_data.get('absorbee')
+        if absorber and absorbee and absorber == absorbee:
+            raise forms.ValidationError(
+                "Source and target accounts cannot be the same."
+            )
+        return cleaned_data

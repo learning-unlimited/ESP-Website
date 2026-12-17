@@ -45,7 +45,9 @@ and change the grade range.");
     }
 }
 
-var sectionNums = JSON.parse(document.getElementById('section-numbers-per-duration').textContent);
+// Only the class edit page provides these; this script is also used on the co-teacher pages
+var sectionNumsEl = document.getElementById('section-numbers-per-duration');
+var sectionNums = sectionNumsEl ? JSON.parse(sectionNumsEl.textContent) : {};
 
 function updateMaxSections(){
 	var num_sections_cur = $j("#id_num_sections");

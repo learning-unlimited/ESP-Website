@@ -52,6 +52,7 @@ from esp.users.models import Record, RecordType, ESPUser
 from esp.dbmail.models import send_mail
 from esp.tagdict.models import Tag
 from esp.utils.web import render_to_response
+from esp.utils.ids import filter_by_id
 from esp.utils.query_utils import nest_Q
 
 class StudentRegTwoPhase(ProgramModuleObj):
@@ -386,7 +387,20 @@ class StudentRegTwoPhase(ProgramModuleObj):
         if not isinstance(json_data[timeslot_id], dict):
             return HttpResponseBadRequest('JSON data mis-formatted.')
 
-        timeslot = Event.objects.get(pk=timeslot_id)
+        timeslot = filter_by_id(
+            Event.objects.all(), timeslot_id, program=prog).first()
+        if timeslot is None:
+            return HttpResponseBadRequest('JSON data mis-formatted.')
+        # Check every class id before saving anything, so a bad one
+        # doesn't leave the earlier ranks half-saved.
+        for cls_id in json_data[timeslot_id].values():
+            if cls_id == '':
+                continue
+            try:
+                int(cls_id)
+            except (TypeError, ValueError, OverflowError):
+                return HttpResponseBadRequest('JSON data mis-formatted.')
+
         priorities = json_data[timeslot_id]
         for rel_index, cls_id in priorities.items():
             rel_name = 'Priority/%s' % rel_index
@@ -408,14 +422,13 @@ class StudentRegTwoPhase(ProgramModuleObj):
                 continue
 
             cls_id = int(cls_id)
+            # Parallel sections: prefer an approved one, then the lowest id.
             sec = ClassSection.objects.annotate(Min('meeting_times__start'))
-            try:
-                sec = sec.get(parent_class=cls_id,
-                              parent_class__parent_program=prog,
-                              meeting_times__start__min=timeslot.start)
-            except (ClassSection.DoesNotExist,
-                    ClassSection.MultipleObjectsReturned):
-                # XXX: what if a class has multiple sections in a timeblock?
+            sec = sec.filter(parent_class=cls_id,
+                             parent_class__parent_program=prog,
+                             meeting_times__start__min=timeslot.start)
+            sec = sec.order_by('-status', 'id').first()
+            if sec is None:
                 logger.warning("Could not save priority for class %s in "
                                "timeblock %s", cls_id, timeslot_id)
                 continue
@@ -443,10 +456,8 @@ class StudentRegTwoPhase(ProgramModuleObj):
                 for duplicate in duplicates:
                     duplicate.expire()
 
-            # Modify as needed to ensure the section is correct and
-            # expiration date is valid
-            if sr.section_id is None or sr.section.parent_class.id != cls_id:
-                sr.section = sec
+            # Always use the chosen section; the old one may be unapproved.
+            sr.section = sec
             sr.unexpire(save=False)
             sr.save()
 
