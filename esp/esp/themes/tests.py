@@ -198,6 +198,22 @@ class ThemesTest(TestCase):
         Tag.unSetTag('current_theme_name')
         self.client.logout()
 
+    def test_editor_colour_pickers_start_with_hex_values(self):
+        """The colour picker reads any other value (e.g. an SCSS reference) as #000000,
+        which the next save then stores as an override."""
+        self.client.login(username=self.admin.username, password='password')
+        tc = ThemeController()
+        for theme_name in tc.get_theme_names():
+            if not tc.has_scss(theme_name):
+                continue
+            tc.clear_theme()
+            tc.load_theme(theme_name)
+            html = self.client.get('/themes/customize/').content.decode()
+            for tag in re.findall(r'<input[^>]*\bclass="color"[^>]*>', html):
+                name = re.search(r'\bname="([^"]+)"', tag).group(1)
+                value = re.search(r'\bvalue="([^"]*)"', tag).group(1)
+                self.assertRegex(value, r'^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$', f'{theme_name}: {name}')
+
     def testEditor(self):
         """ Check that the theme editor backend functionality is working. """
 

@@ -32,7 +32,8 @@ $navbarInverseBackgroundHighlight:       #222222;
 $navbarInverseText:                      #999;
 $navbarInverseLinkColor:                 #999;
 $navbarInverseLinkColorHover:            #fff;
-$navbarInverseBrandColor:                $navbarInverseLinkColor;
+// A literal colour, not $navbarInverseLinkColor: the editor's picker reads an SCSS reference as #000000.
+$navbarInverseBrandColor:                #999;
 $navbarBrandFontSize:       24px;
 $sidebarText:               #999;
 $sidebarLink:               #08c;
