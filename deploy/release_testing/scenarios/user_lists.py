@@ -35,6 +35,15 @@ def in_grade_range(ids):
             if u.getGrade() and prog.grade_min <= u.getGrade() <= prog.grade_max}
 
 
+def not_graduated(gradyear_min):
+    """The number of teachers whose latest profile gives a graduation year from gradyear_min on, which is
+    how the comm panel's graduation year filter picks them."""
+    from esp.users.models import ESPUser
+    years = [str(y) for y in range(int(gradyear_min), 2120)]
+    return ESPUser.objects.filter(groups__name='Teacher', registrationprofile__most_recent_profile=True,
+                                  registrationprofile__teacher_info__graduation_year__in=years).distinct().count()
+
+
 def basic(run, recipient_type, base_list, path=PANEL):
     run.goto(path)
     run.page.select_option('#form_basic_list [name=recipient_type]', recipient_type)
@@ -70,13 +79,12 @@ def common_searches(run):
         count = listcount(run)
         expected = {'enrolled': len(in_grade_range(users('Student', 'enrolled'))),
                     'class_approved': len(users('Teacher', 'class_approved'))}.get(params['base_list'])
+        if 'gradyear_min' in params:
+            expected = not_graduated(params['gradyear_min'])
         if expected is not None:
             run.check(f'"{text}" finds {expected} users', count == expected, count)
         else:
             run.note(f'"{text}" found {count} users.')
-    run.note('The teacher searches also send the student grade filter (grades '
-             f'{program().grade_min} to {program().grade_max}, the page\'s default), which no teacher matches; '
-             'sr16 has the same code.')
 
 
 TAB_CONTRAST = """() => {
