@@ -72,17 +72,17 @@ def registration_checklist(context):
     # A view can pass an empty checklist to show none.
     checklist = context['checklist'] if 'checklist' in context else _lookup_checklist(context)
     if checklist:
-        # Progress mode 2 (formerly the separate progress bar) shows the checklist too.
-        show_steps = checklist['options'].progress_mode in (1, 2)
+        show_steps = checklist['options'].show_checklist
         checklist['show_steps'] = show_steps
         checklist['show_list'] = show_steps or bool(checklist.get('records'))
         checklist['in_theme_sidebar'] = checklist['show_list'] and _theme_has_checklist_sidebar(context)
         if checklist['show_list']:
             checklist['progress'] = get_checklist_progress(checklist, include_steps=show_steps)
-        # Until the required modules are done, findModule sends the user
-        # through them in order, so the checklist shouldn't link around that.
-        checklist['lock_links'] = (not checklist['completedAll']
-                                   and forces_required_modules(checklist['program']))
+        # Until the required modules are done (and any lottery has let the
+        # user through), findModule sends the user through them in order, so
+        # the checklist shouldn't link around that.
+        checklist['lock_links'] = bool(checklist.get('gate')) or (
+            not checklist['completedAll'] and forces_required_modules(checklist['program']))
 
     context.render_context['registration_checklist'] = checklist
     return checklist

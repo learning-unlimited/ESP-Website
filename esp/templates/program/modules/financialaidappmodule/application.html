@@ -38,7 +38,7 @@
     font-family: Arial, Helvetica, sans-serif;
 }
 
-#appform input.button {
+#appform input.button, #finaid-decline input.button {
     background-color: #CCCCCC;
     border: 1px solid black;
     font-weight: bold;
@@ -46,9 +46,17 @@
     font-family: Arial, Helvetica, sans-serif;
 }
 
-#appform input.button:hover {
+#appform input.button:hover, #finaid-decline input.button:hover {
     background-color: #333399;
     color: #c6def7;
+}
+
+#finaid-decline {
+    border: 1px solid #CCC;
+    background-color: #f5f5f5;
+    padding: 10px;
+    margin-bottom: 1em;
+    text-align: center;
 }
 
 </style>
@@ -67,6 +75,19 @@
 <p>Please complete this form to request financial aid for {{ program.niceName }}.  You can always <strong>Save Progress</strong> to keep your work and return to this page at any time to continue filling it out.  Once you're finished, please let us know by clicking <strong>Complete</strong>.  If you've finished filling out the form, but you discover that information on the form is inaccurate or you wish to cancel the application, click <strong>Mark as Incomplete</strong>.</p>
 <p>All information is completely optional.  However, the better we can understand your current need, the easier it is for us to grant financial aid when necessary (and determine an appropriate amount).</p>
 {% end_inline_program_qsd_block %}
+
+{% if can_decline %}
+{# Its own form, so pressing Enter in the application below doesn't decline #}
+<form action="{{ request.path }}" method="post" id="finaid-decline">
+    {% if declined %}
+    You've told us you don't need financial aid. If that changes, fill out the form below and click <strong>Complete</strong>.
+    {% else %}
+    Don't need financial aid? Let us know, and you can skip this step.
+    <br />
+    <input type="submit" class="button" name="submitform" value="{{ decline_label }}" />
+    {% endif %}
+</form>
+{% endif %}
 
 <form action="{{ request.path }}" method="post" name="application_form">
 <table id="appform" cellspacing="0" cellpadding="4">

@@ -38,6 +38,7 @@ from esp.utils.web import render_to_response
 from esp.users.models    import ESPUser, Permission, Record, RecordType
 from esp.program.models  import ClassSubject, ClassSection, StudentRegistration, PrintableJob
 from esp.program.models  import ClassFlagType
+from esp.program.models.class_ import CATALOG_UNSORTABLE_FIELDS, annotate_earliest_start, parse_catalog_sort_fields
 from esp.program.class_status import ClassStatus
 from esp.users.views     import search_for_user
 from esp.users.controllers.usersearch import UserSearchController
@@ -52,6 +53,7 @@ from esp.program.models import VolunteerOffer
 
 from django import forms
 from django.conf import settings
+from django.core.exceptions import FieldError
 from django.http import HttpResponse
 from django.db.models import IntegerField, Case, When, Count
 from django.template import loader
@@ -62,6 +64,7 @@ from django.utils.html import mark_safe
 from datetime import timedelta
 from functools import cmp_to_key
 import collections
+import logging
 import copy
 import csv
 import json
@@ -79,9 +82,23 @@ from concurrent.futures import ThreadPoolExecutor
 
 from numpy import array_split
 
+logger = logging.getLogger(__name__)
+
 # Define a thread pool for background PDF generation jobs
 # Throttling to 4 concurrent jobs to avoid exhausting server resources
 printable_job_executor = ThreadPoolExecutor(max_workers=4)
+
+def _parse_int(value, default=None):
+    """Return value as an int, or default if it cannot be parsed."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+def _parse_id_list(value):
+    """Parse a comma-separated ID string, skipping blank or non-integer tokens."""
+    ids = (_parse_int(token) for token in value.split(','))
+    return [i for i in ids if i is not None]
 
 class ProgramPrintables(ProgramModuleObj):
     doc = """A wide variety of printable documents that are useful for a program."""
@@ -201,30 +218,19 @@ class ProgramPrintables(ProgramModuleObj):
         category_options = prog.class_categories.all().values_list('category', flat=True)
         categories = category_options
 
-        if request.GET.get('first_sort', ''):
-            sort_list.append( cmp_fn[request.GET['first_sort']] )
-            sort_name_list.append( request.GET['first_sort'] )
-        else:
-            sort_list.append( cmp_fn["category"] )
-
-        if request.GET.get('second_sort', ''):
-            sort_list.append( cmp_fn[request.GET['second_sort']] )
-            sort_name_list.append( request.GET['second_sort'] )
-        else:
-            sort_list.append( cmp_fn["timeblock"] )
-
-        if request.GET.get('third_sort', ''):
-            sort_list.append( cmp_fn[request.GET['third_sort']] )
-            sort_name_list.append( request.GET['third_sort'] )
-        else:
-            sort_list.append( cmp_fn["title"] )
+        #   Blank or unrecognized sort keys fall back to the default for that position
+        for param, default_sort in [('first_sort', 'category'), ('second_sort', 'timeblock'), ('third_sort', 'title')]:
+            sort_key = request.GET.get(param, '')
+            if sort_key and sort_key in cmp_fn:
+                sort_list.append( cmp_fn[sort_key] )
+                sort_name_list.append( sort_key )
+            else:
+                sort_list.append( cmp_fn[default_sort] )
 
         if 'categories' in request.GET:
             categories = request.GET.getlist('categories')
-        if 'grade_min' in request.GET:
-            grade_min = int(request.GET['grade_min'])
-        if 'grade_max' in request.GET:
-            grade_max = int(request.GET['grade_max'])
+        grade_min = _parse_int(request.GET.get('grade_min'), grade_min)
+        grade_max = _parse_int(request.GET.get('grade_max'), grade_max)
 
         classes = ClassSubject.objects.filter(parent_program = self.program, status__gt=0)
         classes = classes.filter(grade_min__lte=grade_max)
@@ -254,8 +260,8 @@ class ProgramPrintables(ProgramModuleObj):
         if extra is None or len(str(extra).strip()) == 0:
             extra = 'pdf'
         return self.render_course_catalog(
-            mingrade=int(request.GET['mingrade']) if 'mingrade' in request.GET else None,
-            maxgrade=int(request.GET['maxgrade']) if 'maxgrade' in request.GET else None,
+            mingrade=_parse_int(request.GET.get('mingrade')),
+            maxgrade=_parse_int(request.GET.get('maxgrade')),
             open_only='open' in request.GET,
             sort_order=request.GET['sort_name_list'].split(',') if request.GET.get('sort_name_list') else None,
             clsids=request.GET['clsids'].split(',') if 'clsids' in request.GET else None,
@@ -265,18 +271,11 @@ class ProgramPrintables(ProgramModuleObj):
     def catalog_sort_fields(sort_order):
         """Turn catalog sort fields (the catalog_sort_fields tag, or the admin's
         sort_name_list) into fields this printable can order classes by."""
-        from esp.program.models.class_ import CATALOG_UNSORTABLE_FIELDS
-        fields = []
-        for field in (f.strip() for f in sort_order):
-            name = field.lstrip('-')
-            #   NOTE: Other catalogs can filter by _num_students but this one can't.
-            if not name or name == '_num_students' or name in CATALOG_UNSORTABLE_FIELDS:
-                continue
-            #   Replace time sort fields ('timeblock', and the web catalog's 'earliest_start'
-            #   and its legacy form) with sorting by meeting times start field.
-            if name in ('timeblock', 'earliest_start', 'sections__meeting_times__start'):
-                field = field[:len(field) - len(name)] + 'meeting_times__start'
-            fields.append(field)
+        #   Time sort fields ('timeblock', and the legacy 'sections__meeting_times__start')
+        #   become the web catalog's 'earliest_start', which render_course_catalog() adds.
+        #   NOTE: Other catalogs can filter by _num_students but this one can't.
+        fields = [field for field in parse_catalog_sort_fields(sort_order)
+                  if field.lstrip('-') != '_num_students' and field.lstrip('-') not in CATALOG_UNSORTABLE_FIELDS]
         return fields or ['category']
 
     def render_course_catalog(self, mingrade=None, maxgrade=None, open_only=False, sort_order=None,
@@ -301,9 +300,19 @@ class ProgramPrintables(ProgramModuleObj):
 
         #   Perform sorting based on specified order rules
         sort_order = self.catalog_sort_fields(sort_order)
-        classes = classes.order_by(*sort_order)
+        if any(f.lstrip('-') == 'earliest_start' for f in sort_order):
+            classes = annotate_earliest_start(classes)
+        try:
+            #   Evaluated here, since a bad field after a relation only raises when the SQL is built.
+            classes = list(classes.order_by(*sort_order))
+        except FieldError:
+            #   A field that doesn't exist (e.g. a typo) shouldn't break the catalog.
+            logger.warning("Ignoring catalog sort fields %s for program %s: not all of them can be sorted by.",
+                           sort_order, self.program)
+            sort_order = ['category']
+            classes = list(classes.order_by(*sort_order))
 
-        #   Done after ordering, since it turns the QuerySet into a list
+        #   Done after ordering, since ordering needs the QuerySet
         if open_only:
             classes = [cls for cls in classes if not cls.isFull()]
 
@@ -337,7 +346,7 @@ class ProgramPrintables(ProgramModuleObj):
 
         #   Hack for timeblock sorting (sorting by category is the default)
         template_name = 'catalog_category.tex'
-        if sort_order[0] == 'meeting_times__start':
+        if sort_order[0] == 'earliest_start':
             template_name = 'catalog_timeblock.tex'
             sections = []
             for cls in classes:
@@ -390,7 +399,7 @@ class ProgramPrintables(ProgramModuleObj):
         comments = 'comments' in request.GET
         classes = ClassSubject.objects.filter(parent_program = prog)
         if 'clsids' in request.GET:
-            clsids = [int(clsid) for clsid in request.GET['clsids'].split(",")]
+            clsids = _parse_id_list(request.GET['clsids'])
             classes = [cls for cls in classes if cls.id in clsids]
         if 'accepted' in request.GET:
             classes = [cls for cls in classes if cls.status > 0]
@@ -433,14 +442,16 @@ class ProgramPrintables(ProgramModuleObj):
         classes = ClassSubject.objects.filter(parent_program = self.program)
 
         if 'clsids' in request.GET:
-            clsids = [int(clsid) for clsid in request.GET['clsids'].split(",")]
+            clsids = _parse_id_list(request.GET['clsids'])
             classes = [cls for cls in classes if cls.id in clsids]
 
-        if 'grade_min' in request.GET:
-            classes = [cls for cls in classes if cls.grade_max >= int(request.GET['grade_min'])]
+        grade_min = _parse_int(request.GET.get('grade_min'))
+        if grade_min is not None:
+            classes = [cls for cls in classes if cls.grade_max >= grade_min]
 
-        if 'grade_max' in request.GET:
-            classes = [cls for cls in classes if cls.grade_min <= int(request.GET['grade_max'])]
+        grade_max = _parse_int(request.GET.get('grade_max'))
+        if grade_max is not None:
+            classes = [cls for cls in classes if cls.grade_min <= grade_max]
 
         if 'accepted' in request.GET:
             classes = [cls for cls in classes if cls.status > 0]
@@ -481,18 +492,20 @@ class ProgramPrintables(ProgramModuleObj):
         sections = self.program.sections()
 
         if 'secids' in request.GET:
-            secids = [int(secid) for secid in request.GET['secids'].split(",")]
+            secids = _parse_id_list(request.GET['secids'])
             sections = [sec for sec in sections if sec.id in secids]
 
         if 'clsids' in request.GET:
-            clsids = [int(clsid) for clsid in request.GET['clsids'].split(",")]
+            clsids = _parse_id_list(request.GET['clsids'])
             sections = [sec for sec in sections if sec.parent_class.id in clsids]
 
-        if 'grade_min' in request.GET:
-            sections = [sec for sec in sections if sec.parent_class.grade_max >= int(request.GET['grade_min'])]
+        grade_min = _parse_int(request.GET.get('grade_min'))
+        if grade_min is not None:
+            sections = [sec for sec in sections if sec.parent_class.grade_max >= grade_min]
 
-        if 'grade_max' in request.GET:
-            sections = [sec for sec in sections if sec.parent_class.grade_min <= int(request.GET['grade_max'])]
+        grade_max = _parse_int(request.GET.get('grade_max'))
+        if grade_max is not None:
+            sections = [sec for sec in sections if sec.parent_class.grade_min <= grade_max]
 
         if 'accepted' in request.GET:
             sections = [sec for sec in sections if sec.status > 0]

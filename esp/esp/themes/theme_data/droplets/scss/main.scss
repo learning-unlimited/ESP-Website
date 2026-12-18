@@ -370,6 +370,23 @@ div.navbar-collapse {
     padding-bottom: 0;
 }
 
+//  Main content background: #main is painted only when its colour differs
+//  from the page's.  Under Bootswatch an untouched field keeps the skin's $body-bg,
+//  which is also what the editor shows for it (see get_bootswatch_esp_vars).
+@function esp-background($field, $value) {
+    @if $bootswatch-active and not index($esp-overridden, $field) {
+        @return $body-bg;
+    }
+    @return $value;
+}
+@if esp-background('contentBackground', $contentBackground) != esp-background('bodyBackground', $bodyBackground) {
+    #main {
+        background-color: esp-background('contentBackground', $contentBackground);
+        padding: 20px;
+        border-radius: var(--bs-border-radius);
+    }
+}
+
 @if $bootswatch-active {
     .navbar.bg-dark {
         background: $primary !important;
