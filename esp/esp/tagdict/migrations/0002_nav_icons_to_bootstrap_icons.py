@@ -156,6 +156,8 @@ GLYPHICON_TO_BOOTSTRAP_ICON = {
     'save-file': 'file-earmark-arrow-down',
     'open-file': 'file-earmark-arrow-up',
     'compressed': 'file-earmark-zip',
+    'cutlery': 'fork-knife',
+    'leaf': 'leaf-fill',
     'level-up': 'arrow-90deg-up',
     'paste': 'clipboard',
     'equalizer': 'sliders',
