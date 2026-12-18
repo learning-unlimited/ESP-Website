@@ -60,6 +60,8 @@ Financial Aid Application (FinancialAidAppModule)
 
 We recommend that you include this module in all programs.  It will add a step to registration for students so that they can request financial aid.  You will be emailed whenever someone submits the form.  Students indicating that they receive free or reduced price lunch at school will automatically be granted financial aid.
 
+Students who don't need financial aid can click "I don't need financial aid" at the top of the application page instead. That completes the step without an application, so the module can be required (for example, to have students see it before a lottery) without every student having to apply. Students can still apply later; completing an application replaces their earlier answer.
+
 To review financial aid applications, go to /admin/ and click "Financial aid requests" under
 "Program"; if you would like to grant financial aid, fill out the form at the
 bottom of the page under "Financial aid grant."  You can specify the grant as either a dollar amount or a percentage of the program cost.  Typically you will specify 100% of the program cost so that the student does not have to pay for the program regardless of their choices.
@@ -98,6 +100,13 @@ student's chance of being selected.)
 Also provides various situational templates (e.g. to explain if students didn't
 win the lottery).  To enable these, this module should NOT be disabled upon the
 conclusion of the student lottery.
+
+While "Force show required modules" is on, the module holds students until they
+are selected in the lottery (the ``OverridePhaseZero`` permission, which the
+lottery gives the winners), even after it closes on the module schedule.  The
+registration checklist tells students that they're entered in the lottery, or
+that they weren't selected; students who weren't selected don't see the later
+steps.
 
 Student Profile Editor (RegProfileModule)
 -----------------------------------------
@@ -214,7 +223,7 @@ Core Student Reg (StudentRegCore)
 
 This module should be enabled if students will be registering using the Web site. It aggregates information and links to other other student modules that are enabled on the main registration page at http://[hostname]/learn/[program]/[instance]/studentreg. Settings affecting this module are:
 
-* Student module control field "Progress mode": Set to 1 to show the registration checklist (the registration steps, with a progress bar) on the main registration page and the registration step pages, or 0 to not show it at all. 2 (formerly a separate progress bar) does the same as 1.
+* Student module control field "Show checklist": Check the box to show the registration checklist (the registration steps, with a progress bar) on the main registration page and the registration step pages. Uncheck it to not show the checklist at all.
 * Student module control field 'Force show required modules': Check the box to show the student all required modules (e.g. profile editor, lunch/sibling information, etc.) before allowing them to proceed to the main registration page. If unchecked, the student can complete registration steps in any order but must finish all required steps before confirming their registration. 
 * Student module control fields 'Confirm button text,' 'Cancel button text,' and 'View button text': You may enter text here to customize the labels shown on these buttons at the bottom of the main registration page. 
 * Student module control field 'Cancel button dereg': If you check this box, students will be removed from all classes they registered for when they click the 'Cancel registration' button. 
@@ -229,18 +238,18 @@ This is a new mode of student registration which functions much like the lottery
 Admin Setup
 ~~~~~~~~~~~
 
-To set up Two-Phase Student Reg, the module should be enabled and sequenced after any modules that students should interact with before registering (ex. Medical form or Student Profile). You should not have this module in your program concurrently with LotteryStudentRegModule. The Two-Phase Student Reg module is currently set to be required, but is never marked as "completed" for students. This means that as long as the module is enabled, the Two Phase landing page (Fig. 1) will supersede the normal student reg landing page (the page with the checkboxes indicating steps completed).
+To set up Two-Phase Student Reg, the module should be enabled and sequenced after any modules that students should interact with before registering (ex. Medical form or Student Profile). You should not have this module in your program concurrently with LotteryStudentRegModule. The module is required, and while "Force show required modules" is on, the Two-Phase landing page (Fig. 1) supersedes the normal student reg landing page (the page with the registration checklist) from when the module opens until it closes; before it opens, students see a page saying when it opens. Students who have submitted their preferences stay on the landing page too, and can keep changing them until it closes. If the ``Student/Classes/Lottery`` deadline is closed on the deadlines page instead, the class lottery ends then, and students who didn't submit preferences can still confirm their registration.
+
+Set the module's open and close times on the module schedule to the class lottery's; they also set the ``Student/Classes/Lottery`` deadline. Closing that deadline on the deadlines page also ends the class lottery. Once the module closes, students land at the normal student reg landing page, so the module doesn't need to be disabled.
 
 .. figure:: images/fig1.png
    :width: 30 %
 
    Figure 1: Two-Phase Student Reg landing page
 
-Once the Two-Phase Student Reg portion of registration is complete for students, **the Two-Phase Student Reg module should be disabled**. This allows students to now land at the normal checkboxes landing page and make edits to their schedule.
-
 To control the number of priority slots listed in the rank classes interface, set the 'priority_limit' property of the Student Class Reg Module Info associated with the program. This can be edited through the admin panel by visiting /admin/modules/studentclassregmoduleinfo/ and selecting the Student Class Reg Module Info object associated with the program.
 
-*Future work: We'd like to change this to interact better with the checkboxpage, so steps that need to be revisited can be used during the Two-Phase stage of registration, and so that the module doesn't have the be disabled to land at the main student reg page.*
+*Future work: We'd like to let students revisit earlier steps during the Two-Phase stage of registration.*
 
 
 Student flow
@@ -248,7 +257,7 @@ Student flow
 
 While Two-Phase registration is enabled, students will see the following workflow:
 1. Interact with any module enabled before Two-Phase (Medical form, Student Profile, etc.)
-2. Land at the Two-Phase landing page (Fig. 1 above), which links directly to steps 1 and 2 of registration.
+2. Land at the Two-Phase landing page (Fig. 1 above), which links directly to steps 1 and 2 of registration. The registration checklist beside it lists the steps that open after the class lottery.
 3. Step 1 of registration: view the catalog, filter by catalog, and star interested classes (Fig. 2).
 *Note: Classes starred are saved as "Interested" in the back-end, and DO affect the outcome of the lottery.*
 
@@ -263,6 +272,8 @@ While Two-Phase registration is enabled, students will see the following workflo
    :width: 30 %
 
    Figure 3: Step 2 of registration -- rank classes for each timeslot
+
+5. Step 3 of registration: submit their preferences ("Submit my preferences"), which emails them a summary. They stay on the landing page, where they can keep changing their preferences, until the class lottery closes.
 
 
 Views provided
@@ -379,7 +390,7 @@ This module allows teachers to register and view classes.  They can upload files
 The class creation/editing form requires that you have set up time slots for the program (see ResourceModule) in order to establish the possible lengths of classes.  It can be customized using the following Tags:
 
 * teacherreg_difficulty_label - This controls the name of the 'Difficulty' field on the class creation/editing form.
-* teacherreg_difficulty_choices - This controls the choices of the 'Difficulty' field on the class creation/editing form.  This should be a JSON-formatted list of 2-element lists.  Example: '[[1, "Easy"], [2, "Medium"], [3, "Hard"], [4, "David Roe"]]'. The left items in the pair will appear in the course catalog and the right items will appear to teachers as they're choosing a difficulty for their class.
+* teacherreg_difficulty_choices - This controls the choices of the 'Difficulty' field on the class creation/editing form.  This should be a JSON-formatted list of [rating, description] pairs, each with a different rating.  Example: '[[1, "Easy"], [2, "Medium"], [3, "Hard"], [4, "David Roe"]]'. The ratings appear in the course catalog, with their descriptions, and the descriptions appear to teachers as they're choosing a difficulty for their class.  By default, the ratings are ``*`` to ``****``, described as "Should be understandable to everyone in the class.", "Should not be too difficult for most students.", "Will move quickly and will have many difficult parts." and "You should not expect to be able to understand most of this class."
 
 Teacher Training and Interview Signups (TeacherEventsModule)
 ------------------------------------------------------------
@@ -756,7 +767,7 @@ Show open classes at registration (OnSiteClassList)
 
 This module creates a view which shows a scrolling list, suitable for projection on a large screen at your program.  The list shows non-full classes sorted by time slot, with an emphasis on those beginning in the next hour.  Classes that fill up while the list is scrolling are crossed out until the list next reloads.  Students can also view this list if they have a computer or mobile device with Internet access.
 
-This module is very useful because it includes the class changes grid (classchange_grid), which is now the preferred way to handle students' class change requests during a program.  The class change grid is a compact display of all classes with color codes indicating how much (predicted and actual) space there is in each.  You can find a student to highlight their selections, and check boxes to change them.  Performance may be an issue with slow laptops/browsers and large programs.
+This module is very useful because it includes the class changes grid (classchange_grid), which is now the preferred way to handle students' class change requests during a program.  The class change grid is a compact display of all classes with color codes indicating how much (predicted and actual) space there is in each.  You can find a student to highlight their selections, and check boxes to change them.  The grid automatically refreshes its data every 30 seconds by default; this can be changed with the ``onsite_classchange_grid_refresh`` Tag (in seconds, minimum 10).  Performance may be an issue with slow laptops/browsers and large programs.
 
 Onsite Scheduling for students (OnsiteClassSchedule)
 ----------------------------------------------------
