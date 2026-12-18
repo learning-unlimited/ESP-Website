@@ -79,6 +79,8 @@ When no theme is loaded (a new site, or after clear_theme()), the same file
 holds stock Bootstrap 5 plus the shared ``theme_editor/scss`` sources, built by
 compile_default_css(), so pages are always styled.  ``manage.py
 recompile_theme`` (and therefore ``manage.py update``) regenerates it.
+``manage.py ensure_theme_css``, which the Docker entrypoint runs, only creates
+it when it is missing and no theme is loaded; it never reloads a theme.
 
 Bootstrap 5 is used to provide a baseline collection of styles that makes it
 easier to create a decent looking theme.  Optional Bootswatch skins can be

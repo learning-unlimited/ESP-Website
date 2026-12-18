@@ -896,8 +896,17 @@ class ThemeController(object):
         return var_data, css_data_pre
 
     def _write_compiled_css(self, css_data, output_filename):
-        with open(output_filename, 'w', encoding='utf-8') as output_file:
-            output_file.write(str(THEME_COMPILED_WARNING) + css_data.decode('UTF-8'))
+        #   Write to a temporary file and rename it, so an interrupted write
+        #   never leaves a truncated stylesheet in place.
+        fd, tmp_filename = tempfile.mkstemp(dir=os.path.dirname(output_filename), suffix='.css.tmp')
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as output_file:
+                output_file.write(str(THEME_COMPILED_WARNING) + css_data.decode('UTF-8'))
+            os.chmod(tmp_filename, 0o644)
+            os.replace(tmp_filename, output_filename)
+        except BaseException:
+            os.remove(tmp_filename)
+            raise
         logger.debug('Wrote %.1f KB CSS output to %s', len(css_data) / 1000., output_filename)
         Tag.setTag("current_theme_version", value = hex(random.getrandbits(16)))
 

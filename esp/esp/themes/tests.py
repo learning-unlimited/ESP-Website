@@ -10,6 +10,7 @@ import tempfile
 import unittest.mock as mock
 
 from django.conf import settings
+from django.core.management import call_command
 from django.core.exceptions import SuspiciousFileOperation
 from django.urls import reverse
 
@@ -524,6 +525,41 @@ class ScssPipelineTest(TestCase):
         Tag.unSetTag('current_theme_name')
         self.tc.recompile_theme()
         self.assertIn('.card', self._read_compiled_css())
+
+    def _scratch_css_filename(self):
+        """Point MEDIA_ROOT at a temporary directory and return its stylesheet path."""
+        tmp_media = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp_media, 'styles'))
+        self.addCleanup(shutil.rmtree, tmp_media, ignore_errors=True)
+        self.addCleanup(setattr, settings, 'MEDIA_ROOT', settings.MEDIA_ROOT)
+        settings.MEDIA_ROOT = tmp_media
+        return ThemeController().css_filename
+
+    def test_ensure_theme_css_creates_default_stylesheet_without_theme(self):
+        css_filename = self._scratch_css_filename()
+        Tag.unSetTag('current_theme_name')
+        call_command('ensure_theme_css')
+        with open(css_filename) as f:
+            self.assertIn('.card', f.read())
+
+    def test_ensure_theme_css_does_not_reload_selected_theme(self):
+        """A missing stylesheet for a selected theme is reported, not rebuilt."""
+        css_filename = self._scratch_css_filename()
+        Tag.setTag('current_theme_name', value='barebones')
+        self.addCleanup(Tag.unSetTag, 'current_theme_name')
+        with mock.patch.object(ThemeController, 'clear_theme') as clear_theme, \
+                self.assertLogs('esp.themes.management.commands.ensure_theme_css', 'WARNING'):
+            call_command('ensure_theme_css')
+        clear_theme.assert_not_called()
+        self.assertFalse(os.path.exists(css_filename))
+
+    def test_ensure_theme_css_leaves_existing_stylesheet(self):
+        css_filename = self._scratch_css_filename()
+        with open(css_filename, 'w') as f:
+            f.write('/* existing */')
+        call_command('ensure_theme_css')
+        with open(css_filename) as f:
+            self.assertEqual(f.read(), '/* existing */')
 
     def test_get_variable_defaults_roundtrip(self):
         """get_variable_defaults() compiles and returns a non-empty dict for every theme."""
