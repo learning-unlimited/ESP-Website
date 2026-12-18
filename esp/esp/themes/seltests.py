@@ -144,3 +144,8 @@ class ThemeEditorContrastWarningTest(SeleniumTestCase):
         self.assertEqual(self.warning_for('sidebarLinkHover'), '')
         self.set_color('sidebarLinkHover', '#ffffff')
         self.assertIn('Contrast with Hover Link Background is', self.warning_for('sidebarLinkHover'))
+        #   Likewise the current page's link until the active background is edited.
+        self.set_color('sidebarActive', '#111111')
+        self.assertIn('Contrast with Background is', self.warning_for('sidebarActive'))
+        self.set_color('sidebarActiveBackground', '#eeeeee')
+        self.assertEqual(self.warning_for('sidebarActive'), '')
