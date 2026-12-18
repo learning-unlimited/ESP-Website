@@ -9,16 +9,21 @@
 @function accent-applies($name) {
     @return not $bootswatch-active or index($esp-overridden, $name);
 }
+// accent2 colours #main's headings and links, but under Bootswatch an edited
+// Headings, Links or Link Hover colour takes priority over an edited accent2.
+@function accent2-colours($field) {
+    @return accent-applies('accent2') and not ($bootswatch-active and index($esp-overridden, $field));
+}
 #main {
     h1 {
-        @if accent-applies('accent2') { color: $accent2; }
+        @if accent2-colours('headingsColor') { color: $accent2; }
         font-size: $h1FontSize;
         font-weight: normal;
         margin-bottom: 0.5em;
     }
     // Accordion headers must stay margin-free to sit flush with their panel.
     h2:where(:not(.accordion-header)) {
-        @if accent-applies('accent2') { color: $accent2; }
+        @if accent2-colours('headingsColor') { color: $accent2; }
         font-size: $h2FontSize;
         font-weight: normal;
         margin-bottom: 0.3em;
@@ -26,7 +31,10 @@
     /*  Anchors rendered as buttons keep their button colours; :where()
         means the exclusions add no specificity. */
     a:where(:not(.btn, .module_link_large, .link_button)) {
-        @if accent-applies('accent2') { color: $accent2; }
+        @if accent2-colours('linkColor') { color: $accent2; }
+        @if accent2-colours('linkColor') and $bootswatch-active and index($esp-overridden, 'linkColorHover') {
+            &:hover, &:focus { color: $linkColorHover; }
+        }
         text-decoration: underline;
     }
     .btn {

@@ -892,6 +892,15 @@ class BigpictureAccentTest(TestCase):
         self.assertIn('#main h1, #main .h1 {\n  color: #1a2b3c;', css)
         self.assertIn('#main .btn:active, #main .btn:focus {\n  border-color: #3c2b1a;', css)
 
+    def test_edited_headings_and_links_win_over_edited_accent(self):
+        css = self.compile({'accent2': '#1a2b3c', 'headingsColor': '#3c2b1a', 'linkColor': '#4d3c2b'})
+        self.assertNotIn('#main h1, #main .h1 {\n  color:', css)
+        self.assertNotIn('#main a:where(:not(.btn, .module_link_large, .link_button)) {\n  color:', css)
+
+    def test_edited_link_hover_wins_over_edited_accent(self):
+        css = self.compile({'accent2': '#1a2b3c', 'linkColorHover': '#abcdef'})
+        self.assertIn(':hover, #main a:where(:not(.btn, .module_link_large, .link_button)):focus {\n  color: #abcdef;', css)
+
 
 class RecompileThemeCommandTest(TestCase):
     """recompile_theme management command must resolve names before retry."""
