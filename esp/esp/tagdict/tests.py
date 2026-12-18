@@ -1681,13 +1681,14 @@ class NavIconsToBootstrapIconsMigrationTest(TestCase):
     def test_converts_glyphicons_and_keeps_the_rest(self):
         links = [{'text': t, 'link': '/', 'icon': icon} for t, icon in [
             ('renamed', 'home'), ('pair', 'star'), ('pair', 'star-empty'),
-            ('shared', 'envelope'), ('unmatched', 'king'), ('none', '')]]
+            ('same name', 'menu-down'), ('shared', 'envelope'), ('unmatched', 'king'),
+            ('none', '')]]
         data = {'full_group_name': 'Splash', 'nav_structure': [
             {'header': 'Learn', 'header_link': '/learn', 'links': links}]}
         result = json.loads(self._convert(json.dumps(data)))
         self.assertEqual(result['full_group_name'], 'Splash')
         self.assertEqual([link['icon'] for link in result['nav_structure'][0]['links']],
-                         ['house', 'star-fill', 'star', 'envelope', 'king', ''])
+                         ['house', 'star-fill', 'star', 'chevron-down', 'envelope', 'king', ''])
 
     def test_leaves_unexpected_values_alone(self):
         for value in ['not json', '{}', '{"nav_structure": "oops"}',
