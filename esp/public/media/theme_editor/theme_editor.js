@@ -183,7 +183,11 @@ function contrastPairs() {
             ['navbarLinkColorHover', 'navbarBackgroundHighlight', highlightEdited],
             ['sidebarHeader', 'sidebarBackground'], ['sidebarLink', 'sidebarBackground'],
             ['sidebarLinkHover', 'sidebarBackground', undrawn('sidebarHover')],
-            ['sidebarActive', 'sidebarBackground', undrawn('sidebarActiveBackground')]
+            ['sidebarActive', 'sidebarBackground', undrawn('sidebarActiveBackground')],
+            //  A hovered active link keeps its text colour on the hover background.
+            ['sidebarActive', 'sidebarHover', function () {
+                return drawn('sidebarHover')() && undrawn('sidebarActiveBackground')();
+            }]
         ]);
     }
     if (theme === 'bigpicture' || theme === 'circles') {
