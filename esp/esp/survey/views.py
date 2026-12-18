@@ -39,12 +39,12 @@ import datetime
 import openpyxl
 import re
 from io import BytesIO
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from django.db.models import Count, Min, Q
 from django.contrib.contenttypes.models import ContentType
 from esp.users.models import ESPUser, Record, RecordType, admin_required
 from esp.program.models import Program, ClassCategories, ClassSubject, StudentRegistration, RegistrationType, ClassSection
-from esp.survey.models import Question, Survey, SurveyResponse, Answer
+from esp.survey.models import Question, Survey, SurveyCompletion, SurveyResponse, Answer
 from esp.utils.web import render_to_response
 from esp.utils.latex import render_to_latex
 from esp.program.modules.base import needs_admin
@@ -83,13 +83,12 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
                 raise ESPError('Only ' + " or ".join([descs[filter].lower() for filter in filters if filter in descs]) + ' may participate in this survey.  Please contact the directors directly if you have additional feedback.', log=False)
 
     student_results = False
+    event = None
     if tl == 'learn':
         event = "student_survey"
     elif tl == 'teach':
         event = "teacher_survey"
         student_results = prog.getSurveys().filter(category = "learn", questions__per_class=True).exists()
-    else:
-        event = "generic_survey"
 
     surveys = prog.getSurveys().filter(category = tl).select_related()
 
@@ -115,7 +114,7 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
     section = None
     questions = perclass_questions = classes = []
     submitted = general = general_available = completed = section_surveys = general_survey = False
-    if 'sec' in request.GET:
+    if 'sec' in request.GET and tl != 'generic':
         sections = ClassSection.objects.filter(id=request.GET['sec'], parent_class__parent_program=prog)
         if len(sections) == 1:
             section = sections[0]
@@ -123,17 +122,22 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
                 completed = True
             else:
                 if request.POST:
-                    response = SurveyResponse()
-                    response.survey = survey
-                    response.save()
+                    with transaction.atomic():
+                        ESPUser.objects.select_for_update().get(pk=user.pk)
+                        if StudentRegistration.objects.filter(section=section, user=user, relationship__name="SurveyCompleted").exists():
+                            completed = True
+                        else:
+                            response = SurveyResponse()
+                            response.survey = survey
+                            response.save()
 
-                    # Set Student Registration to mark section survey as completed
-                    survey_completed = RegistrationType.objects.get_or_create(name = 'SurveyCompleted', category = "student")[0]
-                    sr = StudentRegistration(user = user, section = section, relationship = survey_completed)
-                    sr.save()
+                            # Set Student Registration to mark section survey as completed
+                            survey_completed = RegistrationType.objects.get_or_create(name = 'SurveyCompleted', category = "student")[0]
+                            sr = StudentRegistration(user = user, section = section, relationship = survey_completed)
+                            sr.save()
 
-                    response.set_answers(request.POST, save=True)
-                    submitted = True
+                            response.set_answers(request.POST, save=True)
+                            submitted = True
                 else:
                     perclass_questions = survey.questions.filter(per_class = True)
                     view_list = False
@@ -141,24 +145,47 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
     # General program survey
     elif 'general' in request.GET:
         general = True
-        if Record.user_completed(user, event, prog):
+        if tl == 'generic':
+            already_completed = SurveyCompletion.objects.filter(user=user, survey=survey).exists()
+        else:
+            already_completed = Record.user_completed(user, event, prog)
+
+        if already_completed:
             completed = True
         else:
             if request.POST:
-                response = SurveyResponse()
-                response.survey = survey
-                response.save()
+                if tl == 'generic':
+                    with transaction.atomic():
+                        try:
+                            with transaction.atomic():
+                                SurveyCompletion.objects.create(user=user, survey=survey)
+                        except IntegrityError:
+                            completed = True
+                        else:
+                            response = SurveyResponse(survey=survey)
+                            response.save()
+                            response.set_answers(request.POST, save=True)
+                            submitted = True
+                else:
+                    with transaction.atomic():
+                        ESPUser.objects.select_for_update().get(pk=user.pk)
+                        if Record.user_completed(user, event, prog):
+                            completed = True
+                        else:
+                            response = SurveyResponse()
+                            response.survey = survey
+                            response.save()
 
-                # Set record to mark general survey as completed
-                rt, _ = RecordType.objects.get_or_create(
-                    name=event,
-                    defaults={'description': f'Completed {tl} survey'}
-                )
-                r = Record(user=user, event=rt, program=prog, time=datetime.datetime.now())
-                r.save()
+                            # Set record to mark general survey as completed
+                            rt, _ = RecordType.objects.get_or_create(
+                                name=event,
+                                defaults={'description': f'Completed {tl} survey'}
+                            )
+                            r = Record(user=user, event=rt, program=prog, time=datetime.datetime.now())
+                            r.save()
 
-                response.set_answers(request.POST, save=True)
-                submitted = True
+                            response.set_answers(request.POST, save=True)
+                            submitted = True
             else:
                 questions = survey.questions.filter(per_class = False).order_by('seq')
                 if tl == 'learn':
@@ -186,14 +213,14 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
             sec.started = sec.start < datetime.datetime.now()
             sec.completed = sec in completed_sections
 
-        context['general_done'] = Record.user_completed(user, event, prog)
-        # Is this the best way to trigger the availability of the general program survey?
         if tl == 'generic':
+            context['general_done'] = SurveyCompletion.objects.filter(user=user, survey=survey).exists()
             general_available = True
         else:
+            context['general_done'] = Record.user_completed(user, event, prog)
             general_available = any([sec.started for sec in sections])
         general_survey = survey.questions.filter(per_class = False).exists()
-        section_surveys = survey.questions.filter(per_class = True).exists()
+        section_surveys = False if tl == 'generic' else survey.questions.filter(per_class = True).exists()
 
     context.update({
         'program': prog,
