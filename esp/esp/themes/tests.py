@@ -198,6 +198,29 @@ class ThemesTest(TestCase):
         Tag.unSetTag('current_theme_name')
         self.client.logout()
 
+    def test_editor_colour_pickers_start_with_hex_values(self):
+        """The colour picker reads any other value (e.g. an SCSS reference) as #000000,
+        which the next save then stores as an override."""
+        #   A scratch MEDIA_ROOT, so clear_theme() can't delete real theme media
+        #   or race other test workers.
+        tmp_media = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp_media, 'styles'))
+        self.addCleanup(shutil.rmtree, tmp_media, ignore_errors=True)
+        self.addCleanup(setattr, settings, 'MEDIA_ROOT', settings.MEDIA_ROOT)
+        settings.MEDIA_ROOT = tmp_media
+        self.client.login(username=self.admin.username, password='password')
+        tc = ThemeController()
+        for theme_name in tc.get_theme_names():
+            if not tc.has_scss(theme_name):
+                continue
+            tc.clear_theme()
+            tc.load_theme(theme_name)
+            html = self.client.get('/themes/customize/').content.decode()
+            for tag in re.findall(r'<input[^>]*\bclass="color"[^>]*>', html):
+                name = re.search(r'\bname="([^"]+)"', tag).group(1)
+                value = re.search(r'\bvalue="([^"]*)"', tag).group(1)
+                self.assertRegex(value, r'^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$', f'{theme_name}: {name}')
+
     def test_editor_hides_sidebar_active_colours_for_circles(self):
         """circles has no active sidebar link for these fields to colour."""
         #   A scratch MEDIA_ROOT, so clear_theme() can't delete real theme media

@@ -37,9 +37,9 @@ The deadline is created default-open for new programs, and is backfilled default
 Registration Layout
 ===================
 
-The student and teacher registration main pages and the pages of their registration steps (for students: profile, custom form, acknowledgement, extra costs, lunch selection, applications, medical forms, donations, payment, surveys and the two-phase lottery page; for teachers: profile, biography, availability, acknowledgement, moderator signup, teacher events, custom forms and quizzes, and surveys) have a new layout. When the checklist is enabled, it (along with any other registration requirements) is shown in a column beside the page content when the theme's content area is wide enough, or above the content otherwise (for example on phones and in the fruitsalad theme), so students and teachers can see their progress from any step. In the bigpicture theme, the list is instead shown in the theme's left sidebar, below the navigation links; this can be turned off with the new "Registration checklist in sidebar" theme setting, in which case the list is shown above the page content. The checklist starts with a progress bar counting the required steps and other registration requirements that are done, and a link to the next one. While "Force show required modules" is on and a student or teacher still has required modules to finish, the steps in the checklist are not links, so the required modules are completed in order rather than skipped. Wherever the checklist is shown above the page content, the list of steps starts collapsed behind a "Show all steps" button, so the page content stays near the top. The steps are listed in the order students and teachers go through them: while "Force show required modules" is on, the required steps come first, then the optional ones; otherwise all steps are listed in their module order. Finished steps are no longer moved to the top. Registration no longer uses the old image-based progress bar: the student and teacher "Progress mode" setting 2 (progress bar) now shows the same checklist as setting 1.
+The student and teacher registration main pages and the pages of their registration steps (for students: profile, custom form, acknowledgement, extra costs, lunch selection, applications, medical forms, donations, payment, surveys and the two-phase lottery page; for teachers: profile, biography, availability, acknowledgement, moderator signup, teacher events, custom forms and quizzes, and surveys) have a new layout. When the checklist is enabled, it (along with any other registration requirements) is shown in a column beside the page content when the theme's content area is wide enough, or above the content otherwise (for example on phones and in the fruitsalad theme), so students and teachers can see their progress from any step. In the bigpicture theme, the list is instead shown in the theme's left sidebar, below the navigation links; this can be turned off with the new "Registration checklist in sidebar" theme setting, in which case the list is shown above the page content. The checklist starts with a progress bar counting the required steps and other registration requirements that are done, and a link to the next one. While "Force show required modules" is on and a student or teacher still has required modules to finish, the steps in the checklist are not links, so the required modules are completed in order rather than skipped. Wherever the checklist is shown above the page content, the list of steps starts collapsed behind a "Show all steps" button, so the page content stays near the top. The steps are listed in the order students and teachers go through them: while "Force show required modules" is on, the required steps come first, then the optional ones; otherwise all steps are listed in their module order. Finished steps are no longer moved to the top. Registration no longer has the old image-based progress bar. The student and teacher "Progress mode" settings are replaced by a "Show checklist" checkbox in the student and teacher registration settings; programs that had progress mode 1 (checkboxes) or 2 (progress bar) have it checked, and programs that had 0 have it unchecked.
 
-Nothing about how the modules work has changed.
+Apart from the changes under Lotteries and Module Schedules below, nothing about how the modules work has changed.
 
 .. figure:: ../../images/teacherreg/checklist_beside_content.png
 
@@ -56,6 +56,28 @@ Nothing about how the modules work has changed.
 .. figure:: ../../images/studentreg/checklist_student_mainpage.png
 
    Figure 4: Checklist on the student registration main page (droplets theme)
+
+Lotteries and Module Schedules
+==============================
+
+While "Force show required modules" is on:
+
+- **Class lottery (two-phase registration):** students are held at the class lottery from before the module opens (seeing when it opens) until it closes on the module schedule, including after they submit their preferences, so the module no longer needs to be disabled once the class lottery is over. Its open and close times also set the ``Student/Classes/Lottery`` deadline, and closing that deadline on the deadlines page also ends the class lottery. The "Send Me a Confirmation Email" button is now "Submit my preferences".
+- **Student lottery (phase zero):** students stay on the lottery page until they are selected, even after the module closes. It is now listed in the registration checklist.
+- **Registration checklist:** it tells students when they are waiting on a lottery, lists the steps that open after each lottery, and hides the later steps (and the other registration requirements) from students who weren't selected in the student lottery.
+- **Closed modules:** required modules outside their time window on the module schedule are no longer forced on students. The checklist lists modules outside their window as "(closed)", or with the date they open.
+
+.. figure:: ../../images/studentreg/lottery_steps_after_lotteries.png
+
+   Figure 5: The student lottery page, with the steps that open after each lottery
+
+.. figure:: ../../images/studentreg/lottery_all_set.png
+
+   Figure 6: After submitting class preferences, while the class lottery is open
+
+.. figure:: ../../images/studentreg/lottery_not_selected.png
+
+   Figure 7: A student who wasn't selected in the student lottery
 
 Scheduling Check Legends
 ========================
@@ -165,6 +187,7 @@ Bug Fixes
 - In the barebones theme, "Hero Unit Background" in the theme editor now colours the homepage banner (shown as a padded panel); it previously did nothing. It defaults to the page background, so the homepage only changes once it is edited.
 - The theme editor no longer offers the circles theme the sidebar's "Active" colours, which had nothing in circles to apply to.
 - In the bigpicture theme, an edited "accent1" or "accent2" colour in the theme editor now also takes effect while a Bootswatch theme is selected. Until one is edited, the Bootswatch theme's colours are used, as before.
+- In the droplets theme, saving the theme editor (``/themes/customize``) no longer turns the navigation bar's group name black. "Group Name Color" now defaults to ``#999``, same as the default link colour. Sites whose group name already turned black can set it back with "Reset Color" (or pick a colour) and save.
 - Contact links and navigation tabs in theme setup (``/themes/setup``) keep text with an apostrophe (for example "Parents' night") when the page is reopened, instead of cutting it off at the apostrophe.
 - After morphing into a user, the welcome box on the page you land on names the user you morphed into, instead of still naming you until you opened another page. Switching back works the same way.
 - Error messages on custom forms filled in during registration (for example "Enter a valid phone number") are white on their red box again, instead of red text on red.
@@ -185,4 +208,4 @@ Developer Notes
 
 - Upgraded Django from 4.2.30 to 5.2.14 (LTS).
 - Updated dependencies for Django 5.2 compatibility: ``django-debug-toolbar`` 5.1.0 → 5.2.0.
-- Student and teacher registration main and step templates extend ``program/modules/module_base.html`` (content goes in the ``module_content`` block; the main pages also use ``module_header``), which holds the shared registration layout. The checklist context for the main pages and module pages comes from ``esp.program.modules.checklist.get_checklist_context``, and templates get it from the ``registration_checklist`` template tag. Themes can show the checklist in their own sidebar by adding a ``sidebar_extra`` block to their ``main.html`` and a ``checklist_in_sidebar`` field to their theme settings form, as bigpicture does.
+- Student and teacher registration main and step templates extend ``program/modules/module_base.html`` (content goes in the ``module_content`` block; the main pages also use ``module_header``), which holds the shared registration layout. The checklist context for the main pages and module pages comes from ``esp.program.modules.checklist.get_checklist_context``, and templates get it from the ``registration_checklist`` template tag. Themes can show the checklist in their own sidebar by adding a ``sidebar_extra`` block to their ``main.html`` and a ``checklist_in_sidebar`` field to their theme settings form, as bigpicture does. The ``progress_mode`` fields of ``StudentClassRegModuleInfo`` and ``ClassRegModuleInfo`` are replaced by a ``show_checklist`` boolean (migration ``0058_show_checklist`` converts existing values), and the unused ``program/modules/progressbar.html``, ``progressbar.css`` and ``images/progress/`` GIFs are removed.
