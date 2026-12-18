@@ -133,6 +133,14 @@ function contrastPairs() {
     var theme = $j('#theme_editor_accordion').data('theme');
     //  Page text sits on the content frame in the themes that have one.
     var surface = colorField('contentBackground').length ? 'contentBackground' : 'bodyBackground';
+    //  barebones draws a sidebar item background only once it is edited; until then the item's
+    //  text sits on the sidebar background.  These say whether that background is drawn.
+    var drawn = function (name) {
+        return function () { return theme !== 'barebones' || colorFieldChanged(colorField(name)); };
+    };
+    var undrawn = function (name) {
+        return function () { return !colorFieldChanged(colorField(name)); };
+    };
     var pairs = [
         ['textColor', surface], ['headingsColor', surface],
         ['linkColor', surface], ['linkColorHover', surface],
@@ -149,7 +157,8 @@ function contrastPairs() {
         }],
         //  floaty's page titles.
         ['titleColor', 'contentTitleBackground', 'scss'],
-        ['sidebarActive', 'sidebarActiveBackground'], ['sidebarLinkHover', 'sidebarHover']
+        ['sidebarActive', 'sidebarActiveBackground'],
+        ['sidebarLinkHover', 'sidebarHover', drawn('sidebarHover')]
     ];
     //  Other themes use these navbar fields for borders or backgrounds, not text.
     if (theme === 'bigpicture') {
@@ -172,10 +181,11 @@ function contrastPairs() {
             ['navbarText', 'navbarBackgroundHighlight', highlightEdited],
             ['navbarLinkColor', 'navbarBackgroundHighlight', highlightEdited],
             ['navbarLinkColorHover', 'navbarBackgroundHighlight', highlightEdited],
-            ['sidebarHeader', 'sidebarBackground']
+            ['sidebarHeader', 'sidebarBackground'], ['sidebarLink', 'sidebarBackground'],
+            ['sidebarLinkHover', 'sidebarBackground', undrawn('sidebarHover')]
         ]);
     }
-    if (theme === 'bigpicture' || theme === 'circles' || theme === 'barebones') {
+    if (theme === 'bigpicture' || theme === 'circles') {
         pairs = pairs.concat([
             ['sidebarText', 'sidebarBackground'], ['sidebarLink', 'sidebarBackground'],
             ['sidebarLinkHover', 'sidebarBackground']

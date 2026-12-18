@@ -136,3 +136,11 @@ class ThemeEditorContrastWarningTest(SeleniumTestCase):
         self.assertIn('Contrast with Highlight', self.warning_for('navbarLinkColor'))
         self.set_color('sidebarLink', '#fefefe')
         self.assertIn('Contrast with Background is', self.warning_for('sidebarLink'))
+        #   Hovered links sit on the sidebar until the hover background is edited.
+        self.set_color('sidebarBackground', '#000000')
+        self.set_color('sidebarLinkHover', '#111111')
+        self.assertIn('Contrast with Background is', self.warning_for('sidebarLinkHover'))
+        self.set_color('sidebarHover', '#eeeeee')
+        self.assertEqual(self.warning_for('sidebarLinkHover'), '')
+        self.set_color('sidebarLinkHover', '#ffffff')
+        self.assertIn('Contrast with Hover Link Background is', self.warning_for('sidebarLinkHover'))
