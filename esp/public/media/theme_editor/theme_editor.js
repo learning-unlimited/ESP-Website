@@ -161,7 +161,21 @@ function contrastPairs() {
             ['sidebarHeader', 'sidebarBackground']
         ]);
     }
-    if (theme === 'bigpicture' || theme === 'circles') {
+    if (theme === 'barebones') {
+        //  barebones' light navbar fades into the highlight only once the highlight is edited.
+        var highlightEdited = function () {
+            return colorFieldChanged(colorField('navbarBackgroundHighlight'));
+        };
+        pairs = pairs.concat([
+            ['navbarText', 'navbarBackground'], ['navbarLinkColor', 'navbarBackground'],
+            ['navbarLinkColorHover', 'navbarBackground'],
+            ['navbarText', 'navbarBackgroundHighlight', highlightEdited],
+            ['navbarLinkColor', 'navbarBackgroundHighlight', highlightEdited],
+            ['navbarLinkColorHover', 'navbarBackgroundHighlight', highlightEdited],
+            ['sidebarHeader', 'sidebarBackground']
+        ]);
+    }
+    if (theme === 'bigpicture' || theme === 'circles' || theme === 'barebones') {
         pairs = pairs.concat([
             ['sidebarText', 'sidebarBackground'], ['sidebarLink', 'sidebarBackground'],
             ['sidebarLinkHover', 'sidebarBackground']

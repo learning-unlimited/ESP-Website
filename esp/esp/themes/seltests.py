@@ -100,3 +100,19 @@ class ThemeEditorContrastWarningTest(SeleniumTestCase):
         self.set_color('navbarInverseBackgroundHighlight', '#ffffff')
         self.set_color('navbarInverseLinkColor', '#eeeeee')
         self.assertIn('Contrast with Highlight', self.warning_for('navbarInverseLinkColor'))
+
+    def test_barebones_navbar_and_sidebar_pairs(self):
+        self.tc.clear_theme()
+        self.tc.load_theme('barebones')
+        self.selenium.get(self.live_server_url + '/themes/customize/')
+        WebDriverWait(self.selenium, 10).until(
+            EC.presence_of_element_located((By.ID, 'contrast-summary'))
+        )
+        self.set_color('navbarLinkColor', '#eeeeee')
+        self.assertIn('Contrast with Background is', self.warning_for('navbarLinkColor'))
+        #   The highlight is only checked once edited.
+        self.assertNotIn('Highlight', self.warning_for('navbarLinkColor'))
+        self.set_color('navbarBackgroundHighlight', '#ffffff')
+        self.assertIn('Contrast with Highlight', self.warning_for('navbarLinkColor'))
+        self.set_color('sidebarLink', '#fefefe')
+        self.assertIn('Contrast with Background is', self.warning_for('sidebarLink'))
