@@ -240,14 +240,19 @@ def validate_page_url(value):
 
 
 def validate_catalog_sort_fields(value):
-    """Reject catalog sort fields that are no longer database columns."""
-    from esp.program.models.class_ import CATALOG_UNSORTABLE_FIELDS
-    unsortable = [name for name in
-                  (entry.strip().lstrip('-') for entry in value.split(','))
-                  if name in CATALOG_UNSORTABLE_FIELDS]
+    """Reject catalog sort fields that the catalog can't order classes by."""
+    from esp.program.models.class_ import (
+        CATALOG_UNSORTABLE_FIELDS, parse_catalog_sort_fields, unresolvable_catalog_sort_fields)
+    order_args = parse_catalog_sort_fields(value)
+    unsortable = [field.lstrip('-') for field in order_args
+                  if field.lstrip('-') in CATALOG_UNSORTABLE_FIELDS]
     if unsortable:
         raise ValidationError(
             'The catalog cannot be sorted by %s.' % ', '.join(unsortable))
+    unresolvable = unresolvable_catalog_sort_fields(order_args)
+    if unresolvable:
+        raise ValidationError(
+            'The catalog cannot be sorted by %s: no such field.' % ', '.join(unresolvable))
 
 
 def on_fruitsalad_theme(key, program):
@@ -447,6 +452,14 @@ all_global_tags = {
         'category': 'onsite',
         'is_setting': True,
         'field': forms.IntegerField(min_value=1),
+    },
+    'onsite_classchange_grid_refresh': {
+        'is_boolean': False,
+        'help_text': 'How often the onsite class changes grid automatically refreshes its data (in seconds). Lower values increase server load, especially when several admins have the grid open.',
+        'default': '30',
+        'category': 'onsite',
+        'is_setting': True,
+        'field': forms.IntegerField(min_value=10),
     },
     'onsite_show_paid_field': {
         'is_boolean': True,
@@ -897,7 +910,7 @@ all_program_tags = {
     },
     'catalog_sort_fields': {
         'is_boolean': False,
-        'help_text': 'A comma-separated list of fields by which to sort the course catalog (e.g. \'category__symbol\', \'category__category\', \'earliest_start\', \'_num_students\', \'id\'). Use \'earliest_start\' for time-based sorting; legacy \'sections__meeting_times__start\' values are automatically translated. \'media_count\', \'_index_qsd\' and \'_studentapps_count\' are not sortable and are rejected.',
+        'help_text': 'A comma-separated list of fields by which to sort the course catalog (e.g. \'category__symbol\', \'category__category\', \'earliest_start\', \'_num_students\', \'id\'). Use \'earliest_start\' for time-based sorting; legacy \'sections__meeting_times__start\' and \'timeblock\' values are automatically translated. \'media_count\', \'_index_qsd\', \'_studentapps_count\' and fields that don\'t exist are rejected. If the first field is a category field, the catalog\'s category headings follow it.',
         'default': 'category__symbol',
         'category': 'manage',
         'is_setting': True,

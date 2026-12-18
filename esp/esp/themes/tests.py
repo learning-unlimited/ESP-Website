@@ -198,6 +198,29 @@ class ThemesTest(TestCase):
         Tag.unSetTag('current_theme_name')
         self.client.logout()
 
+    def test_editor_colour_pickers_start_with_hex_values(self):
+        """The colour picker reads any other value (e.g. an SCSS reference) as #000000,
+        which the next save then stores as an override."""
+        #   A scratch MEDIA_ROOT, so clear_theme() can't delete real theme media
+        #   or race other test workers.
+        tmp_media = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp_media, 'styles'))
+        self.addCleanup(shutil.rmtree, tmp_media, ignore_errors=True)
+        self.addCleanup(setattr, settings, 'MEDIA_ROOT', settings.MEDIA_ROOT)
+        settings.MEDIA_ROOT = tmp_media
+        self.client.login(username=self.admin.username, password='password')
+        tc = ThemeController()
+        for theme_name in tc.get_theme_names():
+            if not tc.has_scss(theme_name):
+                continue
+            tc.clear_theme()
+            tc.load_theme(theme_name)
+            html = self.client.get('/themes/customize/').content.decode()
+            for tag in re.findall(r'<input[^>]*\bclass="color"[^>]*>', html):
+                name = re.search(r'\bname="([^"]+)"', tag).group(1)
+                value = re.search(r'\bvalue="([^"]*)"', tag).group(1)
+                self.assertRegex(value, r'^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$', f'{theme_name}: {name}')
+
     def testEditor(self):
         """ Check that the theme editor backend functionality is working. """
 
@@ -689,6 +712,88 @@ class DropletsFooterStylingTest(TestCase):
             for filename, variables in self.tc.find_theme_variables(theme, theme_only=True).items():
                 if not os.path.basename(filename).startswith('variables'):
                     self.assertEqual(variables, {}, f'{theme}: {filename} declares editor variables')
+
+
+class DropletsContentBackgroundTest(TestCase):
+    """droplets paints #main only when its background differs from the page's."""
+
+    def setUp(self):
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+        self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+        if not self.tc.has_scss('droplets'):
+            self.skipTest('droplets theme has no SCSS sources')
+
+    def tearDown(self):
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(self.css_filename):
+            os.remove(self.css_filename)
+
+    def main_background(self, variable_data, bootswatch_theme=None):
+        """Compile droplets and return #main's background-color, or None if unpainted."""
+        self.tc.compile_css('droplets', variable_data, self.css_filename, bootswatch_theme=bootswatch_theme)
+        with open(self.css_filename) as f:
+            css = f.read()
+        match = re.search(r'^#main \{\n  background-color: ([^;]+);', css, re.MULTILINE)
+        return match.group(1) if match else None
+
+    def dark_bootswatch_theme(self):
+        if 'darkly' not in self.tc.get_bootswatch_themes():
+            self.skipTest('Bootswatch 5 npm package not installed')
+        return 'darkly'
+
+    def test_default_leaves_main_unpainted(self):
+        self.assertIsNone(self.main_background({}))
+
+    def test_content_background_paints_main(self):
+        self.assertEqual(self.main_background({'contentBackground': '#fafafa'}), '#fafafa')
+
+    def test_page_background_change_shows_content_background(self):
+        """The editor shows Content Background as white, so a grey page gets a white panel."""
+        self.assertEqual(self.main_background({'bodyBackground': '#e0e0e0'}), '#fff')
+
+    def test_matching_backgrounds_leave_main_unpainted(self):
+        self.assertIsNone(self.main_background({'bodyBackground': '#e0e0e0', 'contentBackground': '#e0e0e0'}))
+
+    def test_bootswatch_default_leaves_main_unpainted(self):
+        self.assertIsNone(self.main_background({}, self.dark_bootswatch_theme()))
+
+    def test_bootswatch_page_background_keeps_skin_content_background(self):
+        """An untouched Content Background keeps the skin's $body-bg, as the editor shows it."""
+        bootswatch_theme = self.dark_bootswatch_theme()
+        expected = self.tc.get_bootswatch_esp_vars(bootswatch_theme, esp_theme='droplets')['contentBackground']
+        background = self.main_background({'bodyBackground': '#123456'}, bootswatch_theme)
+        self.assertIsNotNone(background)
+        self.assertEqual(self.tc._norm_hex(background), expected)
+
+    def test_bootswatch_content_background_paints_main(self):
+        self.assertEqual(
+            self.main_background({'contentBackground': '#fefefe'}, self.dark_bootswatch_theme()), '#fefefe',
+        )
+
+
+class HeadingsColorTest(TestCase):
+    """The Headings colour must reach Bootstrap's $headings-color without Bootswatch."""
+
+    def setUp(self):
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+        self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+        if not self.tc.has_scss('droplets'):
+            self.skipTest('droplets theme has no SCSS sources')
+
+    def tearDown(self):
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(self.css_filename):
+            os.remove(self.css_filename)
+
+    def test_headings_color_customized(self):
+        self.tc.compile_css('droplets', {'headingsColor': '#0088cc'}, self.css_filename)
+        with open(self.css_filename) as f:
+            css = f.read()
+        self.assertIn('--bs-heading-color: #0088cc;', css)
 
 
 class RecompileThemeCommandTest(TestCase):

@@ -563,6 +563,44 @@ class UserForwarderTest(TestCase):
         ua = ESPUser.objects.get(pk=self.ua.pk)
         self.assertEqual(UserForwarder.follow(ua), (self.uc, True))
 
+    def test_merge_self_raises(self):
+        with self.assertRaises(ValueError):
+            merge_users(self.ua, self.ua)
+
+
+class MergeAccountsTest(TestCase):
+    def setUp(self):
+        user_role_setup()
+        self.admin, _ = ESPUser.objects.get_or_create(username='merge_admin')
+        self.admin.set_password('password')
+        self.admin.save()
+        self.admin.makeAdmin()
+        self.target, _ = ESPUser.objects.get_or_create(username='merge_target')
+
+    def test_self_merge_rejected_by_form(self):
+        from esp.users.forms.merge import UserMergeForm
+        form = UserMergeForm({
+            'absorber': str(self.target.id),
+            'absorbee': str(self.target.id),
+            'forward': True,
+            'deactivate': False,
+        })
+        self.assertFalse(form.is_valid())
+        self.assertIn('Source and target accounts cannot be the same.', form.non_field_errors())
+
+    def test_self_merge_rejected_by_view(self):
+        self.assertTrue(self.client.login(username=self.admin.username, password='password'))
+        response = self.client.post('/manage/mergeaccounts/', {
+            'absorber': str(self.target.id),
+            'absorbee': str(self.target.id),
+            'forward': 'on',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'users/merge_accounts.html')
+        self.assertTemplateNotUsed(response, 'users/merge_success.html')
+        self.assertContains(response, 'Source and target accounts cannot be the same.')
+        self.assertTrue(ESPUser.objects.get(pk=self.target.pk).is_active)
+
 class MakeAdminTest(TestCase):
     def setUp(self):
         self.user, created = ESPUser.objects.get_or_create(username='admin_test')
