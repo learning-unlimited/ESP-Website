@@ -471,14 +471,13 @@ class StudentRegTwoPhase(ProgramModuleObj):
                 continue
 
             cls_id = int(cls_id)
+            # Parallel sections: prefer an approved one, then the lowest id.
             sec = ClassSection.objects.annotate(Min('meeting_times__start'))
-            try:
-                sec = sec.get(parent_class=cls_id,
-                              parent_class__parent_program=prog,
-                              meeting_times__start__min=timeslot.start)
-            except (ClassSection.DoesNotExist,
-                    ClassSection.MultipleObjectsReturned):
-                # XXX: what if a class has multiple sections in a timeblock?
+            sec = sec.filter(parent_class=cls_id,
+                             parent_class__parent_program=prog,
+                             meeting_times__start__min=timeslot.start)
+            sec = sec.order_by('-status', 'id').first()
+            if sec is None:
                 logger.warning("Could not save priority for class %s in "
                                "timeblock %s", cls_id, timeslot_id)
                 continue
@@ -506,10 +505,8 @@ class StudentRegTwoPhase(ProgramModuleObj):
                 for duplicate in duplicates:
                     duplicate.expire()
 
-            # Modify as needed to ensure the section is correct and
-            # expiration date is valid
-            if sr.section_id is None or sr.section.parent_class.id != cls_id:
-                sr.section = sec
+            # Always use the chosen section; the old one may be unapproved.
+            sr.section = sec
             sr.unexpire(save=False)
             sr.save()
 

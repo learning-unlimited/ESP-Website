@@ -32,7 +32,15 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
-from esp.program.models import FinancialAidRequest, SplashInfo, RegistrationType, StudentRegistration, ProgramModule
+from esp.program.models import (
+    ClassCategories,
+    ClassSubject,
+    FinancialAidRequest,
+    ProgramModule,
+    RegistrationType,
+    SplashInfo,
+    StudentRegistration,
+)
 from esp.accounting.models import FinancialAidGrant, LineItemType, LineItemOptions, Transfer
 from esp.users.models import Permission
 
@@ -44,9 +52,67 @@ from esp.program.controllers.studentclassregmodule import RegistrationTypeContro
 from esp.users.models import ESPUser, GradeChangeRequest
 
 from decimal import Decimal
+from html.parser import HTMLParser
 import json
 import random
 import re
+
+
+class _CatalogDivParser(HTMLParser):
+    """Tracks <div> nesting in a catalog HTML fragment or full document."""
+
+    def __init__(self):
+        super().__init__()
+        self.depth = 0
+        self.min_depth = 0
+        self.stack = []
+        self.total_cat_wrappers = 0
+        self.closed_cat_wrappers = 0
+        self.nested_cat_wrappers = 0
+        self.cat_wrappers_in_catalog = 0
+        self.catalog_found = False
+        self.catalog_closed = False
+        self.catalog_depth = 0
+        self.in_catalog = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag != 'div':
+            return
+        attrs_dict = dict(attrs)
+        classes = attrs_dict.get('class', '').split()
+        self.depth += 1
+
+        if attrs_dict.get('id') == 'catalog':
+            self.catalog_found = True
+            self.in_catalog = True
+            self.catalog_depth = 1
+        elif self.in_catalog:
+            self.catalog_depth += 1
+
+        if 'cat_wrapper' in classes:
+            if any('cat_wrapper' in item.get('class', '').split() for item in self.stack):
+                self.nested_cat_wrappers += 1
+            self.total_cat_wrappers += 1
+            if self.in_catalog:
+                self.cat_wrappers_in_catalog += 1
+
+        self.stack.append(attrs_dict)
+
+    def handle_endtag(self, tag):
+        if tag != 'div':
+            return
+        self.depth -= 1
+        if self.depth < self.min_depth:
+            self.min_depth = self.depth
+        popped = self.stack.pop() if self.stack else None
+        if popped and 'cat_wrapper' in popped.get('class', '').split():
+            self.closed_cat_wrappers += 1
+
+        if self.in_catalog:
+            self.catalog_depth -= 1
+            if self.catalog_depth == 0:
+                self.in_catalog = False
+                self.catalog_closed = True
 
 class StudentRegTest(ProgramFrameworkTest):
     def setUp(self, *args, **kwargs):
@@ -96,6 +162,52 @@ class StudentRegTest(ProgramFrameworkTest):
         self.assertContains(response, sec.title(), status_code=200)
         for ts in sec.meeting_times.all():
             self.assertContains(response, ts.short_description, status_code=200)
+
+    def test_cancelreg_dereg_scoped_to_program(self):
+        """Cancelling with cancel_button_dereg=True only drops sections in that program (#6328)."""
+        from esp.program.models import Program, ClassSubject, ClassSection
+        from esp.program.modules.program_settings import StudentClassRegModuleInfo
+
+        student = self.students[0]
+        self.assertTrue(self.client.login(username=student.username, password='password'))
+
+        sec_a = self.program.sections()[0]
+        sec_a.preregister_student(student)
+
+        other_program = Program.objects.create(
+            url='OtherProg/2026',
+            name='Other Prog',
+            grade_min=self.program.grade_min,
+            grade_max=self.program.grade_max,
+        )
+        StudentClassRegModuleInfo.objects.create(program=other_program)
+        other_subj = ClassSubject.objects.create(
+            parent_program=other_program,
+            title='Other Program Class',
+            category=self.program.classes()[0].category,
+            class_info='Class in another program',
+            grade_min=other_program.grade_min,
+            grade_max=other_program.grade_max,
+            class_size_max=20,
+            status=10,
+        )
+        other_sec = ClassSection.objects.create(
+            parent_class=other_subj,
+            status=10,
+            max_class_capacity=20,
+        )
+        other_sec.preregister_student(student, overridefull=True)
+        self.assertEqual(list(student.getSections(program=other_program)), [other_sec])
+
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.cancel_button_dereg = True
+        scrmi.save()
+
+        response = self.client.get('/learn/%s/cancelreg' % self.program.getUrlBase())
+        self.assertIn(response.status_code, (200, 302))
+
+        self.assertFalse(student.getSections(program=self.program).exists())
+        self.assertEqual(list(student.getSections(program=other_program)), [other_sec])
 
     def test_mainpage_no_raw_template_comments(self):
         """Template comments must not leak into the rendered main page (#6067)."""
@@ -348,6 +460,113 @@ class StudentRegTest(ProgramFrameworkTest):
         self.assertIsNotNone(response.context['selected_category'],
             "Context should have selected_category set on a category page")
         self.assertEqual(response.context['selected_category']['id'], cat_id)
+
+    def _assert_catalog_divs_balanced(self, response, expected_wrappers):
+        class_descs = response.context['class_descs']
+        self.assertFalse(
+            class_descs.lstrip().startswith('</div>'),
+            "class_descs must not begin with a stray </div>",
+        )
+
+        frag_parser = _CatalogDivParser()
+        frag_parser.feed(class_descs)
+        frag_parser.close()
+        self.assertEqual(frag_parser.min_depth, 0, "class_descs <div> depth went negative")
+        self.assertEqual(frag_parser.depth, 0, "class_descs has unclosed <div> tags")
+        self.assertEqual(frag_parser.total_cat_wrappers, expected_wrappers)
+        self.assertEqual(frag_parser.closed_cat_wrappers, expected_wrappers)
+        self.assertEqual(frag_parser.nested_cat_wrappers, 0)
+
+        doc_parser = _CatalogDivParser()
+        doc_parser.feed(response.content.decode('utf-8'))
+        doc_parser.close()
+        self.assertTrue(doc_parser.catalog_found, "Full catalog HTML missing #catalog")
+        self.assertTrue(doc_parser.catalog_closed, "#catalog was not properly closed")
+        self.assertFalse(doc_parser.in_catalog, "#catalog remained open at EOF")
+        self.assertEqual(doc_parser.total_cat_wrappers, expected_wrappers)
+        self.assertEqual(doc_parser.cat_wrappers_in_catalog, expected_wrappers)
+        self.assertEqual(doc_parser.closed_cat_wrappers, expected_wrappers)
+        self.assertEqual(doc_parser.nested_cat_wrappers, 0)
+
+    def test_catalog_cat_wrapper_multiple_categories(self):
+        """Catalog with multiple categories emits balanced .cat_wrapper divs inside #catalog."""
+        extra_cat, _ = ClassCategories.objects.get_or_create(
+            category='Category Extra', symbol='Z',
+        )
+        self.program.class_categories.add(extra_cat)
+        extra_cls = ClassSubject.objects.create(
+            title='Extra Category Class',
+            category=extra_cat,
+            parent_program=self.program,
+            grade_min=7,
+            grade_max=12,
+            class_size_max=20,
+            class_info='Extra class description',
+        )
+        extra_cls.makeTeacher(self.teachers[0])
+        sec = extra_cls.add_section(duration=1.0)
+        sec.meeting_times.add(self.timeslots[0])
+        extra_cls.accept()
+
+        classes = ClassSubject.objects.catalog(self.program)
+        expected_categories = len({cls.category_id for cls in classes})
+        self.assertGreaterEqual(expected_categories, 3)
+
+        response = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        self._assert_catalog_divs_balanced(response, expected_categories)
+
+    def test_catalog_cat_wrapper_single_category(self):
+        """Catalog with a single category opens and closes one .cat_wrapper."""
+        only_cat = self.categories[0]
+        ClassSubject.objects.filter(parent_program=self.program).exclude(category=only_cat).delete()
+
+        classes = ClassSubject.objects.catalog(self.program)
+        self.assertGreater(len(classes), 0)
+        self.assertEqual({cls.category_id for cls in classes}, {only_cat.id})
+
+        response = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        self._assert_catalog_divs_balanced(response, 1)
+
+    def test_catalog_cat_wrapper_empty_catalog(self):
+        """Empty catalog emits empty class_descs and no .cat_wrapper or stray </div>."""
+        ClassSubject.objects.filter(parent_program=self.program).delete()
+
+        response = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['class_descs'], '')
+        self._assert_catalog_divs_balanced(response, 0)
+
+    def test_catalog_cat_wrapper_non_category_sort(self):
+        """Non-category catalog sorting emits classes without .cat_wrapper or stray </div>."""
+        Tag.setTag('catalog_sort_fields', target=self.program, value='title')
+
+        classes = ClassSubject.objects.catalog(self.program)
+        self.assertGreater(len(classes), 0)
+
+        response = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context['categories'])
+        self._assert_catalog_divs_balanced(response, 0)
+        for cls in classes:
+            self.assertIn('class_%d' % cls.id, response.context['class_descs'])
+
+    def test_separate_catalog_balanced_divs(self):
+        """Separate catalog mode produces balanced <div> tags on index and category pages."""
+        Tag.setTag('separate_catalog_pages', target=self.program, value='True')
+        classes = ClassSubject.objects.catalog(self.program)
+        self.assertGreater(len(classes), 0)
+        cat_id = classes[0].category_id
+
+        index_resp = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(index_resp.status_code, 200)
+        self.assertEqual(index_resp.context['class_descs'], '')
+        self._assert_catalog_divs_balanced(index_resp, 0)
+
+        cat_resp = self.client.get('/learn/%s/catalog/%s' % (self.program.getUrlBase(), cat_id))
+        self.assertEqual(cat_resp.status_code, 200)
+        self._assert_catalog_divs_balanced(cat_resp, 1)
 
     def test_profile(self):
 
@@ -684,6 +903,20 @@ class StudentRegTest(ProgramFrameworkTest):
         self.assertEqual(response['Cache-Control'], 'no-store')
         self.assertIsInstance(json.loads(response.content), list)
 
+    def test_catalog_difficulty_choices(self):
+        """The catalog gets its difficulty filter choices from the tag."""
+        Tag.setTag('teacherreg_difficulty_choices', value='[[1, "Easy"], [2, "Hard"]]')
+        self.addCleanup(Tag.unSetTag, 'teacherreg_difficulty_choices')
+        student = random.choice(self.students)
+        self.assertTrue(self.client.login(username=student.username, password='password'))
+        response = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            '<script id="difficulty_choices" type="application/json">'
+            '[["1", "Easy"], ["2", "Hard"]]</script>',
+            html=False)
+
     def test_catalog_deadline_is_configurable(self):
         """Admins must be able to create the Student/Catalog deadline."""
         from esp.program.modules.handlers.admincore import NewDeadlineForm
@@ -804,7 +1037,9 @@ class StudentRegTest(ProgramFrameworkTest):
         url = '/learn/%s/catalog_pdf' % program.getUrlBase()
         expected_template = {'earliest_start': 'catalog_timeblock.tex', '-earliest_start': 'catalog_category.tex',
                              '_num_students': 'catalog_category.tex', 'category__symbol, id': 'catalog_category.tex',
-                             'sections__meeting_times__start, id': 'catalog_timeblock.tex'}
+                             'sections__meeting_times__start, id': 'catalog_timeblock.tex',
+                             'timeblock': 'catalog_timeblock.tex', 'no_such_field': 'catalog_category.tex',
+                             'category__no_such_field': 'catalog_category.tex'}
         with patch('esp.program.modules.handlers.programprintables.render_to_latex',
                    return_value=HttpResponse(b'%PDF-1.5', content_type='application/pdf')) as render:
             for value, template in expected_template.items():
@@ -818,10 +1053,35 @@ class StudentRegTest(ProgramFrameworkTest):
 
     def test_catalog_sort_fields(self):
         from esp.program.modules.handlers.programprintables import ProgramPrintables
-        self.assertEqual(ProgramPrintables.catalog_sort_fields(['earliest_start', ' id']), ['meeting_times__start', 'id'])
-        self.assertEqual(ProgramPrintables.catalog_sort_fields(['-sections__meeting_times__start']), ['-meeting_times__start'])
-        self.assertEqual(ProgramPrintables.catalog_sort_fields(['timeblock', '_num_students']), ['meeting_times__start'])
+        self.assertEqual(ProgramPrintables.catalog_sort_fields(['earliest_start', ' id']), ['earliest_start', 'id'])
+        self.assertEqual(ProgramPrintables.catalog_sort_fields(['-sections__meeting_times__start']), ['-earliest_start'])
+        self.assertEqual(ProgramPrintables.catalog_sort_fields(['timeblock', '-_num_students']), ['earliest_start'])
         self.assertEqual(ProgramPrintables.catalog_sort_fields(['_num_students', 'media_count', '']), ['category'])
+
+    def test_catalog_pdf_sorts_by_earliest_start(self):
+        """A later earliest_start field orders the PDF catalog's classes by their sections' start times."""
+        from unittest.mock import patch
+        from django.http import HttpResponse
+        from esp.tagdict.models import Tag
+
+        program = self.program
+        Permission.objects.filter(permission_type='Student/Catalog', program=program).delete()
+        # Random scheduling can give every class the same earliest start
+        timeslots = list(program.getTimeSlots())
+        for i, cls in enumerate(program.classes()):
+            for sec, ts in zip(cls.get_sections(), timeslots[i % 2:]):
+                sec.meeting_times.set([ts])
+        Tag.setTag('catalog_sort_fields', program, 'parent_program, -earliest_start')
+        with patch('esp.program.modules.handlers.programprintables.render_to_latex',
+                   return_value=HttpResponse(b'%PDF-1.5', content_type='application/pdf')) as render:
+            response = self.client.get('/learn/%s/catalog_pdf' % program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        template, context, file_type = render.call_args.args
+        self.assertTrue(template.endswith('catalog_category.tex'))
+        starts = [min(sec.start_time().start for sec in cls.get_sections() if sec.start_time())
+                  for cls in context['classes']]
+        self.assertGreater(len(set(starts)), 1)
+        self.assertEqual(starts, sorted(starts, reverse=True))
 
     def test_admin_course_catalog_includes_hidden_classes(self):
         """The admin coursecatalog printable still includes hidden classes."""
