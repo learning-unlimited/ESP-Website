@@ -505,8 +505,17 @@ class ScssPipelineTest(TestCase):
 
     def test_clear_theme_leaves_default_stylesheet(self):
         """clear_theme() replaces the compiled CSS with stock Bootstrap rather than deleting it."""
-        self.tc.clear_theme()
-        self.assertIn('.card', self._read_compiled_css())
+        #   A scratch MEDIA_ROOT, so clear_theme() can't delete real theme media
+        #   or race other test workers.
+        tmp_media = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp_media, 'styles'))
+        self.addCleanup(shutil.rmtree, tmp_media, ignore_errors=True)
+        self.addCleanup(setattr, settings, 'MEDIA_ROOT', settings.MEDIA_ROOT)
+        settings.MEDIA_ROOT = tmp_media
+        tc = ThemeController()
+        tc.clear_theme()
+        with open(tc.css_filename) as f:
+            self.assertIn('.card', f.read())
         #   getTag() falls back to a default, so check that a version was stored
         self.assertTrue(Tag.objects.filter(key='current_theme_version').exists())
 
