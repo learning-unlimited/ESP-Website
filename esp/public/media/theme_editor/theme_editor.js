@@ -154,7 +154,7 @@ function contrastPairs() {
     //  Other themes use these navbar fields for borders or backgrounds, not text.
     if (theme === 'bigpicture') {
         pairs = pairs.concat([
-            ['navbarText', 'navbarBackground'], ['navbarText', 'navbarBackgroundHighlight'],
+            ['navbarText', 'navbarBackground'], ['navbarText', 'navbarBackgroundHighlight', 'stock'],
             ['navbarLinkColor', 'navbarBackground'], ['navbarLinkColorHover', 'navbarBackground'],
             ['navbarLinkColor', 'navbarBackgroundHighlight', 'stock'],
             ['navbarLinkColorHover', 'navbarBackgroundHighlight', 'stock'],
