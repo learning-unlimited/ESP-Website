@@ -101,6 +101,26 @@ class ThemeEditorContrastWarningTest(SeleniumTestCase):
         self.set_color('navbarInverseLinkColor', '#eeeeee')
         self.assertIn('Contrast with Highlight', self.warning_for('navbarInverseLinkColor'))
 
+    def test_bigpicture_navbar_text_on_highlight_only_without_bootswatch(self):
+        self.tc.clear_theme()
+        self.tc.load_theme('bigpicture')
+        self.selenium.get(self.live_server_url + '/themes/customize/')
+        WebDriverWait(self.selenium, 10).until(
+            EC.presence_of_element_located((By.ID, 'contrast-summary'))
+        )
+        self.set_color('navbarBackground', '#000000')
+        self.set_color('navbarBackgroundHighlight', '#ffffff')
+        self.set_color('navbarText', '#eeeeee')
+        self.assertIn('Contrast with Highlight', self.warning_for('navbarText'))
+        if 'darkly' not in self.tc.get_bootswatch_themes():
+            self.skipTest('Bootswatch 5 npm package not installed')
+        #   Under Bootswatch the highlighted buttons are labelled with color-contrast($primary).
+        self.selenium.execute_script("$j('#bootswatch-theme-select').val('darkly').trigger('change');")
+        self.set_color('navbarBackground', '#000000')
+        self.set_color('navbarBackgroundHighlight', '#ffffff')
+        self.set_color('navbarText', '#eeeeee')
+        self.assertEqual(self.warning_for('navbarText'), '')
+
     def test_barebones_navbar_and_sidebar_pairs(self):
         self.tc.clear_theme()
         self.tc.load_theme('barebones')
