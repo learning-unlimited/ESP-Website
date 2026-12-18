@@ -70,6 +70,16 @@ class AdminCoreSettingsTest(ProgramFrameworkTest):
             self.assertEqual(sibling_discount_line_item.amount_dec, Decimal('25.00'))
 
 
+    def test_receipts_form_shows_text(self):
+        """The receipt boxes hold the receipt text itself, not a Python bytes value like b'...'."""
+        from esp.program.modules.forms.admincore import ReceiptsForm
+        form = ReceiptsForm(program=self.program)
+        for action in ['confirm', 'confirmemail', 'cancel']:
+            with self.subTest(action=action):
+                self.assertIsInstance(form.fields[action].initial, str)
+        self.assertIn('Thank you', form.fields['confirm'].initial)
+
+
 class AdminCoreDeadlineManagementTest(ProgramFrameworkTest):
     def setUp(self):
         modules = [ProgramModule.objects.get(handler='AdminCore')]

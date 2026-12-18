@@ -469,6 +469,9 @@ class BaseESPUser(object):
         login(request, user)
 
         request.session['user_morph'] = user_morph
+        #   The auth middleware sets the welcome-box cookies from the cached user
+        user.updateOnsite(request)
+        request._cached_user = user
 
     def is_morphed(self, request=None):
         if not request:
@@ -497,6 +500,8 @@ class BaseESPUser(object):
         old_user.backend = 'esp.utils.auth_backend.ESPAuthBackend'
 
         login(request, old_user)
+        old_user.updateOnsite(request)
+        request._cached_user = old_user
 
         return retUrl
 
