@@ -19,10 +19,15 @@
     theme's look until then. */
 .navbar.bg-light {
   @if index($esp-overridden, 'navbarBackground') or index($esp-overridden, 'navbarBackgroundHighlight') {
-    /*  The background fades into the highlight; an unchanged highlight follows it.
+    /*  The background fades into the highlight; an unchanged highlight follows it,
+        and under Bootswatch an unchanged background stays the theme's $light.
         !important beats .bg-light's own. */
     @if index($esp-overridden, 'navbarBackgroundHighlight') {
-      background: linear-gradient($navbarBackground, $navbarBackgroundHighlight) !important;
+      @if $bootswatch-active and not index($esp-overridden, 'navbarBackground') {
+        background: linear-gradient($light, $navbarBackgroundHighlight) !important;
+      } @else {
+        background: linear-gradient($navbarBackground, $navbarBackgroundHighlight) !important;
+      }
     } @else {
       background: $navbarBackground !important;
     }

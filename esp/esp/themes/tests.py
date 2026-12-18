@@ -826,6 +826,12 @@ class BarebonesEditorFieldsTest(TestCase):
         css = self.compile({'navbarBackground': '#1a2b3c', 'navbarBackgroundHighlight': '#3c2b1a'})
         self.assertIn('background: linear-gradient(#1a2b3c, #3c2b1a) !important;', css)
 
+    def test_navbar_highlight_alone_keeps_bootswatch_background(self):
+        if 'darkly' not in self.tc.get_bootswatch_themes():
+            self.skipTest('Bootswatch 5 npm package not installed')
+        css = self.compile({'navbarBackgroundHighlight': '#123456'}, bootswatch_theme='darkly')
+        self.assertIn('background: linear-gradient(#adb5bd, #123456) !important;', css)
+
     def test_navbar_editor_defaults_follow_bootswatch_light_navbar(self):
         """Darkly sets $navbar-light-color to rgba($gray-900, .7) over its $light."""
         if 'darkly' not in self.tc.get_bootswatch_themes():
