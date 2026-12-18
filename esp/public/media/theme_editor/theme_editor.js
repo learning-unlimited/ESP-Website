@@ -157,7 +157,7 @@ function contrastPairs() {
         }],
         //  floaty's page titles.
         ['titleColor', 'contentTitleBackground', 'scss'],
-        ['sidebarActive', 'sidebarActiveBackground'],
+        ['sidebarActive', 'sidebarActiveBackground', drawn('sidebarActiveBackground')],
         ['sidebarLinkHover', 'sidebarHover', drawn('sidebarHover')]
     ];
     //  Other themes use these navbar fields for borders or backgrounds, not text.
@@ -182,7 +182,8 @@ function contrastPairs() {
             ['navbarLinkColor', 'navbarBackgroundHighlight', highlightEdited],
             ['navbarLinkColorHover', 'navbarBackgroundHighlight', highlightEdited],
             ['sidebarHeader', 'sidebarBackground'], ['sidebarLink', 'sidebarBackground'],
-            ['sidebarLinkHover', 'sidebarBackground', undrawn('sidebarHover')]
+            ['sidebarLinkHover', 'sidebarBackground', undrawn('sidebarHover')],
+            ['sidebarActive', 'sidebarBackground', undrawn('sidebarActiveBackground')]
         ]);
     }
     if (theme === 'bigpicture' || theme === 'circles') {
