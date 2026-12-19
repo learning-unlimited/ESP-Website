@@ -45,7 +45,7 @@ from esp.tagdict.models          import Tag
 from esp.utils.web               import render_to_response
 from esp.dbmail.models           import send_mail
 from esp.middleware              import ESPError
-from django.db.models.query      import Q
+from django.db.models            import Count, Q
 from esp.users.models            import ESPUser, Record, RecordType, TeacherInfo
 from esp.resources.forms         import ResourceRequestFormSet
 from esp.mailman                 import add_list_members
@@ -149,6 +149,48 @@ class TeacherClassRegModule(ProgramModuleObj):
                 items.append((label, full_description, query))
         return items
 
+    def _get_full_and_nearly_full_class_ids(self):
+        """Return (nearly_full_ids, full_ids) for accepted classes in this program.
+
+        Computes fullness directly from section enrollment counts, capacities,
+        and meeting-time counts in a single pass rather than materialising the
+        full catalog twice.
+        """
+        capacity_factor = ClassSubject.get_capacity_factor()
+        accepted_class_ids = set(
+            ClassSubject.objects.filter(
+                parent_program=self.program,
+                status=ClassStatus.ACCEPTED,
+            ).values_list('id', flat=True)
+        )
+        if not accepted_class_ids:
+            return set(), set()
+
+        capacities = self.program.capacity_by_section_id()
+        section_rows = (
+            ClassSection.objects.filter(
+                parent_class__parent_program=self.program,
+                parent_class__status=ClassStatus.ACCEPTED,
+            )
+            .annotate(_num_meeting_times=Count('meeting_times'))
+            .values_list('id', 'parent_class_id', 'enrolled_students', '_num_meeting_times')
+        )
+
+        nearly_full_ids = set()
+        not_full_ids = set()
+        for sec_id, class_id, enrolled, num_meeting_times in section_rows:
+            cap = capacities.get(sec_id, 0)
+            if enrolled > capacity_factor * cap:
+                nearly_full_ids.add(class_id)
+            # Matches ClassSection.isFull(ignore_changes=False, webapp=False):
+            # unscheduled sections (0 meeting_times) are full; otherwise a
+            # section is not full iff enrolled < cap or enrolled == cap == 0.
+            if num_meeting_times > 0 and (enrolled < cap or (enrolled == 0 and cap == 0)):
+                not_full_ids.add(class_id)
+
+        full_ids = accepted_class_ids - not_full_ids
+        return nearly_full_ids, full_ids
+
     def teachers(self, QObject = False):
         fields_to_defer = [x.name for x in ClassSubject._meta.fields if isinstance(x, models.TextField)]
         classes_qs = self.program.classes().defer(*fields_to_defer)
@@ -162,14 +204,9 @@ class TeacherClassRegModule(ProgramModuleObj):
 
         ## is_nearly_full() means at least one section is more than float(ClassSubject.get_capacity_factor()) full
         ## isFull() means that all *scheduled* sections are full
-        ## Querying the full catalog is overkill here, but we do use a fair bit of it..., and hopefully it's
-        ## better cached than other simpler queries that we might use.
-        classes = ClassSubject.objects.catalog(self.program)
-        capacity_factor = ClassSubject.get_capacity_factor()
-        nearly_full_classes = [x for x in classes if x.is_nearly_full(capacity_factor)]
-        Q_nearly_full_teacher = Q(classsubject__in=nearly_full_classes) & Q_isteacher
-        full_classes = [x for x in classes if x.isFull()]
-        Q_full_teacher = Q(classsubject__in=full_classes) & Q_isteacher
+        nearly_full_ids, full_ids = self._get_full_and_nearly_full_class_ids()
+        Q_nearly_full_teacher = Q(classsubject__in=nearly_full_ids) & Q_isteacher
+        Q_full_teacher = Q(classsubject__in=full_ids) & Q_isteacher
 
         if len(self.program.dates()) == 0: # If current program doesn't have dates set yet, there are no past programs
             previous_programs = []
