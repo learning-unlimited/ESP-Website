@@ -17,6 +17,7 @@ from reversion.models import Version
 import unittest
 from unittest.mock import patch
 
+from pymemcache.exceptions import MemcacheIllegalInputError, MemcacheServerError
 from pymemcache.serde import pickle_serde
 
 from django.db.models.query import Q
@@ -142,10 +143,13 @@ class _InMemoryWrappedCache:
         self.timeouts = {}
         self.fail_set_keys = set()
         self.raise_on_get = set()
+        self.raise_on_set = []
         self.get_calls = []
         self.get_many_calls = []
 
     def set(self, key, value, timeout=None, version=None):
+        if self.raise_on_set:
+            raise self.raise_on_set.pop(0)
         if key in self.fail_set_keys:
             # A failed write: the key is deleted so it cannot go stale, and the
             # caller is told nothing at all.
@@ -374,6 +378,22 @@ class MemcachedMultiKeyValueTestCase(unittest.TestCase):
         self.assertIsNone(self.cache.get('poison'))
         self.assertEqual(self.cache.get('poison', 'fallback'), 'fallback')
         self.assertEqual(self.cache.get_many(['poison']), {})
+
+    def test_transient_backend_error_is_retried(self):
+        self.cache._wrapped_cache.raise_on_set = [ConnectionResetError("dropped"), MemcacheServerError("busy")]
+
+        with self.assertLogs('esp.utils.try_multi', level='WARNING') as cm:
+            self.assertTrue(self.cache.set('flaky', 'value'))
+        self.assertEqual(len(cm.records), 2)
+        self.assertEqual(self.cache.get('flaky'), 'value')
+
+    def test_non_transient_backend_error_is_not_retried(self):
+        self.cache._wrapped_cache.raise_on_set = [MemcacheIllegalInputError("bad key"), ValueError("bug")]
+
+        with self.assertRaises(MemcacheIllegalInputError):
+            self.cache.set('bad', 'value')
+        # The second queued error was never reached, so there was no retry.
+        self.assertEqual(len(self.cache._wrapped_cache.raise_on_set), 1)
 
     def test_cached_none_is_distinguishable_from_a_miss_in_get_many(self):
         self.assertTrue(self.cache.set('nothing', None))

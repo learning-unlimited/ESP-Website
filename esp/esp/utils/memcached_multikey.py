@@ -6,6 +6,7 @@ logger = logging.getLogger(__name__)
 from django.core.cache.backends.base import BaseCache, DEFAULT_TIMEOUT
 from django.core.cache.backends.memcached import PyMemcacheCache as PymemcacheCacheClass
 from django.conf import settings
+from pymemcache.exceptions import MemcacheServerError, MemcacheUnknownError
 from esp.utils.try_multi import try_multi
 from esp.utils import ascii
 import hashlib
@@ -23,6 +24,9 @@ HASH_PREFIX = "H_"
 CHUNK_PREFIX = "MK_"
 MULTIKEY_SENTINEL = "__ESP_MULTIKEY_V1__"
 MULTIKEY_META_SEPARATOR = ":"
+# Transient failures worth retrying. Client errors (e.g. an illegal key) and
+# bugs in this module are raised immediately.
+RETRYABLE_CACHE_ERRORS = (OSError, MemcacheServerError, MemcacheUnknownError)
 
 _MISSING = object()
 
@@ -205,7 +209,7 @@ class CacheClass(BaseCache):
         self._wrapped_cache.set(cache_key, metadata, timeout=timeout, version=version)
         return True
 
-    @try_multi(8)
+    @try_multi(8, RETRYABLE_CACHE_ERRORS)
     def add(self, key, value, timeout=DEFAULT_TIMEOUT, version=None):
         self._failfast_test(key, value)
         cache_key = self.make_key(key, version)
@@ -244,7 +248,7 @@ class CacheClass(BaseCache):
                            "treating all as cache misses.", len(cache_keys), exc_info=True)
             return {}
 
-    @try_multi(8)
+    @try_multi(8, RETRYABLE_CACHE_ERRORS)
     def get(self, key, default=None, version=None):
         cache_key = self.make_key(key, version)
         value = self._wrapped_get(cache_key, default=default, version=version)
@@ -252,17 +256,17 @@ class CacheClass(BaseCache):
             return value
         return self._resolve_metadata(cache_key, value, default=default, version=version)
 
-    @try_multi(8)
+    @try_multi(8, RETRYABLE_CACHE_ERRORS)
     def set(self, key, value, timeout=DEFAULT_TIMEOUT, version=None):
         self._failfast_test(key, value)
         return self._set_large_value(self.make_key(key, version), value, timeout=timeout, version=version)
 
-    @try_multi(8)
+    @try_multi(8, RETRYABLE_CACHE_ERRORS)
     def delete(self, key, version=None):
         # Deleting the metadata key is enough.
         return self._wrapped_cache.delete(self.make_key(key, version), version=version)
 
-    @try_multi(8)
+    @try_multi(8, RETRYABLE_CACHE_ERRORS)
     def get_many(self, keys, version=None):
         key_map = dict((key, self.make_key(key, version)) for key in keys)
         wrapped_ans = self._wrapped_get_many(list(key_map.values()), version=version)
