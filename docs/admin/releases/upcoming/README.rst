@@ -203,6 +203,7 @@ Bug Fixes
 - On the statistics page (``/manage/statistics``), the "Enrollment and Attendance by # of Timeblocks" chart for the class hours query is drawn again, with each series' average in the legend. It had been blank since the site's charting library was updated to Highcharts 12. A series with no data, such as attendance before the program, is now listed without an average instead of "NaN".
 - On the big board, Shift-dragging a "popular classes" chart pans it again, up to the top of the tallest stacked column. Panning had stopped working, with a JavaScript error on every mouse move, since the site's charting library was updated to Highcharts 12.
 - In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
+- The comm panel now warns you when embedded (pasted) images are removed from an email.
 
 Developer Notes
 ===============
