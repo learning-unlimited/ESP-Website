@@ -1493,6 +1493,11 @@ class Program(models.Model, CustomFormsLinkModel):
         else:
             return 1
 
+    def useHSSPLottery(self):
+        """Return True when the program uses the multi-priority (HSSP) lottery."""
+        studentregmodule = self.studentclassregmoduleinfo
+        return bool(studentregmodule and studentregmodule.use_priority and self.priorityLimit() > 1)
+
     def useGradeRangeExceptions(self):
         studentregmodule = self.studentclassregmoduleinfo
         if studentregmodule:
