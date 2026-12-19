@@ -44,7 +44,7 @@ import numpy.random
 
 from datetime import date, datetime
 
-from esp.users.models import ESPUser, StudentInfo
+from esp.users.models import ESPUser, Permission, StudentInfo
 from esp.program.models import StudentRegistration, StudentSubjectInterest, RegistrationType, RegistrationProfile, ClassSection
 from esp.program.models.class_ import ClassCategories
 from esp.mailman import add_list_members, remove_list_member, list_contents
@@ -52,7 +52,7 @@ from esp.tagdict.models import Tag
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Min
+from django.db.models import Min, Q
 import os
 import operator
 import zlib
@@ -119,6 +119,15 @@ class LotteryAssignmentController(object):
             self.lotteried_students = students['lotteried_students']
         else:
             raise Exception('Cannot retrieve lottery preferences for program, please ensure that it has the lottery module.')
+        # Students the student lottery (phase zero) didn't select take no part, even with preferences saved
+        if Tag.getBooleanTag('student_lottery_run', self.program):
+            ids = self.lotteried_students
+            if hasattr(ids, 'values_list'):
+                ids = list(ids.values_list('id', flat=True))
+            selected = self.student_lottery_winners(ids)
+            self.lotteried_students = sorted(i for i in ids if i in selected)
+            if not self.lotteried_students:
+                raise LotteryException('None of the students the student lottery selected have class preferences.')
         self.sections = self.program.sections().filter(status__gt=0, parent_class__status__gt=0, registration_status=0, meeting_times__isnull=False).order_by('id').select_related('parent_class', 'parent_class__parent_program').prefetch_related('meeting_times').distinct()
         self.timeslots = self.program.getTimeSlots()
         self.num_timeslots = len(self.timeslots)
@@ -156,6 +165,20 @@ class LotteryAssignmentController(object):
         """ Get an array of the IDs of the objects stored in the QuerySet qs. """
 
         return numpy.array(qs.order_by('id').values_list('id', flat=True))
+
+    def student_lottery_winners(self, student_ids):
+        """Those of student_ids whom the program's student lottery selected, i.e. who can skip phase zero
+        (ESPUser.can_skip_phase_zero), worked out in a few queries rather than one check per student."""
+        perms = Permission.q_permissions_on_program(Q(), 'OverridePhaseZero', self.program)
+        selected = set(ESPUser.objects.filter(id__in=student_ids).filter(
+            Q(id__in=perms.filter(user__isnull=False).values('user')) |
+            Q(groups__in=perms.filter(user__isnull=True, role__isnull=False).values('role')) |
+            Q(groups__name='Administrator')).values_list('id', flat=True))
+        if perms.filter(user_filter__isnull=False).exists():
+            # Dynamic user filters need the full check
+            rest = ESPUser.objects.filter(id__in=set(student_ids) - selected)
+            selected |= {user.id for user in rest if user.can_skip_phase_zero(self.program)}
+        return selected
 
     def get_ids_and_indices(self, qs):
         """ Get a tuple of the IDs and lookup indices of the objects stored in the QuerySet qs. """
@@ -286,16 +309,19 @@ class LotteryAssignmentController(object):
                 continue
             self.lunch_sections_by_timeslot.setdefault(ts_index, []).append(sec_index)
 
+        #   Only the lottery's students' preferences, which leaves out students the student lottery didn't select
+        in_lottery = list(self.student_ids)
+
         #   Populate interest matrix; this uses both the StudentRegistrations (which apply to a particular section) and StudentSubjectIntegests (which apply to all sections of the class).  If one does not exist, ignore it.  Be careful to only return SRs and SSIs for accepted sections of accepted classes; this might matter for SSIs where only some sections of the class are accepted.
-        interest_regs_sr = StudentRegistration.valid_objects().filter(section__parent_class__parent_program=self.program, section__status__gt=0, section__parent_class__status__gt=0, section__registration_status=0, section__meeting_times__isnull=False, relationship__name='Interested').values_list('user__id', 'section__id').distinct()
-        interest_regs_ssi = StudentSubjectInterest.valid_objects().filter(subject__parent_program=self.program, subject__status__gt=0, subject__sections__status__gt=0, subject__sections__registration_status=0, subject__sections__meeting_times__isnull=False).values_list('user__id', 'subject__sections__id').distinct()
+        interest_regs_sr = StudentRegistration.valid_objects().filter(user__id__in=in_lottery, section__parent_class__parent_program=self.program, section__status__gt=0, section__parent_class__status__gt=0, section__registration_status=0, section__meeting_times__isnull=False, relationship__name='Interested').values_list('user__id', 'section__id').distinct()
+        interest_regs_ssi = StudentSubjectInterest.valid_objects().filter(user__id__in=in_lottery, subject__parent_program=self.program, subject__status__gt=0, subject__sections__status__gt=0, subject__sections__registration_status=0, subject__sections__meeting_times__isnull=False).values_list('user__id', 'subject__sections__id').distinct()
         self.put_prefs_in_array(interest_regs_sr, self.interest)
         self.put_prefs_in_array(interest_regs_ssi, self.interest)
 
         #   Populate priority matrix
-        priority_regs = [StudentRegistration.valid_objects().filter(section__parent_class__parent_program=self.program, relationship__name='Priority/%s'%i).values_list('user__id', 'section__id').distinct() for i in range(self.real_priority_limit+1)]
+        priority_regs = [StudentRegistration.valid_objects().filter(user__id__in=in_lottery, section__parent_class__parent_program=self.program, relationship__name='Priority/%s'%i).values_list('user__id', 'section__id').distinct() for i in range(self.real_priority_limit+1)]
         if self.grade_range_exceptions:
-            priority_regs.append(StudentRegistration.valid_objects().filter(section__parent_class__parent_program=self.program, relationship__name='GradeRangeException').values_list('user__id', 'section__id').distinct())
+            priority_regs.append(StudentRegistration.valid_objects().filter(user__id__in=in_lottery, section__parent_class__parent_program=self.program, relationship__name='GradeRangeException').values_list('user__id', 'section__id').distinct())
         for i in range(1, self.effective_priority_limit+1):
             self.put_prefs_in_array(priority_regs[i], self.priority[i])
         if self.options['use_student_apps']:

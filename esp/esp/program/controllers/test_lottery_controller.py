@@ -11,8 +11,9 @@ Refs: #3780, #794
 """
 
 import numpy
+from django.contrib.auth.models import Group
 
-from esp.program.controllers.lottery import LotteryAssignmentController
+from esp.program.controllers.lottery import LotteryAssignmentController, LotteryException
 from esp.program.models import (
     ClassSubject,
     RegistrationProfile,
@@ -21,7 +22,8 @@ from esp.program.models import (
     StudentSubjectInterest,
 )
 from esp.program.tests import ProgramFrameworkTest
-from esp.users.models import ESPUser, StudentInfo
+from esp.tagdict.models import Tag
+from esp.users.models import ESPUser, Permission, StudentInfo
 
 
 # ---------------------------------------------------------------------------
@@ -460,3 +462,40 @@ class LotteryStatsTest(LotteryTestBase):
             f'{stats["overall_capacity_ratio"] * 100.0:2.2f}% of available spaces were filled',
             ratios,
         )
+
+
+# ---------------------------------------------------------------------------
+# LotteryStudentLotteryTest
+# ---------------------------------------------------------------------------
+
+class LotteryStudentLotteryTest(LotteryTestBase):
+    """Once a student lottery (phase zero) has run, only the students it selected take part."""
+
+    def _select(self, winners, individually):
+        group = Group.objects.create(name='%s Winner' % self.program)
+        group.user_set.add(*winners)
+        Permission.objects.create(role=group, permission_type='OverridePhaseZero', program=self.program)
+        for student in individually:
+            Permission.objects.create(user=student, permission_type='OverridePhaseZero', program=self.program)
+        Tag.setTag('student_lottery_run', target=self.program, value='True')
+
+    def test_students_the_student_lottery_didnt_select_are_left_out(self):
+        self._select(self.students[:4], individually=self.students[4:5])
+        ctrl = self._make_controller()
+        self.assertEqual(set(ctrl.lotteried_students), {s.id for s in self.students[:5]})
+        ctrl.compute_assignments()
+        ctrl.save_assignments(try_mailman=False)
+        enrolled = set(StudentRegistration.valid_objects().filter(
+            relationship=self.enrolled_rt, section__parent_class__parent_program=self.program,
+        ).values_list('user_id', flat=True))
+        self.assertTrue(enrolled)
+        self.assertLessEqual(enrolled, {s.id for s in self.students[:5]})
+
+    def test_everyone_with_preferences_takes_part_without_a_student_lottery(self):
+        ctrl = self._make_controller()
+        self.assertEqual(set(ctrl.lotteried_students), {s.id for s in self.students})
+
+    def test_no_selected_students_with_preferences_is_reported(self):
+        self._select([], individually=[])
+        with self.assertRaises(LotteryException):
+            self._make_controller()
