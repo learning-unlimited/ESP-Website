@@ -49,23 +49,27 @@ class LunchConstraintsForm(forms.Form):
         # If there are any schedule constraints for this program, check that box
         if sched_constraints.exists():
             self.fields['generate_constraints'].initial = True
-            # If any schedule constraints have an 'on_failure' function, check the autocorrect box
-            if sched_constraints.exclude(on_failure='').exists():
+            # If any schedule constraints are binding, check the enforce box
+            if sched_constraints.filter(enforce=True).exists():
+                self.fields['enforce'].initial = True
+            # If any schedule constraints correct themselves, check the autocorrect box
+            if sched_constraints.filter(autocorrect=True).exists():
                 self.fields['autocorrect'].initial = True
             # If any BooleanTokens associated with the schedule constraints have text other than '1', check the include_conditions box
-            if BooleanToken.objects.filter(exp__condition_constraint__program=2).exclude(text='1').exists():
+            if BooleanToken.objects.filter(exp__condition_constraint__program=self.program).exclude(text='1').exists():
                 self.fields['include_conditions'].initial = True
 
     def save_data(self):
         timeslots = Event.objects.filter(id__in=self.cleaned_data['timeslots']).order_by('start')
-        cg = LunchConstraintGenerator(self.program, timeslots, generate_constraints=(self.cleaned_data['generate_constraints'] is True), autocorrect=(self.cleaned_data['autocorrect'] is True), include_conditions=(self.cleaned_data['include_conditions'] is True))
+        cg = LunchConstraintGenerator(self.program, timeslots, generate_constraints=(self.cleaned_data['generate_constraints'] is True), include_conditions=(self.cleaned_data['include_conditions'] is True), enforce=(self.cleaned_data['enforce'] is True), autocorrect=(self.cleaned_data['autocorrect'] is True))
         cg.generate_all_constraints()
         return cg.undeleted_sections
 
     timeslots = forms.MultipleChoiceField(choices=[], required=False, widget=forms.CheckboxSelectMultiple)
 
-    generate_constraints=forms.BooleanField(initial=False, required=False, help_text="Check this box to generate lunch scheduling constraints. If unchecked, only lunch sections will be generated, and the other two check boxes will have no effect.")
-    autocorrect = forms.BooleanField(initial=False, required=False, help_text="Check this box to attempt automatically adding lunch to a student's schedule so that they are less likely to violate the schedule constraint.")
+    generate_constraints=forms.BooleanField(initial=False, required=False, help_text="Check this box to generate lunch scheduling constraints. If unchecked, only lunch sections will be generated, and the other check boxes will have no effect.")
+    enforce = forms.BooleanField(initial=False, required=False, help_text="Check this box to prevent students from making a schedule change that would newly violate the lunch constraints. If unchecked, students see a warning on their schedule instead and are never blocked. Either way, a student whose schedule already violates the constraints can still change it, and admins can override in the class changes grid.")
+    autocorrect = forms.BooleanField(initial=False, required=False, help_text="Check this box to add a lunch period to a student's schedule automatically when they would otherwise violate the constraints, instead of warning or blocking them. This only works while the student still has a lunch block free; if they do not, they are blocked (or warned) as usual. Requires the enforce box.")
     include_conditions = forms.BooleanField(initial=False, required=False, help_text="Check this box to allow students to schedule classes through lunch if they do not have morning or afternoon classes.")
 
 class ProgramSettingsForm(ProgramCreationForm):
@@ -100,7 +104,6 @@ ProgramSettingsForm.base_fields["director_email"].widget = forms.EmailInput(attr
 
 class TeacherRegSettingsForm(BetterModelForm):
     """ Form for changing teacher class registration settings. """
-    progress_mode = forms.IntegerField( min_value=0, max_value=2, help_text=ClassRegModuleInfo._meta.get_field('progress_mode').help_text)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -111,7 +114,7 @@ class TeacherRegSettingsForm(BetterModelForm):
                      ('Class Duration and Size Options', {'fields': ['class_max_duration', 'class_min_cap', 'class_max_size', 'class_size_step', 'class_other_sizes']}),
                      ('Section Options', {'fields': ['allowed_sections', 'session_counts']}),
                      ('Other Options', {'fields': ['allow_lateness', 'ask_for_room', 'use_class_size_max', 'use_class_size_optimal', 'use_optimal_class_size_range', 'use_allowable_class_size_ranges', 'open_class_registration']}),
-                     ('Visual Options', {'fields': ['color_code', 'progress_mode']}),
+                     ('Visual Options', {'fields': ['color_code', 'show_checklist']}),
                     ]# Here you can also add description for each fieldset.
         model = ClassRegModuleInfo
 
@@ -120,7 +123,6 @@ class StudentRegSettingsForm(BetterModelForm):
     class_cap_multiplier = forms.DecimalField(min_value=0, max_digits=3, decimal_places=2, help_text=StudentClassRegModuleInfo._meta.get_field('class_cap_multiplier').help_text)
     class_cap_offset = forms.IntegerField(min_value=0, help_text=StudentClassRegModuleInfo._meta.get_field('class_cap_offset').help_text)
     priority_limit = forms.IntegerField(min_value=0, help_text=StudentClassRegModuleInfo._meta.get_field('priority_limit').help_text)
-    progress_mode = forms.IntegerField(min_value=0,max_value=2, help_text=StudentClassRegModuleInfo._meta.get_field('progress_mode').help_text)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -131,7 +133,7 @@ class StudentRegSettingsForm(BetterModelForm):
                      ('Priority Registration Settings', {'fields': ['priority_limit']}), # use_priority is not included here to prevent confusion; to my knowledge, only HSSP uses this setting - WG
                      ('Enrollment Settings', {'fields': ['register_from_catalog', 'visible_enrollments', 'visible_meeting_times', 'show_emailcodes']}), # use_grade_range_exceptions is excluded until there is an interface for it - WG 5/25/23
                      ('Button Settings', {'fields': ['confirm_button_text', 'view_button_text', 'cancel_button_text', 'temporarily_full_text', 'cancel_button_dereg', 'send_confirmation']}),
-                     ('Visual Options', {'fields': ['progress_mode', 'force_show_required_modules']}),
+                     ('Visual Options', {'fields': ['show_checklist', 'force_show_required_modules']}),
                     ]# Here you can also add description for each fieldset.
         model = StudentClassRegModuleInfo
 
@@ -172,7 +174,7 @@ class ReceiptsForm(BetterForm):
                 receipt_text = get_template_source(['program/confemails/%s_confemail_pretext.html' %(self.program.id), 'program/confemails/default_pretext.html'])
             else:
                 receipt_text = ""
-            self.fields[action].initial = receipt_text.encode('UTF-8')
+            self.fields[action].initial = receipt_text
 
     def save(self):
         for action in ['confirm', 'confirmemail', 'cancel']:

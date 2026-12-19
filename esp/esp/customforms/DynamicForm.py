@@ -4,6 +4,9 @@ from django.forms.models import fields_for_model
 from django.utils.safestring import mark_safe
 from form_utils.forms import BetterForm
 from collections import OrderedDict
+from django.db import transaction
+import logging
+logger = logging.getLogger(__name__)
 from formtools.wizard.views import SessionWizardView
 from django.core.files.storage import FileSystemStorage
 from django.shortcuts import redirect, HttpResponse
@@ -242,6 +245,9 @@ class CustomFormHandler():
                 if 'widget_attrs' in self._field_types[field['field_type']]:
                     widget_attrs.update(self._field_types[field['field_type']]['widget_attrs'])
                 typeMap = self._field_types[field['field_type']]['typeMap']
+                # Django's NullBooleanField.validate() ignores `required`; ours doesn't.
+                if field['required'] and typeMap is forms.NullBooleanField:
+                    typeMap = RequiredNullBooleanField
 
                 # Setting classes required for front-end validation
                 if field['required']:
@@ -410,31 +416,38 @@ class ComboForm(SessionWizardView):
 
         # Create/update instances corresponding to link fields
         # Also, populate 'data' with foreign-keys that need to be inserted into the response table
-        for k, v in link_models_cache.items():
-            if v['instance'] is not None:
-                # TODO-> the following update won't work for fk fields.
-                v['instance'].__dict__.update(v['data'])
-                v['instance'].save()
-                curr_instance = v['instance']
-            else:
-                # The user has no record yet, so create one for them
-                v['instance'] = v['model'].objects.create(user=self.curr_request.user, **v['data'])
-            if v['instance'] is not None:
-                data[f'link_{v["model"].__name__}'] = v['instance']
+        with transaction.atomic():
+            for k, v in link_models_cache.items():
+                if v['instance'] is not None:
+                    # TODO-> the following update won't work for fk fields.
+                    v['instance'].__dict__.update(v['data'])
+                    v['instance'].save()
+                    curr_instance = v['instance']
+                else:
+                    # The user has no record yet, so create one for them
+                    try:
+                        v['instance'] = v['model'].objects.create(user=self.curr_request.user, **v['data'])
+                    except Exception:
+                        import logging
+                        logger = logging.getLogger(__name__)
+                        logger.exception(f"Failed to create linked model {v['model'].__name__}")
+                        raise
+                if v['instance'] is not None:
+                    data[f'link_{v["model"].__name__}'] = v['instance']
 
-        # Saving response
-        initial_keys = list(data.keys())
-        for key in initial_keys:
-            #   Check that we didn't already handle this value as a linked field
-            if key.split('_')[0] in cf_cache.link_fields:
-                del data[key]
-            #   Check that this value didn't come from a dummy field
-            if key.split('_')[0] == 'question' and generic_fields[fields[int(key.split('_')[1])]]['typeMap'] == DummyField:
-                del data[key]
-        # Delete old response(s) if not anonymous (we only want one response per user)
-        if not self.form.anonymous:
-            dynModel.objects.filter(user=self.curr_request.user).delete()
-        dynModel.objects.create(**data)
+            # Saving response
+            initial_keys = list(data.keys())
+            for key in initial_keys:
+                #   Check that we didn't already handle this value as a linked field
+                if key.split('_')[0] in cf_cache.link_fields:
+                    del data[key]
+                #   Check that this value didn't come from a dummy field
+                if key.split('_')[0] == 'question' and generic_fields[fields[int(key.split('_')[1])]]['typeMap'] == DummyField:
+                    del data[key]
+            # Delete old response(s) if not anonymous (we only want one response per user)
+            if not self.form.anonymous:
+                dynModel.objects.filter(user=self.curr_request.user).delete()
+            dynModel.objects.create(**data)
         return HttpResponseRedirect(kwargs.get('redirect_url', f'/customforms/success/{self.form.id}/'))
 
     def render_to_response(self, context):
@@ -689,7 +702,10 @@ class FormHandler:
             elif generic_fields[ftype]['typeMap'] is not DummyField:
                 response_data['questions'].append([qname, field['label'], ftype])
 
-        users = ESPUser.objects.in_bulk([response['user_id'] for response in responses])
+        # Anonymous forms' responses have no user column
+        users = {}
+        if not form.anonymous:
+            users = ESPUser.objects.in_bulk([response['user_id'] for response in responses])
 
         # Pre-fetch for only_fkey_model
         fkey_instances = {}

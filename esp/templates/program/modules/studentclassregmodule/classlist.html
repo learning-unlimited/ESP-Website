@@ -1,7 +1,7 @@
 
 {% if request.user.onsite_local %}
 <div class="divformcol1" style="text-align:center; font-size: 16pt;">
-    <a class="btn" href="{% url 'myesp_switchback' %}">Go back to {{ request.session.user_morph.retTitle }}</a>
+    <a class="btn btn-secondary" href="{% url 'myesp_switchback' %}">Go back to {{ request.session.user_morph.retTitle }}</a>
 </div>
 {% endif %}
     
@@ -12,14 +12,19 @@
 <br />
 {% if printers %}
 {% for printer in printers %}
-<a href="/onsite/{{program.getUrlBase}}/printschedule?printer={{ printer }}">Print Student Schedule to {{ printer }}</a><br />
+<form action="/onsite/{{program.getUrlBase}}/printschedule" method="post">{% csrf_token %}
+<input type="hidden" name="printer" value="{{ printer }}"/>
+<a href="#" onclick="this.parentNode.submit();return false;">Print Student Schedule to {{ printer }}</a>
+</form>
 {% endfor %}
 {% else %}
-<a href="/onsite/{{program.getUrlBase}}/printschedule">Print Student Schedule</a>
+<form action="/onsite/{{program.getUrlBase}}/printschedule" method="post">{% csrf_token %}
+<a href="#" onclick="this.parentNode.submit();return false;">Print Student Schedule</a>
+</form>
 {% endif %}
 </center>
 
-<div class="errormsg">
+<div class="alert alert-danger" role="alert">
   WARNING: Your browser's back button will NOT work! Please use the "Go Back to OnSite Registration" link at the top of this page!
 </div>
 {% endif %}

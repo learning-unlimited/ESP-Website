@@ -48,10 +48,11 @@ from esp.middleware import ESPError
 from esp.middleware.threadlocalrequest import get_current_request
 from esp.program.models import ClassCategories, ClassSection, ClassSubject, RegistrationType, StudentRegistration, StudentSubjectInterest
 from esp.program.modules.base import ProgramModuleObj, main_call, aux_call, meets_deadline, needs_student_in_grade, meets_cap, no_auth
-from esp.users.models import Record, RecordType, ESPUser
+from esp.users.models import Permission, Record, RecordType, ESPUser
 from esp.dbmail.models import send_mail
 from esp.tagdict.models import Tag
 from esp.utils.web import render_to_response
+from esp.utils.ids import filter_by_id
 from esp.utils.query_utils import nest_Q
 
 class StudentRegTwoPhase(ProgramModuleObj):
@@ -70,6 +71,54 @@ class StudentRegTwoPhase(ProgramModuleObj):
     def studentDesc(self):
         return {'twophase_star_students': "Students who have starred classes in the two-phase lottery",
                 'twophase_priority_students': "Students who have marked choices in the two-phase lottery"}
+
+    #   The module's schedule is the class lottery's: students who have
+    #   submitted their preferences stay here until it closes.
+    permission_types = ('Student/Classes/Lottery',)
+    gate_lifts = 'closed'
+    gate_label = 'the class lottery'
+
+    def _lottery_deadlines(self, user):
+        """The Student/Classes/Lottery deadlines that apply to ``user``: their
+        own and their roles', as Permission.user_has_perm matches them first.
+        Deadlines for a user filter aren't counted."""
+        if user is None or not user.is_authenticated:
+            return Permission.objects.none()
+        applies = Q(user=user) | Q(user=None, role__in=user.groups.all())
+        return Permission.objects.filter(applies, program=self.program, permission_type='Student/Classes/Lottery')
+
+    def _lottery_state(self, user=None):
+        """Where the class lottery's own deadlines stand for ``user`` (by
+        default the current request's): 'open', 'upcoming', 'ended', or None
+        without any.  Deadlines changed on the deadlines page, including one
+        student's extension, don't change the module's own schedule, so the
+        module checks them too.  Broader permissions like Student/All aren't
+        counted, since programs usually leave those open."""
+        if user is None:
+            user = getattr(get_current_request(), 'user', None)
+        now = datetime.datetime.now()
+        deadlines = self._lottery_deadlines(user)
+        if deadlines.filter(Permission.is_valid_qobject(now)).exists():
+            return 'open'
+        if deadlines.filter(start_date__gt=now).exists():
+            return 'upcoming'
+        if deadlines.filter(end_date__lt=now).exists():
+            return 'ended'
+        return None
+
+    def is_open(self, user=None):
+        return super().is_open(user) and self._lottery_state(user) in ('open', None)
+
+    def has_ended(self, user=None):
+        return super().has_ended(user) or self._lottery_state(user) == 'ended'
+
+    def opens_at(self, user=None):
+        if self._lottery_state(user) != 'upcoming':
+            return self.start_date
+        if user is None:
+            user = getattr(get_current_request(), 'user', None)
+        starts = self._lottery_deadlines(user).filter(start_date__gt=datetime.datetime.now()).aggregate(Min('start_date'))
+        return max(filter(None, [self.start_date, starts['start_date__min']]))
 
     def isCompleted(self, user=None):
         user = self._resolve_user(user)
@@ -175,6 +224,7 @@ class StudentRegTwoPhase(ProgramModuleObj):
 
         context['timeslots'] = schedule
         context['is_confirmed'] = self.isCompleted()
+        context['twophase_closes'] = self.end_date
 
         return render_to_response(
             self.baseDir()+'studentregtwophase.html', request, context)
@@ -394,7 +444,20 @@ class StudentRegTwoPhase(ProgramModuleObj):
         if not isinstance(json_data[timeslot_id], dict):
             return HttpResponseBadRequest('JSON data mis-formatted.')
 
-        timeslot = Event.objects.get(pk=timeslot_id)
+        timeslot = filter_by_id(
+            Event.objects.all(), timeslot_id, program=prog).first()
+        if timeslot is None:
+            return HttpResponseBadRequest('JSON data mis-formatted.')
+        # Check every class id before saving anything, so a bad one
+        # doesn't leave the earlier ranks half-saved.
+        for cls_id in json_data[timeslot_id].values():
+            if cls_id == '':
+                continue
+            try:
+                int(cls_id)
+            except (TypeError, ValueError, OverflowError):
+                return HttpResponseBadRequest('JSON data mis-formatted.')
+
         priorities = json_data[timeslot_id]
         # Look up every rank before saving anything, so an unknown rank
         # doesn't leave the earlier ranks half-saved.
@@ -424,14 +487,13 @@ class StudentRegTwoPhase(ProgramModuleObj):
                 continue
 
             cls_id = int(cls_id)
+            # Parallel sections: prefer an approved one, then the lowest id.
             sec = ClassSection.objects.annotate(Min('meeting_times__start'))
-            try:
-                sec = sec.get(parent_class=cls_id,
-                              parent_class__parent_program=prog,
-                              meeting_times__start__min=timeslot.start)
-            except (ClassSection.DoesNotExist,
-                    ClassSection.MultipleObjectsReturned):
-                # XXX: what if a class has multiple sections in a timeblock?
+            sec = sec.filter(parent_class=cls_id,
+                             parent_class__parent_program=prog,
+                             meeting_times__start__min=timeslot.start)
+            sec = sec.order_by('-status', 'id').first()
+            if sec is None:
                 logger.warning("Could not save priority for class %s in "
                                "timeblock %s", cls_id, timeslot_id)
                 continue
@@ -452,15 +514,15 @@ class StudentRegTwoPhase(ProgramModuleObj):
                     user=request.user,
                     relationship=rel)
             else:
-                # Pull the first StudentRegistration, expire the others
-                for sr in srs[1:]:
-                    sr.expire()
-                sr = srs[0]
+                # Keep the oldest StudentRegistration, expire the others.
+                # Order and evaluate the queryset once so the row we keep
+                # can't also be one of the rows we expire.
+                sr, *duplicates = srs.order_by('id')
+                for duplicate in duplicates:
+                    duplicate.expire()
 
-            # Modify as needed to ensure the section is correct and
-            # expiration date is valid
-            if sr.section_id is None or sr.section.parent_class.id != cls_id:
-                sr.section = sec
+            # Always use the chosen section; the old one may be unapproved.
+            sr.section = sec
             sr.unexpire(save=False)
             sr.save()
 
@@ -517,7 +579,7 @@ class StudentRegTwoPhase(ProgramModuleObj):
         if min_classes > 0 and total_classes < min_classes:
             messages.error(
                 request,
-                'You must star at least %d classes before confirming your preferences. '
+                'You must star at least %d classes before submitting your preferences. '
                 'You currently have %d starred.' % (min_classes, total_classes)
             )
             return self.goToCore(tl)

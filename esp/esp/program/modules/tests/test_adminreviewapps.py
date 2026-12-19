@@ -170,6 +170,19 @@ class AdminReviewAppsViewsTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
 
         self.assertEqual(statuses, {accepted.id: 'Accepted', pending.id: 'Not accepted'})
 
+    def test_review_students_lists_enrolled_and_accepted_student_once(self):
+        """A student with both Enrolled and Accepted registrations appears
+        once on the roster, as Accepted (#6225)."""
+        student = self.students[0]
+        self._register(student, self.enrolled_rt)
+        self._register(student, self.accepted_rt)
+        self._apply(student)
+
+        self.login_as('admin')
+        students = self._roster().context['students']
+
+        self.assertEqual([(s.id, s.status) for s in students], [(student.id, 'Accepted')])
+
     def test_review_students_sorted_by_last_name(self):
         names = ['Zimmer', 'Adams', 'Moore']
         for student, last_name in zip(self.students, names):
@@ -329,6 +342,19 @@ class AdminReviewAppsViewsTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
             with self.subTest(message=message):
                 response = self.client.get(self._url('view_app', extra, student=student_id))
                 self.assert_esp_error(response, message)
+
+    def test_view_app_missing_or_non_numeric_student(self):
+        """A missing or non-numeric student id gets the usual error page,
+        not a 500 from an unhandled ValueError (#6224)."""
+        self.login_as('admin')
+        cases = [
+            ('non-numeric', {'student': 'abc'}),
+            ('missing', {}),
+        ]
+        for label, params in cases:
+            with self.subTest(label):
+                response = self.client.get(self._url('view_app', self.cls.id, **params))
+                self.assert_esp_error(response, 'Cannot find student')
 
     def test_student_cannot_view_app(self):
         self.login_as('student')

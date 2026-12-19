@@ -9,7 +9,6 @@ from django.http import HttpResponseRedirect
 from django.db.models import Count
 from django.db.models.query import Q
 
-from esp.program.modules.forms.teacherreg import TeacherClassRegForm
 from esp.program.modules.base import ProgramModuleObj, main_call, aux_call, needs_admin
 from esp.program.modules.admin_search import AdminSearchEntry, SEARCH_CATEGORY_CLASSES
 from esp.program.models import RegistrationType
@@ -209,9 +208,7 @@ class ClassSearchModule(ProgramModuleObj):
             inputs=[ConstantInput(Q(prereqs__isnull=True) | Q(prereqs=""))],
         )
 
-        hardness_choices = TeacherClassRegForm.hardness_choices
-        if Tag.getTag('teacherreg_difficulty_choices'):
-            hardness_choices = json.loads(Tag.getTag('teacherreg_difficulty_choices'))
+        hardness_choices = Tag.getDifficultyChoices()
         hardness_filter = SearchFilter(
             name='hardness_rating', title='the hardness rating',
             inputs=[SelectInput(field_name='hardness_rating',
