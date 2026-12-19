@@ -116,6 +116,29 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
             '/learn/%s/studentreg2phase' % self.program.getUrlBase())
         self.assertEqual(response.status_code, 200)
 
+    def test_forced_page_shows_registration_checklist(self):
+        """When required modules are forced, studentreg serves the TwoPhase
+        page in place of the main page, so it shows the checklist (#1167)."""
+        twophase = ProgramModuleObj.objects.get(
+            program=self.program, module__handler='StudentRegTwoPhase')
+        twophase.required = True
+        twophase.save()
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.force_show_required_modules = True
+        scrmi.save()
+        student = random.choice(self.students)
+        self.assertTrue(
+            self.client.login(username=student.username, password='password'))
+
+        response = self.client.get(
+            '/learn/%s/studentreg' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Star all classes you are interested in taking')
+        self.assertContains(response, 'reg-checklist-col')
+        self.assertContains(response, 'Steps for Registration')
+        # The later steps stay locked until the lottery step is done
+        self.assertNotContains(response, 'class="vModuleLink"')
+
     # ---------------------------------------------------------------
     # Test: GET on confirm_registration redirects (must be POST)
     # ---------------------------------------------------------------
@@ -219,7 +242,8 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
         response = self.client.get(
             '/learn/%s/studentreg2phase' % self.program.getUrlBase())
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Send Me a Confirmation Email')
+        self.assertContains(response, 'Your preferences are submitted.')
+        self.assertContains(response, 'Email me an updated summary')
 
     # ---------------------------------------------------------------
 
@@ -349,6 +373,77 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
             ).exists(),
             'Must not create Priority/1 registration for unapproved class',
         )
+
+    def _add_section_in_same_timeblock(self, cls, sec, status=None):
+        """Add a second section of ``cls`` meeting at the same times as ``sec``."""
+        extra = cls.add_section(status=status)
+        extra.assign_meeting_times(list(sec.meeting_times.all()))
+        return extra
+
+    def _priority_sections(self, student, cls):
+        return list(StudentRegistration.valid_objects().filter(
+            user=student,
+            relationship__name='Priority/1',
+            section__parent_class=cls,
+        ).values_list('section_id', flat=True))
+
+    def test_save_priorities_class_with_two_sections_in_timeblock(self):
+        """A class with 2+ sections in the timeblock still gets its priority saved."""
+        timeslot, cls, sec = self._first_timeslot_with_scheduled_section()
+        extra = self._add_section_in_same_timeblock(cls, sec)
+        student = self.students[0]
+
+        response = self._save_priorities_post(student, timeslot, cls.id)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self._priority_sections(student, cls), [min(sec.id, extra.id)])
+
+    def test_save_priorities_prefers_approved_section(self):
+        """If the lowest-id section isn't approved, the approved one is used."""
+        timeslot, cls, sec = self._first_timeslot_with_scheduled_section()
+        extra = self._add_section_in_same_timeblock(cls, sec)
+        ClassSection.objects.filter(id=sec.id).update(status=ClassStatus.UNREVIEWED)
+        student = self.students[0]
+
+        self._save_priorities_post(student, timeslot, cls.id)
+        self.assertEqual(self._priority_sections(student, cls), [extra.id])
+
+    def test_save_priorities_two_sections_resave_keeps_single_registration(self):
+        """Saving the same choice again doesn't duplicate or move the registration."""
+        timeslot, cls, sec = self._first_timeslot_with_scheduled_section()
+        self._add_section_in_same_timeblock(cls, sec)
+        student = self.students[0]
+
+        self._save_priorities_post(student, timeslot, cls.id)
+        first = self._priority_sections(student, cls)
+        self._save_priorities_post(student, timeslot, cls.id)
+        self.assertEqual(self._priority_sections(student, cls), first)
+        self.assertEqual(len(first), 1)
+
+    def test_save_priorities_class_not_in_timeblock_is_skipped(self):
+        """A class with no section starting in the timeblock is still skipped and logged."""
+        timeslot, cls, sec = self._first_timeslot_with_scheduled_section()
+        other_slot = next(t for t in self.timeslots if t.start != timeslot.start)
+        student = self.students[0]
+
+        with self.assertLogs(self.LOGGER_NAME, level='WARNING'):
+            self._save_priorities_post(student, other_slot, cls.id)
+        self.assertEqual(self._priority_sections(student, cls), [])
+
+    def test_save_priorities_moves_expired_priority_off_unapproved_section(self):
+        """Re-picking a class doesn't revive a priority on a now-unapproved section."""
+        timeslot, cls, sec = self._first_timeslot_with_scheduled_section()
+        extra = self._add_section_in_same_timeblock(cls, sec)
+        first, second = sorted([sec, extra], key=lambda s: s.id)
+        student = self.students[0]
+
+        self._save_priorities_post(student, timeslot, cls.id)
+        self.assertEqual(self._priority_sections(student, cls), [first.id])
+        self._save_priorities_post(student, timeslot, '')
+        self.assertEqual(self._priority_sections(student, cls), [])
+
+        ClassSection.objects.filter(id=first.id).update(status=ClassStatus.UNREVIEWED)
+        self._save_priorities_post(student, timeslot, cls.id)
+        self.assertEqual(self._priority_sections(student, cls), [second.id])
 
     # Tests: Minimum class requirement (twophase_min_classes tag)
     # ---------------------------------------------------------------
@@ -945,6 +1040,49 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
             self.timeslots[0], [str(sec.parent_class.id)])
         self.assertEqual(response.status_code, 400)
         self.assertFalse(self._valid_priorities(student).exists())
+
+    def test_save_priorities_unknown_timeslot_rejected(self):
+        """A timeslot id that doesn't exist or isn't numeric returns 400."""
+        self._login_with_profile(self.students[0])
+        bogus = Event.objects.order_by('-id')[0].id + 1000
+        for timeslot_id in (str(bogus), 'abc'):
+            response = self.client.post(
+                self._url('save_priorities'),
+                {'json_data': json.dumps({timeslot_id: {'1': ''}})})
+            self.assertEqual(response.status_code, 400, timeslot_id)
+            self.assertEqual(response.content, b'JSON data mis-formatted.')
+
+    def test_save_priorities_other_program_timeslot_rejected(self):
+        """A timeslot that isn't in this program returns 400 and saves nothing."""
+        ts = self.timeslots[0]
+        sec = self.program.sections()[0]
+        self._place(sec, ts)
+        other = Event.objects.create(
+            program=None, event_type=ts.event_type, start=ts.start,
+            end=ts.end, short_description='Other', description='Other')
+        student = self.students[0]
+        self._login_with_profile(student)
+
+        response = self._post_priorities(
+            other, {'1': str(sec.parent_class.id)})
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(self._valid_priorities(student).exists())
+
+    def test_save_priorities_non_numeric_class_rejected(self):
+        """A non-numeric class id returns 400 and saves no other ranks."""
+        ts = self.timeslots[0]
+        sec = self.program.sections()[0]
+        self._place(sec, ts)
+        student = self.students[0]
+        self._login_with_profile(student)
+
+        for bad in ('abc', None, [1]):
+            response = self._post_priorities(
+                ts, {'1': str(sec.parent_class.id), '2': bad})
+            self.assertEqual(response.status_code, 400, bad)
+            self.assertEqual(response.content, b'JSON data mis-formatted.')
+        self.assertFalse(
+            StudentRegistration.objects.filter(user=student).exists())
 
     def test_save_priorities_blank_choice_expires_existing(self):
         """An empty choice clears the existing priority for that slot."""
