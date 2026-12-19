@@ -58,12 +58,14 @@ from esp.utils.query_utils import nest_Q
 
 def _parse_json_id(value):
     """Return a JSON int or digit string as an int id, or None (e.g. for 'abc', 1.5 or true)."""
-    if isinstance(value, bool) or not isinstance(value, (int, str)):
+    if isinstance(value, bool):
         return None
-    try:
+    if isinstance(value, int):
+        return value
+    # int() also accepts '+12', ' 12 ' and '1_2', so check the characters first.
+    if isinstance(value, str) and value.isascii() and value.isdigit():
         return int(value)
-    except ValueError:
-        return None
+    return None
 
 
 class StudentRegTwoPhase(ProgramModuleObj):

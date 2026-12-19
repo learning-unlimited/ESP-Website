@@ -989,7 +989,7 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
         self._login_with_profile(student)
         cls = self.program.classes()[0]
         # int() would turn 1.5 and True into class 1, so floats and booleans are rejected too.
-        for bad in ('abc', 1.5, True, float('inf'), None):
+        for bad in ('abc', 1.5, True, float('inf'), None, '+1', ' 1 ', '1_0', '\u0661'):
             for payload in ({'interested': [cls.id, bad], 'not_interested': []},
                             {'interested': [cls.id], 'not_interested': [bad]}):
                 response = self.client.post(
@@ -1104,7 +1104,7 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
         student = self.students[0]
         self._login_with_profile(student)
 
-        for bad in ('abc', None, [1], 1.5, True, float('inf')):
+        for bad in ('abc', None, [1], 1.5, True, float('inf'), '+1', ' 1 ', '1_0', '\u0661'):
             response = self._post_priorities(
                 ts, {'1': str(sec.parent_class.id), '2': bad})
             self.assertEqual(response.status_code, 400, bad)
