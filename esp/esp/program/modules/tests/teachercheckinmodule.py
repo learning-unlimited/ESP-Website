@@ -260,3 +260,38 @@ class TeacherCheckinModuleTest(ProgramFrameworkTest):
         _sections, _arrived, prev = self.module.getMissingTeachers(
             self.program, date=self.settings['start_time'].date(), when=self.now)
         self.assertEqual(prev, set())
+
+    def test_missingteachers_ignores_invalid_date(self):
+        """A malformed date, or one the program doesn't run on, falls back to
+        showing all days instead of crashing (#6242)."""
+        for bad_date in ('invalid', '2026-10-31', '13/45/2026', '12/25/1999'):
+            with self.subTest(date=bad_date):
+                response = self.missingTeachersPage(date=bad_date)
+                self.assertIsNone(response.context['date'])
+                self.assertIsNone(response.context['previous'])
+                self.assertIsNone(response.context['next'])
+                self.assertIsNone(response.context.get('when'))
+
+    def test_missingteachers_start(self):
+        """A program time slot is accepted as 'start'; any other event id is a
+        404 (#6242)."""
+        times = self.program.getTimeSlotList()
+        response = self.missingTeachersPage(start=times[0].id)
+        self.assertEqual(response.context['start_time'].id, times[0].id)
+        self.assertEqual(response.context['date'], times[0].start.date())
+
+        #   A program event that isn't a class time slot, starting at the same
+        #   time as one (Event equality only compares start times).
+        other = Event.objects.create(
+            program=self.program,
+            event_type=EventType.get_from_desc('Teacher Training'),
+            start=times[0].start,
+            end=times[0].end,
+            short_description='Not a class slot',
+            description='Not a class slot',
+        )
+        for bad_start in ('abc', '999999', other.id):
+            with self.subTest(start=bad_start):
+                response = self.client.get('%smissingteachers' % self.program.get_onsite_url(),
+                                           {'start': bad_start})
+                self.assertEqual(response.status_code, 404)

@@ -44,8 +44,7 @@ from esp.program.models.flags import ClassFlagType
 from esp.utils.web import render_to_response
 from esp.utils.decorators import json_response
 from esp.users.models    import ESPUser, PersistentQueryFilter, Record, RecordType
-from esp.cal.models import Event
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.template.loader import get_template
 from django.db.models.aggregates import Min, Max
 from django.db.models.query   import Q
@@ -56,7 +55,7 @@ from django.conf import settings
 import collections
 import json
 import phonenumbers
-from esp.utils.ids import get_by_id_or_404
+from esp.utils.ids import get_by_id_or_404, parse_id
 
 class TeacherCheckinModule(ProgramModuleObj):
     doc = """Check in teachers for a program."""
@@ -508,9 +507,13 @@ class TeacherCheckinModule(ProgramModuleObj):
         GET data:
           'date' (optional):  See documentation for getMissingTeachers().
                               Should be given in the format "%m/%d/%Y".
+                              A malformed date, or one that is not a
+                              program date, is ignored (all days are shown).
           'start' (optional): See the documentation for the 'starttime'
                               parameter for getMissingTeachers().
-                              Should be given as the id number of the Event.
+                              Should be given as the id number of the Event,
+                              which must be one of the program's time slots
+                              (otherwise the view returns a 404).
           'when' (optional):  See documentation for getMissingTeachers().
                               Should be given in the format "%m/%d/%Y %H:%M".
                               If it is not given and 'date' (or 'start')
@@ -523,22 +526,32 @@ class TeacherCheckinModule(ProgramModuleObj):
         starttime = date = next = previous = None
         default_phone = request.GET.get('default_phone', '(missing contact info)')
         if 'start' in request.GET:
-            starttime = get_by_id_or_404(Event, request.GET['start'])
-            date = starttime.start.date()
             times = prog.getTimeSlotList()
-            i = times.index(starttime)
+            #   Match by id: Event equality only compares start times.
+            time_ids = [t.id for t in times]
+            start_id = parse_id(request.GET['start'])
+            if start_id not in time_ids:
+                raise Http404
+            i = time_ids.index(start_id)
+            starttime = times[i]
+            date = starttime.start.date()
             if i > 0:
                 previous = times[i - 1]
             if i < len(times) - 1:
                 next = times[i + 1]
         elif 'date' in request.GET:
-            date = datetime.strptime(request.GET['date'], "%m/%d/%Y").date()
             dates = prog.dates()
-            i = dates.index(date)
-            if i > 0:
-                previous = dates[i - 1].strftime('%m/%d/%Y')
-            if i < len(dates) - 1:
-                next = dates[i + 1].strftime('%m/%d/%Y')
+            try:
+                requested_date = datetime.strptime(request.GET['date'], "%m/%d/%Y").date()
+            except ValueError:
+                requested_date = None
+            if requested_date in dates:
+                date = requested_date
+                i = dates.index(date)
+                if i > 0:
+                    previous = dates[i - 1].strftime('%m/%d/%Y')
+                if i < len(dates) - 1:
+                    next = dates[i + 1].strftime('%m/%d/%Y')
         context = {}
         context['default_phone'] = default_phone
         context['text_configured'] = GroupTextModule.is_configured()
