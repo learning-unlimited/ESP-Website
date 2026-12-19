@@ -163,7 +163,7 @@ Droplets sites that had already changed the page Background will show their main
 Bulk and Automatic Class Flagging
 =================================
 
-The class search page has a new "Add Flag to All" button. Its popup lets you add a flag to all of the classes currently matching your search, create an auto-flag rule that adds the flag to any class matching your search whenever it is saved in the future, or both. Classes that already have the flag are skipped, and a message after saving reports how many classes were flagged.
+The class search page has a new "Add Flag to All" button. Its popup lets you add a flag to all of the classes currently matching your search, create an auto-flag rule that adds the flag to any class matching your search whenever it is saved in the future, or both. Classes that already have the flag are skipped, and a message after saving reports how many classes were flagged. If the flag type is set to email teachers and an email can't be sent, a warning lists those classes so you can let their teachers know yourself.
 
 Bug Fixes
 =========

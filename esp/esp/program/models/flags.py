@@ -168,12 +168,14 @@ class ClassFlag(models.Model):
             raise RuntimeError("Failed to email %d teacher(s): %s" % (len(failures), ', '.join(failures)))
 
     @classmethod
-    def flag_class(cls, subject, flag_type, comment='', user=None):
+    def flag_class(cls, subject, flag_type, comment='', user=None, notification_failures=None):
         """Add a flag of type ``flag_type`` to ``subject``, if not already flagged.
 
         If ``user`` is None, falls back to the current request user (via
         ClassFlag.save), or the first superuser/staff for background tasks.
-        Emails the teachers if the flag type says to. Returns a
+        Emails the teachers if the flag type says to; if that fails and
+        ``notification_failures`` is a list, ``subject`` is appended to it.
+        Returns a
         (flag, created) tuple, where flag is an existing flag of this type if
         there is one, or None if no user could be determined.
         """
@@ -220,18 +222,21 @@ class ClassFlag(models.Model):
                     "for flag %s on class %s: %s",
                     flag.id, subject.id, e
                 )
+                if notification_failures is not None:
+                    notification_failures.append(subject)
 
         return flag, created
 
     @classmethod
-    def flag_classes(cls, subjects, flag_type, comment='', user=None):
+    def flag_classes(cls, subjects, flag_type, comment='', user=None, notification_failures=None):
         """Call ``flag_class`` for each class in ``subjects``.
 
         Returns the number of newly created flags.
         """
         created_count = 0
         for subject in subjects:
-            result = cls.flag_class(subject, flag_type, comment=comment, user=user)
+            result = cls.flag_class(subject, flag_type, comment=comment, user=user,
+                                    notification_failures=notification_failures)
             if result is not None:
                 _, created = result
                 if created:
@@ -263,10 +268,11 @@ class AutoClassFlagRule(models.Model):
         return ClassFlag.flag_class(cls, self.flag_type,
                                     comment=self.get_comment(), user=user)
 
-    def apply_to_queryset(self, queryset, user=None):
+    def apply_to_queryset(self, queryset, user=None, notification_failures=None):
         """Apply this auto-flag rule to all classes in ``queryset``.
 
-        Returns the number of newly created flags.
+        See ClassFlag.flag_classes for details.
         """
         return ClassFlag.flag_classes(queryset, self.flag_type,
-                                      comment=self.get_comment(), user=user)
+                                      comment=self.get_comment(), user=user,
+                                      notification_failures=notification_failures)

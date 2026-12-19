@@ -1,5 +1,7 @@
 import json
+from unittest.mock import patch
 
+from django.contrib import messages
 from django.contrib.messages import get_messages
 from django.template import Template, Context
 from django.test import RequestFactory
@@ -173,9 +175,10 @@ class ClassSearchModuleTest(ProgramFrameworkTest):
     BULK_FLAG_QUERY = {'filter': 'title', 'negated': False,
                        'values': ['Test class 3']}
 
-    def bulk_add_flag(self, **options):
+    def bulk_add_flag(self, notify=False, **options):
         """POST BULK_FLAG_QUERY to bulk_add_flag with the given options."""
-        self.flag_type = ClassFlagType.objects.create(name='Bulk Flag')
+        self.flag_type = ClassFlagType.objects.create(
+            name='Bulk Flag', notify_teacher_by_email=notify)
         self.program.flag_types.add(self.flag_type)
         self.client.login(username='admin', password='password')
         data = {'query_data': json.dumps(self.BULK_FLAG_QUERY),
@@ -244,3 +247,22 @@ class ClassSearchModuleTest(ProgramFrameworkTest):
                           'create_rule': '1'})
         self.assertFalse(AutoClassFlagRule.objects.filter(
             flag_type=self.flag_type).exists())
+
+    def test_bulk_add_flag_email_failure_warns(self):
+        """Failed teacher emails should be reported, without losing the flags."""
+        with patch.object(ClassFlag, 'send_teacher_notification',
+                          side_effect=RuntimeError('SMTP down')):
+            r = self.bulk_add_flag(notify=True, apply_existing='1')
+        self.assertEqual(self.bulk_flagged_ids(), self.matching_ids())
+        warnings = [str(m) for m in get_messages(r.wsgi_request)
+                    if m.level == messages.WARNING]
+        self.assertEqual(len(warnings), 1)
+        for cls in self.qb.as_queryset(self.BULK_FLAG_QUERY):
+            self.assertIn(cls.emailcode(), warnings[0])
+
+    def test_bulk_add_flag_email_success_no_warning(self):
+        with patch.object(ClassFlag, 'send_teacher_notification') as send:
+            r = self.bulk_add_flag(notify=True, apply_existing='1')
+        self.assertEqual(send.call_count, len(self.matching_ids()))
+        self.assertFalse([m for m in get_messages(r.wsgi_request)
+                          if m.level == messages.WARNING])

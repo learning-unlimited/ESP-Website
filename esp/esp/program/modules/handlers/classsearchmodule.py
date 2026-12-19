@@ -292,13 +292,19 @@ class ClassSearchModule(ProgramModuleObj):
 
             # If checkbox is checked, apply flag to all existing matching classes
             if apply_existing:
+                failed = []
                 if rule is not None:
-                    created_count = rule.apply_to_queryset(matching_classes, user=request.user)
+                    created_count = rule.apply_to_queryset(
+                        matching_classes, user=request.user, notification_failures=failed)
                 else:
                     created_count = ClassFlag.flag_classes(
-                        matching_classes, flag_type, comment=comment, user=request.user)
+                        matching_classes, flag_type, comment=comment, user=request.user,
+                        notification_failures=failed)
                 messages.success(request, 'Added the "%s" flag to %d class%s that did not already have it.' % (
                     flag_type.name, created_count, '' if created_count == 1 else 'es'))
+                if failed:
+                    messages.warning(request, 'Emailing the teachers about the new flag failed for %s. '
+                                     'Please notify them manually.' % ', '.join(cls.emailcode() for cls in failed))
 
         except Exception as e:
             logger.error("Error bulk adding flags: %s", e)

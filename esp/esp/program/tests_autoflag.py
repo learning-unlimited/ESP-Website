@@ -1,4 +1,5 @@
 import json
+from unittest.mock import patch
 from esp.tests.util import CacheFlushTestCase as TestCase
 from esp.program.models import (
     Program, ClassSubject, ClassFlagType, ClassFlag, AutoClassFlagRule,
@@ -186,3 +187,29 @@ class AutoClassFlagTest(TestCase):
             subject=duplicated, flag_type=other_flag_type).count(), 2)
         self.assertTrue(ClassFlag.objects.filter(
             subject=fresh, flag_type=other_flag_type).exists())
+
+    def test_flag_classes_collects_notification_failures(self):
+        """Classes whose teachers couldn't be emailed are reported back."""
+        notify_flag_type = ClassFlagType.objects.create(
+            name="Notify Flag", notify_teacher_by_email=True)
+        cls = ClassSubject.objects.create(
+            title="Bulk Class",
+            parent_program=self.program,
+            category=self.category,
+            grade_min=7,
+            grade_max=12
+        )
+        queryset = ClassSubject.objects.filter(id=cls.id)
+        failed = []
+
+        with patch.object(ClassFlag, 'send_teacher_notification',
+                          side_effect=RuntimeError('SMTP down')):
+            created_count = ClassFlag.flag_classes(
+                queryset, notify_flag_type, user=self.system_user,
+                notification_failures=failed)
+
+        # The flag is still saved and counted.
+        self.assertEqual(created_count, 1)
+        self.assertEqual(failed, [cls])
+        self.assertTrue(ClassFlag.objects.filter(
+            subject=cls, flag_type=notify_flag_type).exists())
