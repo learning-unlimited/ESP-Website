@@ -55,6 +55,17 @@ from esp.utils.web import render_to_response
 from esp.utils.ids import filter_by_id
 from esp.utils.query_utils import nest_Q
 
+
+def _parse_json_id(value):
+    """Return a JSON int or digit string as an int id, or None (e.g. for 'abc', 1.5 or true)."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
 class StudentRegTwoPhase(ProgramModuleObj):
     doc = """Allows students to set preferences for the class lottery."""
 
@@ -349,10 +360,9 @@ class StudentRegTwoPhase(ProgramModuleObj):
            not isinstance(json_data.get('interested'), list) or \
            not isinstance(json_data.get('not_interested'), list):
             return HttpResponseBadRequest('JSON data mis-formatted.')
-        try:
-            interested = [int(x) for x in json_data['interested']]
-            not_interested = [int(x) for x in json_data['not_interested']]
-        except (TypeError, ValueError, OverflowError):
+        interested = [_parse_json_id(x) for x in json_data['interested']]
+        not_interested = [_parse_json_id(x) for x in json_data['not_interested']]
+        if None in interested or None in not_interested:
             return HttpResponseBadRequest('JSON data mis-formatted.')
 
         # Determine which of the given class ids are valid
@@ -448,29 +458,25 @@ class StudentRegTwoPhase(ProgramModuleObj):
             Event.objects.all(), timeslot_id, program=prog).first()
         if timeslot is None:
             return HttpResponseBadRequest('JSON data mis-formatted.')
-        # Check every class id before saving anything, so a bad one
+        # Check every rank and class id before saving anything, so a bad one
         # doesn't leave the earlier ranks half-saved.
-        for cls_id in json_data[timeslot_id].values():
-            if cls_id == '':
-                continue
-            try:
-                int(cls_id)
-            except (TypeError, ValueError, OverflowError):
+        valid_ranks = {str(i) for i in range(1, prog.priorityLimit() + 1)}
+        choices = []
+        for rel_index, cls_id in json_data[timeslot_id].items():
+            if rel_index not in valid_ranks:
                 return HttpResponseBadRequest('JSON data mis-formatted.')
-
-        priorities = json_data[timeslot_id]
-        # Look up every rank before saving anything, so an unknown rank
-        # doesn't leave the earlier ranks half-saved.
-        rels = {}
-        for rel_index in priorities:
             try:
-                rels[rel_index] = RegistrationType.objects.get(
+                rel = RegistrationType.objects.get(
                     name='Priority/%s' % rel_index, category='student')
             except RegistrationType.DoesNotExist:
                 return HttpResponseBadRequest('JSON data mis-formatted.')
-        for rel_index, cls_id in priorities.items():
-            rel = rels[rel_index]
+            if cls_id != '':
+                cls_id = _parse_json_id(cls_id)
+                if cls_id is None:
+                    return HttpResponseBadRequest('JSON data mis-formatted.')
+            choices.append((rel, cls_id))
 
+        for rel, cls_id in choices:
             # Pull up any registrations that exist (including expired ones)
             srs = StudentRegistration.objects.annotate(
                 Min('section__meeting_times__start'))
@@ -486,7 +492,6 @@ class StudentRegTwoPhase(ProgramModuleObj):
                     sr.expire()
                 continue
 
-            cls_id = int(cls_id)
             # Parallel sections: prefer an approved one, then the lowest id.
             sec = ClassSection.objects.annotate(Min('meeting_times__start'))
             sec = sec.filter(parent_class=cls_id,
