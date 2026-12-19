@@ -28,6 +28,8 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
     // relying on a global DOM selector).
     this.renderedRecurringTimeslots = [];
     this.renderedRecurringRoomId = null;
+    // Section IDs with a local comment save still waiting on the server
+    this.pendingCommentSaves = {};
 
     // Set up filtering
     this.filter = {
@@ -1031,6 +1033,17 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             }
         }.bind(this);
 
+        // While a local save is in flight the section holds optimistic values,
+        // so don't treat a matching resubmit as already saved.
+        if(!remote && this.pendingCommentSaves[section.id]) {
+            var pendingMsg = "A comment save for this section is still in progress.";
+            this.matrix.messagePanel.addMessage("Error: " + pendingMsg, "error");
+            if (onError) {
+                onError(pendingMsg);
+            }
+            return;
+        }
+
         if(section.schedulingComment == comment && section.schedulingLocked == locked) {
             if (onSuccess) {
                 onSuccess();
@@ -1045,7 +1058,9 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         section.schedulingLocked = locked;
 
         if(!remote) {
+            this.pendingCommentSaves[section.id] = true;
             this.apiClient.set_comment(section.id, comment, locked, function(){
+                delete this.pendingCommentSaves[section.id];
                 // if successful, update the appearance of the cells
                 updateCells();
                 this.unselectSection();
@@ -1053,6 +1068,7 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
                     onSuccess();
                 }
             }.bind(this), function(msg){
+                delete this.pendingCommentSaves[section.id];
                 // if unsuccessful, revert the comment locked status and show an error
                 section.schedulingComment = old_comment;
                 section.schedulingLocked = old_locked;
