@@ -988,17 +988,16 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
         student = self.students[0]
         self._login_with_profile(student)
         cls = self.program.classes()[0]
-        # json.loads() reads 1e309 or Infinity as float('inf'), which int() rejects
-        # with an OverflowError rather than a ValueError.
-        for payload in ({'interested': [cls.id, 'abc'], 'not_interested': []},
-                        {'interested': [cls.id], 'not_interested': ['abc']},
-                        {'interested': [cls.id, float('inf')], 'not_interested': []}):
-            response = self.client.post(
-                self._url('mark_classes_interested'),
-                {'json_data': json.dumps(payload)},
-                HTTP_X_REQUESTED_WITH='XMLHttpRequest')
-            self.assertEqual(response.status_code, 400, payload)
-            self.assertEqual(response.content, b'JSON data mis-formatted.')
+        # int() would turn 1.5 and True into class 1, so floats and booleans are rejected too.
+        for bad in ('abc', 1.5, True, float('inf'), None):
+            for payload in ({'interested': [cls.id, bad], 'not_interested': []},
+                            {'interested': [cls.id], 'not_interested': [bad]}):
+                response = self.client.post(
+                    self._url('mark_classes_interested'),
+                    {'json_data': json.dumps(payload)},
+                    HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+                self.assertEqual(response.status_code, 400, payload)
+                self.assertEqual(response.content, b'JSON data mis-formatted.')
         self.assertFalse(
             StudentSubjectInterest.objects.filter(user=student).exists())
 
@@ -1105,7 +1104,7 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
         student = self.students[0]
         self._login_with_profile(student)
 
-        for bad in ('abc', None, [1]):
+        for bad in ('abc', None, [1], 1.5, True, float('inf')):
             response = self._post_priorities(
                 ts, {'1': str(sec.parent_class.id), '2': bad})
             self.assertEqual(response.status_code, 400, bad)
@@ -1123,19 +1122,24 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
         self.assertEqual(response.content, b'JSON data mis-formatted.')
 
     def test_save_priorities_unknown_rank_rejected(self):
-        """A rank with no matching Priority/N registration type returns 400."""
+        """A rank outside the priority limit, or with no Priority/N type, returns 400."""
         ts = self.timeslots[0]
         sec = self.program.sections()[0]
         self._place(sec, ts)
         student = self.students[0]
         self._login_with_profile(student)
-        self.assertFalse(RegistrationType.objects.filter(
-            name='Priority/9', category='student').exists())
+        self.assertEqual(self.program.priorityLimit(), 3)
+        # Priority/4 exists but is over the limit; Priority/3 is in range but missing.
+        RegistrationType.objects.get_or_create(
+            name='Priority/4', category='student')
+        RegistrationType.objects.filter(
+            name='Priority/3', category='student').delete()
 
-        response = self._post_priorities(
-            ts, {'9': str(sec.parent_class_id)})
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.content, b'JSON data mis-formatted.')
+        for rank in ('3', '4', '0', '9', 'abc'):
+            response = self._post_priorities(
+                ts, {rank: str(sec.parent_class_id)})
+            self.assertEqual(response.status_code, 400, rank)
+            self.assertEqual(response.content, b'JSON data mis-formatted.')
         self.assertFalse(
             StudentRegistration.objects.filter(user=student).exists())
 
