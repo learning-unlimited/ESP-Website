@@ -111,6 +111,26 @@ class StudentRegPhaseZeroManageTest(ProgramFrameworkTest):
         self.assertEqual(set(perms.values_list('permission_type', flat=True)), {'OverridePhaseZero', 'Student/MainPage'})
         self.assertTrue(Permission.user_has_perm(self.students[0], 'Student/MainPage', self.program))
 
+    def test_winners_main_page_deadline_isnt_opened_to_everyone(self):
+        """The winners' Student/MainPage stays theirs, even though the main page lets users of the wrong type
+        through on a user-type deadline."""
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.force_show_required_modules = False
+        scrmi.save()
+        Permission.objects.filter(program=self.program, role__name='Student',
+                                  permission_type__in=['Student/All', 'Student/MainPage']).delete()
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+        self.moduleobj.lottery(self.program, str(self.program) + " Winner", {'mode': 'default'})
+        studentreg = '/learn/%s/studentreg' % self.program.getUrlBase()
+
+        self.assertTrue(self.client.login(username=self.students[1].username, password='password'))
+        self.assertContains(self.client.get(studentreg), 'Registration Closed')
+        self.assertTrue(self.client.login(username=self.students[0].username, password='password'))
+        self.assertNotContains(self.client.get(studentreg), 'Registration Closed')
+
     def test_opening_all_deadlines_starts_unchecked(self):
         self.assertTrue(self.client.login(username=self.admins[0].username, password='password'))
         response = self.client.get('/manage/%s/phasezero' % self.program.getUrlBase())
