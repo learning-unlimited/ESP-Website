@@ -91,10 +91,31 @@ class StudentRegPhaseZeroManageTest(ProgramFrameworkTest):
         # Check permissions
         perms = Permission.objects.filter(role=winners_group, program=self.program)
         self.assertTrue(perms.filter(permission_type='OverridePhaseZero').exists())
+        self.assertTrue(perms.filter(permission_type='Student/MainPage').exists())
         self.assertTrue(perms.filter(permission_type='Student/All').exists())
 
         # Check tag
         self.assertTrue(Tag.getBooleanTag('student_lottery_run', self.program))
+
+    def test_lottery_without_opening_all_deadlines(self):
+        """Without "perms", winners get past the lottery and onto the main page, but not Student/All."""
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+
+        messages = self.moduleobj.lottery(self.program, str(self.program) + " Winner", {'mode': 'default'})
+
+        self.assertEqual(len(messages['error']), 0)
+        perms = Permission.objects.filter(role__name=str(self.program) + " Winner", program=self.program)
+        self.assertEqual(set(perms.values_list('permission_type', flat=True)), {'OverridePhaseZero', 'Student/MainPage'})
+        self.assertTrue(Permission.user_has_perm(self.students[0], 'Student/MainPage', self.program))
+
+    def test_opening_all_deadlines_starts_unchecked(self):
+        self.assertTrue(self.client.login(username=self.admins[0].username, password='password'))
+        response = self.client.get('/manage/%s/phasezero' % self.program.getUrlBase())
+        for checkbox in ('perms_default_checkbox', 'perms_manual_checkbox'):
+            self.assertContains(response, '<input type="checkbox" name="perms" id="%s">' % checkbox)
 
     def test_default_lottery_missing_grade_caps(self):
         # No grade caps set

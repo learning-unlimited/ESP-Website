@@ -133,7 +133,7 @@ td {
             You must set the <i>program_size_by_grade</i> <a href="/manage/{{ program.getUrlBase }}/tags">tag</a>.
         {% endif %}
         <!--<b>Specify Role Name for Winners: </b>--><input type="hidden" name="rolename" value="{{role}}"></br></br>
-        <input type="checkbox" name="perms" id="perms_default_checkbox" checked>  <label for="perms_default_checkbox">Open all student registration deadlines for lottery winners.</label></br></br>
+        <input type="checkbox" name="perms" id="perms_default_checkbox">  <label for="perms_default_checkbox">Also open all student registration deadlines for lottery winners (<i>Student/All</i>). Winners could then use every registration step at any time, such as signing up for classes while the class lottery is open. Without this, winners can open the registration main page, and its steps follow their own deadlines.</label></br></br>
         <input type="checkbox" name="confirm" id="confirm_default_checkbox">  <label for="confirm_default_checkbox">I confirm that I would like to run the default student lottery algorithm.<label></label></br></br>
         <input {% if lottery_run or not grade_caps or invalid_grades %}disabled {% endif %}{% if lottery_run %}title="Lottery has already been run" 
         {% elif invalid_grades %}title="Lottery can not be run with students with invalid grades" 
@@ -158,7 +158,7 @@ td {
         <textarea name="usernames" rows="6" placeholder="Enter comma-separated or space-separated student usernames here"></textarea>
         <!--<b>Specify Role Name for Winners: </b>--><input type="hidden" name="rolename" value="{{role}}"></br></br>
         <input type="checkbox" name="groups" id="groups_checkbox">  <label for="groups_checkbox">I would also like to accept any students in the same lottery groups.</label></br></br>
-        <input type="checkbox" name="perms" id="perms_manual_checkbox" checked>  <label for="perms_manual_checkbox">Open all student registration deadlines for lottery winners.</label></br></br>
+        <input type="checkbox" name="perms" id="perms_manual_checkbox">  <label for="perms_manual_checkbox">Also open all student registration deadlines for lottery winners (<i>Student/All</i>). Winners could then use every registration step at any time, such as signing up for classes while the class lottery is open. Without this, winners can open the registration main page, and its steps follow their own deadlines.</label></br></br>
         <input type="checkbox" name="confirm" id="confirm_manual_checkbox">  <label for="confirm_manual_checkbox">I confirm that I would like to use the above list of students for a manual student lottery.</label></br></br>
         <input {% if lottery_run or invalid_grades %}disabled {% endif %}{% if lottery_run %}title="Lottery has already been run" 
         {% elif invalid_grades %}title="Lottery can not be run with students with invalid grades" {% endif %}type="submit" style="float:none" value="Run Manual Student Lottery" />

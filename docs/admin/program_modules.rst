@@ -737,9 +737,13 @@ minutes.
 
 This module is used to manage the Student Registration Phase Zero module.  It
 provides an admin interface to track student lottery registration and run the
-lottery. When the lottery is run, the winners will be given open-ended
-``OverridePhaseZero`` and ``Student/All`` permissions, which will enable them
-to reach the other student registration phases.
+lottery. When the lottery is run, the winners are given open-ended
+``OverridePhaseZero`` and ``Student/MainPage`` permissions, which let them past
+the student lottery and onto the registration main page; the later steps
+follow their own deadlines (or module schedule). If "Also open all student
+registration deadlines for lottery winners" is checked, they are also given an
+open-ended ``Student/All``, which opens every step at any time, such as class
+registration while the class lottery is still open.
 
 Lottery Frontend
 --------------------------------------

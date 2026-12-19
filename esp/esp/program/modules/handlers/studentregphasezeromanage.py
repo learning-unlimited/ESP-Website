@@ -125,12 +125,16 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
 
         ###############################################################################
         # Post lottery, assign permissions to people in the lottery winners group
-        # Assign OverridePhaseZero permission and Student/All permissions
+        # Assign OverridePhaseZero and Student/MainPage permissions, and Student/All if asked for
         if len(messages['error']) == 0:
             # Add users to winners group once we are sure there were no problems
             winners.user_set.add(*students)
             override_perm = Permission(permission_type='OverridePhaseZero', role=winners, start_date=datetime.datetime.now(), program=prog)
             override_perm.save()
+            # The registration main page has no deadline of its own besides Student/All, which programs with
+            # a student lottery usually close; the other steps follow their own deadlines
+            mainpage_perm = Permission(permission_type='Student/MainPage', role=winners, start_date=datetime.datetime.now(), program=prog)
+            mainpage_perm.save()
             if 'perms' in post:
                 studentAll_perm = Permission(permission_type='Student/All', role=winners, start_date=datetime.datetime.now(), program=prog)
                 studentAll_perm.save()
