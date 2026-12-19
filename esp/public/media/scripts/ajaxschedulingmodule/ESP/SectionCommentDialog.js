@@ -21,6 +21,9 @@ function SectionCommentDialog(el, sections) {
             }.bind(this),
         },
         close: function() {
+            // End this editing session so a late save response can't close a newer one
+            this.sessionId++;
+            this.saving = false;
             this.el.find('form')[0].reset();
         }.bind(this),
     });
@@ -30,11 +33,15 @@ function SectionCommentDialog(el, sections) {
         this.doSetComment();
     }.bind(this));
     this.sections = sections;
+    this.sessionId = 0;
+    this.saving = false;
 
     /**
      * Show the dialog for the given section.
      */
     this.show = function(section) {
+        this.sessionId++;
+        this.saving = false;
         this.el.data('section', section.id);
         this.el.find('#commentDialog-comment').val(section.schedulingComment);
         if(section.schedulingLocked) {
@@ -44,6 +51,9 @@ function SectionCommentDialog(el, sections) {
     }.bind(this);
 
     this.doSetComment = function() {
+        if (this.saving) {
+            return false;
+        }
         var comment = this.el.find('#commentDialog-comment').val();
         var commentLen = Array.from(comment).length;
         if (commentLen > 256) {
@@ -51,16 +61,23 @@ function SectionCommentDialog(el, sections) {
             return false;
         }
         var section = this.sections.sections_data[this.el.data('section')];
+        var session = this.sessionId;
+        this.saving = true;
         this.sections.setComment(section,
                                  comment,
                                  this.el.find('#commentDialog-lock').prop("checked"),
                                  false,
                                  function() {
-                                     this.dialog.dialog("close");
+                                     if (session === this.sessionId) {
+                                         this.dialog.dialog("close");
+                                     }
                                  }.bind(this),
                                  function() {
                                      // Keep the dialog open so the user's draft is preserved
-                                 });
+                                     if (session === this.sessionId) {
+                                         this.saving = false;
+                                     }
+                                 }.bind(this));
         return true;
     }.bind(this);
 }
