@@ -229,6 +229,19 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200, url)
 
+    def test_unselected_students_cant_open_the_donation_page(self):
+        """The donation page checks the student lottery too, though it doesn't use needs_student_in_grade."""
+        self._run_student_lottery()
+        self._assert_sent_to_main_page('/learn/%s/donation' % self.program.getUrlBase())
+
+    def test_onsite_staff_registering_an_unselected_student_arent_sent_away(self):
+        self._run_student_lottery()
+        session = self.client.session
+        session['user_morph'] = {'onsite': True, 'olduser_id': self.admins[0].id, 'retTitle': 'OnSite Registration!'}
+        session.save()
+        response = self.client.get(self._later_pages()[-1])
+        self.assertEqual(response.status_code, 200)
+
     def test_the_catalog_stays_open_to_unselected_students(self):
         self._run_student_lottery()
         response = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())

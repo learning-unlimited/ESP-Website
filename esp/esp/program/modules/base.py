@@ -803,12 +803,13 @@ needs_student = user_passes_test(
 
 def selected_in_student_lottery(method):
     """Send students whom the student lottery hasn't selected from the pages after it to the registration
-    main page, which holds them at the lottery (see ProgramModuleObj.student_lottery_ahead)."""
+    main page, which holds them at the lottery (see ProgramModuleObj.student_lottery_ahead). Onsite staff
+    registering a student (an onsite morph) pass, as they do the deadlines."""
     from esp.program.modules.checklist import MAINPAGE_VIEWS
 
     @wraps(method)
     def _check(moduleObj, request, tl, *args, **kwargs):
-        if moduleObj.student_lottery_ahead(request.user) is not None:
+        if not request.user.updateOnsite(request) and moduleObj.student_lottery_ahead(request.user) is not None:
             return HttpResponseRedirect(f'/learn/{moduleObj.program.getUrlBase()}/{MAINPAGE_VIEWS["learn"]}')
         return method(moduleObj, request, tl, *args, **kwargs)
     return _check
