@@ -1024,7 +1024,7 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
      * @param remote: true if this setComment request comes from the server and not local user
      */
     this.setComment = function(section, comment, locked, remote, onSuccess, onError){
-        updateCells = function() {
+        var updateCells = function() {
             var assignment = this.scheduleAssignments[section.id];
             if(assignment.room_id) {
                 $j.each(assignment.timeslots, function(index, timeslot) {
@@ -1044,6 +1044,12 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             return;
         }
 
+        // A changelog update that lands during a local save is the server's
+        // value, so the local save must not roll back over it if it fails.
+        if(remote && this.pendingCommentSaves[section.id]) {
+            this.pendingCommentSaves[section.id].remoteApplied = true;
+        }
+
         if(section.schedulingComment == comment && section.schedulingLocked == locked) {
             if (onSuccess) {
                 onSuccess();
@@ -1058,7 +1064,8 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         section.schedulingLocked = locked;
 
         if(!remote) {
-            this.pendingCommentSaves[section.id] = true;
+            var pending = {remoteApplied: false};
+            this.pendingCommentSaves[section.id] = pending;
             this.apiClient.set_comment(section.id, comment, locked, function(){
                 delete this.pendingCommentSaves[section.id];
                 // if successful, update the appearance of the cells
@@ -1070,8 +1077,10 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             }.bind(this), function(msg){
                 delete this.pendingCommentSaves[section.id];
                 // if unsuccessful, revert the comment locked status and show an error
-                section.schedulingComment = old_comment;
-                section.schedulingLocked = old_locked;
+                if (!pending.remoteApplied) {
+                    section.schedulingComment = old_comment;
+                    section.schedulingLocked = old_locked;
+                }
                 this.matrix.messagePanel.addMessage("Error: " + msg, "error");
                 console.log(msg);
                 this.unselectSection();
