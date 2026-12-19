@@ -269,7 +269,14 @@ Scenarios so far cover user accounts and login, and program initial setup.
    with them), lunch periods and constraints, and a ``Student/Finaid``
    deadline with the class registration deadlines closed; all of this, and
    the class settings and lottery ``priority_limit`` they change, is put back
-   afterwards. The volunteer scenarios add their own shifts to Splash Dev
+   afterwards. The end-to-end lottery scenario (``lottery_flow``) takes three
+   throwaway students through a student lottery, a two-phase class lottery
+   and first-come, first-served registration on Splash Dev: the admin turns
+   the lotteries on and sets their windows on the module management page,
+   closes ``Student/All`` and runs both lotteries, and time passes by moving
+   the program's module windows and deadlines earlier. Splash Dev's modules,
+   windows, deadlines, tags and seeded enrollments (which the class lottery
+   replaces) are put back afterwards. The volunteer scenarios add their own shifts to Splash Dev
    (the seeded ones use class timeslots, which the signup grid leaves out) and
    sign up a visitor, then delete the shifts, offers and the account the
    signup made. The QSD scenarios make a ``/releasecheck.html`` page and the
