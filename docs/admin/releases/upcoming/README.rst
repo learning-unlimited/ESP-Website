@@ -132,6 +132,18 @@ styling, related fields (first and last name, city/state/ZIP, home and cell
 phone) sit side by side on wider screens and stack on phones, every address
 field has its own label, and fields with errors are highlighted.
 
+Navigation Icons
+================
+
+The "bigpicture" and "droplets" themes now show navigation link icons from
+Bootstrap Icons instead of Glyphicons. When you upgrade, ``manage.py update``
+converts each saved icon to its closest Bootstrap Icon (for example "home"
+becomes "house" and "cog" becomes "gear"). A few Glyphicons have no close match
+(such as the chess pieces); those links show no icon until you choose a new one.
+On the theme setup page, the icon picker now lists Bootstrap Icons with a
+preview, and labels any unmatched icon "(not a Bootstrap Icons name)" so it is
+easy to find and replace.
+
 Collapsible Management Sections
 ===============================
 
@@ -209,4 +221,5 @@ Developer Notes
 
 - Upgraded Django from 4.2.30 to 5.2.14 (LTS).
 - Updated dependencies for Django 5.2 compatibility: ``django-debug-toolbar`` 5.1.0 → 5.2.0.
+- ``manage.py update`` now also flushes the cache before recompiling the theme. Data migrations save through historical models, which don't invalidate cached Tags, so the recompile could otherwise write pre-migration values back.
 - Student and teacher registration main and step templates extend ``program/modules/module_base.html`` (content goes in the ``module_content`` block; the main pages also use ``module_header``), which holds the shared registration layout. The checklist context for the main pages and module pages comes from ``esp.program.modules.checklist.get_checklist_context``, and templates get it from the ``registration_checklist`` template tag. Themes can show the checklist in their own sidebar by adding a ``sidebar_extra`` block to their ``main.html`` and a ``checklist_in_sidebar`` field to their theme settings form, as bigpicture does. The ``progress_mode`` fields of ``StudentClassRegModuleInfo`` and ``ClassRegModuleInfo`` are replaced by a ``show_checklist`` boolean (migration ``0058_show_checklist`` converts existing values), and the unused ``program/modules/progressbar.html``, ``progressbar.css`` and ``images/progress/`` GIFs are removed.
