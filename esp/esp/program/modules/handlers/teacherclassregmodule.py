@@ -467,7 +467,10 @@ class TeacherClassRegModule(ProgramModuleObj):
     @needs_teacher
     def cancelrequest(self, request, tl, one, two, module, extra, prog):
         if request.method == "POST" and 'reason' in request.POST:
-            cls = ClassSubject.objects.get(id=request.POST['cls'])
+            classes = filter_by_id(ClassSubject.objects, request.POST.get('cls'), parent_program=prog)
+            if len(classes) != 1 or not request.user.canEdit(classes[0]):
+                return render_to_response(self.baseDir()+'cannoteditclass.html', request, {})
+            cls = classes[0]
             reason = request.POST['reason']
             request_teacher = request.user
 
@@ -841,9 +844,9 @@ class TeacherClassRegModule(ProgramModuleObj):
     @meets_deadline('/Classes/Coteachers')
     def coteachers(self, request, tl, one, two, module, extra, prog):
         if 'clsid' in request.GET:
-            classes = ClassSubject.objects.filter(id = request.GET['clsid'])
+            classes = filter_by_id(ClassSubject.objects, request.GET['clsid'])
         elif 'clsid' in request.POST:
-            classes = ClassSubject.objects.filter(id = request.POST['clsid'])
+            classes = filter_by_id(ClassSubject.objects, request.POST['clsid'])
         else:
             return self.goToCore(tl) # just fails.
 

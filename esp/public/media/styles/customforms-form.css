@@ -23,6 +23,11 @@ li {
 	opacity:0.7;
 }
 
+/* forms.css colours #program_form error lists red, which hid the text on this red box */
+#cstform .field_list ul.errorlist li {
+	color: white;
+}
+
 .form_title {
 	font-size: 2em;
 	padding-bottom: 0;

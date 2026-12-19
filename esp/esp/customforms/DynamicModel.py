@@ -5,7 +5,7 @@ from contextlib import contextmanager
 
 from django.db import models
 from django.apps import apps
-from django.db import connection, transaction
+from django.db import connection, connections, transaction
 from django.db.models.fields import NOT_PROVIDED
 from django.db.utils import OperationalError
 from esp.customforms.models import Field
@@ -23,11 +23,11 @@ logger = logging.getLogger(__name__)
 
 def get_file_upload_path(instance, filename):
     """
-    Returns the upload path for the file that is to be saved.
+    Returns the upload path for the file that is to be saved, relative to
+    MEDIA_ROOT (Django rejects absolute paths from upload_to).
     Files are saved in the directory MEDIA_ROOT/uploaded/Response_[form_id]
     """
     save_dir = f'uploaded/{instance.__class__.__name__}'
-    save_dir = os.path.join(settings.MEDIA_ROOT, save_dir)
     save_path = os.path.join(save_dir, filename)
     return save_path
 
@@ -95,6 +95,31 @@ def schema_lock(description):
             "changed; please wait a moment and try again.",
             log=False,
         ) from exception
+
+
+def set_null_if_column_exists(collector, field, sub_objs, using):
+    """
+    on_delete handler for the foreign keys of response models: like SET_NULL,
+    but does nothing if the column is no longer in the database.
+
+    Response models stay registered in each server process, and another process
+    may have changed the table since this one built its model (#6341).
+    """
+    table = connections[using].ops.quote_name(field.model._meta.db_table)
+    with connections[using].cursor() as cursor:
+        #   to_regclass() returns NULL, so nothing matches, if the table is gone
+        cursor.execute(
+            "SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass(%s) "
+            "AND attname = %s AND NOT attisdropped",
+            [table, field.column])
+        column_exists = cursor.fetchone() is not None
+    if column_exists:
+        models.SET_NULL(collector, field, sub_objs, using)
+
+
+#   Makes Django call the handler without first querying the related rows,
+#   which would fail if the column is gone.
+set_null_if_column_exists.lazy_sub_objs = True
 
 
 class DynamicModelHandler:
@@ -200,7 +225,7 @@ class DynamicModelHandler:
         # If I don't set db_index=False here, Django tries to create an index,
         # which breaks because Django doesn't know that customforms is in its
         # own schema
-        return models.ForeignKey(model, null=True, blank=True, on_delete=models.SET_NULL, db_index=False)
+        return models.ForeignKey(model, null=True, blank=True, on_delete=set_null_if_column_exists, db_index=False)
 
     def _getModelFieldList(self):
         """
