@@ -221,6 +221,24 @@ class ThemesTest(TestCase):
                 value = re.search(r'\bvalue="([^"]*)"', tag).group(1)
                 self.assertRegex(value, r'^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$', f'{theme_name}: {name}')
 
+    def test_editor_hides_sidebar_active_colours_for_circles(self):
+        """circles has no active sidebar link for these fields to colour."""
+        #   A scratch MEDIA_ROOT, so clear_theme() can't delete real theme media
+        #   or race other test workers.
+        tmp_media = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp_media, 'styles'))
+        self.addCleanup(shutil.rmtree, tmp_media, ignore_errors=True)
+        self.addCleanup(setattr, settings, 'MEDIA_ROOT', settings.MEDIA_ROOT)
+        settings.MEDIA_ROOT = tmp_media
+        self.client.login(username=self.admin.username, password='password')
+        tc = ThemeController()
+        tc.clear_theme()
+        tc.load_theme('circles')
+        html = self.client.get('/themes/customize/').content.decode()
+        self.assertIn('name="sidebarLink"', html)
+        self.assertNotIn('name="sidebarActive"', html)
+        self.assertNotIn('name="sidebarActiveBackground"', html)
+
     def testEditor(self):
         """ Check that the theme editor backend functionality is working. """
 
@@ -794,6 +812,117 @@ class HeadingsColorTest(TestCase):
         with open(self.css_filename) as f:
             css = f.read()
         self.assertIn('--bs-heading-color: #0088cc;', css)
+
+
+class BarebonesEditorFieldsTest(TestCase):
+    """barebones applies the navbar, sidebar and hero fields the editor shows for it,
+    each only once the admin changes it."""
+
+    def setUp(self):
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+        self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+
+    def tearDown(self):
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(self.css_filename):
+            os.remove(self.css_filename)
+
+    def compile(self, variable_data, bootswatch_theme=None):
+        self.tc.compile_css('barebones', variable_data, self.css_filename, bootswatch_theme=bootswatch_theme)
+        with open(self.css_filename) as f:
+            return f.read()
+
+    def test_navbar_unchanged_by_default(self):
+        self.assertNotIn('.navbar.bg-light {', self.compile({}))
+
+    def test_navbar_fields_apply(self):
+        css = self.compile({'navbarBackground': '#1a2b3c', 'navbarText': '#fefefe',
+                            'navbarLinkColor': '#dddddd', 'navbarLinkColorHover': '#eeeeee'})
+        self.assertIn('background: #1a2b3c !important;', css)
+        self.assertIn('--bs-navbar-brand-color: #fefefe;', css)
+        self.assertIn('--bs-navbar-color: #dddddd;', css)
+        self.assertIn('--bs-navbar-hover-color: #eeeeee;', css)
+
+    def test_navbar_background_fades_into_changed_highlight(self):
+        css = self.compile({'navbarBackground': '#1a2b3c', 'navbarBackgroundHighlight': '#3c2b1a'})
+        self.assertIn('background: linear-gradient(#1a2b3c, #3c2b1a) !important;', css)
+
+    def test_navbar_highlight_alone_keeps_bootswatch_background(self):
+        if 'darkly' not in self.tc.get_bootswatch_themes():
+            self.skipTest('Bootswatch 5 npm package not installed')
+        css = self.compile({'navbarBackgroundHighlight': '#123456'}, bootswatch_theme='darkly')
+        self.assertIn('background: linear-gradient(#adb5bd, #123456) !important;', css)
+
+    def test_navbar_editor_defaults_follow_bootswatch_light_navbar(self):
+        """Darkly sets $navbar-light-color to rgba($gray-900, .7) over its $light."""
+        if 'darkly' not in self.tc.get_bootswatch_themes():
+            self.skipTest('Bootswatch 5 npm package not installed')
+        derived = self.tc.get_bootswatch_esp_vars('darkly', esp_theme='barebones')
+        self.assertEqual(derived['navbarBackground'], '#adb5bd')
+        self.assertEqual(derived['navbarText'], '#222222')
+        self.assertEqual(derived['navbarLinkColor'], ThemeController._mix_hex('#222222', '#adb5bd', 0.7))
+
+    def test_sidebar_unchanged_by_default(self):
+        self.assertNotIn('.sidebar', self.compile({}))
+
+    def test_sidebar_fields_apply(self):
+        css = self.compile({'sidebarBackground': '#1a2b3c', 'sidebarHeader': '#fefefe',
+                            'sidebarLink': '#dddddd', 'sidebarLinkHover': '#eeeeee', 'sidebarHover': '#2b3c4d',
+                            'sidebarActive': '#ffffff', 'sidebarActiveBackground': '#3c4d5e'})
+        self.assertIn('.sidebar {\n  background: #1a2b3c;', css)
+        self.assertIn('.sidebar .dropdown-header {\n  color: #fefefe;', css)
+        self.assertIn('.sidebar li:not(.dropdown-header) > a {\n  color: #dddddd;', css)
+        self.assertIn('background-color: #2b3c4d;', css)
+        self.assertIn('color: #eeeeee;', css)
+        self.assertIn('.sidebar li:not(.dropdown-header).active {\n  background-color: #3c4d5e;', css)
+        self.assertIn('.sidebar li:not(.dropdown-header).active > a {\n  color: #ffffff;', css)
+
+    def test_hero_unit_unchanged_by_default(self):
+        self.assertNotIn('.jumbotron {\n  background-color:', self.compile({}))
+
+    def test_hero_unit_background_applies(self):
+        self.assertIn('.jumbotron {\n  background-color: #1a2b3c;', self.compile({'heroUnitBackground': '#1a2b3c'}))
+
+
+class BigpictureAccentTest(TestCase):
+    """Under a Bootswatch theme, bigpicture's accents apply only once the admin edits them."""
+
+    def setUp(self):
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+        self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+        if 'darkly' not in self.tc.get_bootswatch_themes():
+            self.skipTest('Bootswatch 5 npm package not installed')
+
+    def tearDown(self):
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(self.css_filename):
+            os.remove(self.css_filename)
+
+    def compile(self, variable_data):
+        self.tc.compile_css('bigpicture', variable_data, self.css_filename, bootswatch_theme='darkly')
+        with open(self.css_filename) as f:
+            return f.read()
+
+    def test_accents_omitted_until_edited(self):
+        self.assertNotIn('#main h1, #main .h1 {\n  color:', self.compile({}))
+
+    def test_edited_accents_apply(self):
+        css = self.compile({'accent2': '#1a2b3c', 'accent1': '#3c2b1a'})
+        self.assertIn('#main h1, #main .h1 {\n  color: #1a2b3c;', css)
+        self.assertIn('#main .btn:active, #main .btn:focus {\n  border-color: #3c2b1a;', css)
+
+    def test_edited_headings_and_links_win_over_edited_accent(self):
+        css = self.compile({'accent2': '#1a2b3c', 'headingsColor': '#3c2b1a', 'linkColor': '#4d3c2b'})
+        self.assertNotIn('#main h1, #main .h1 {\n  color:', css)
+        self.assertNotIn('#main a:where(:not(.btn, .module_link_large, .link_button)) {\n  color:', css)
+
+    def test_edited_link_hover_wins_over_edited_accent(self):
+        css = self.compile({'accent2': '#1a2b3c', 'linkColorHover': '#abcdef'})
+        self.assertIn(':hover, #main a:where(:not(.btn, .module_link_large, .link_button)):focus {\n  color: #abcdef;', css)
 
 
 class RecompileThemeCommandTest(TestCase):
