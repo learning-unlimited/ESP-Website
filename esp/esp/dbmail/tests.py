@@ -143,7 +143,7 @@ class MessageVarsTest(TestCase):
             provider_name='Program',
             pickled_provider=b'garbage',
         )
-        with self.assertRaisesMessage(ESPError, 'Could not load variable provider object!'):
+        with self.assertRaisesMessage(ESPError(), 'Could not load variable provider object!'):
             msg_var.getDict('alice')
 
     def test_get_var_invalid_pickle_raises_esperror(self):
@@ -151,19 +151,18 @@ class MessageVarsTest(TestCase):
             provider_name='Program',
             pickled_provider=b'garbage',
         )
-        with self.assertRaisesMessage(ESPError, 'Could not load variable provider object!'):
+        with self.assertRaisesMessage(ESPError(), 'Could not load variable provider object!'):
             msg_var.getVar('schedule', 'alice')
 
     def test_get_dict_missing_class_pickle_raises_esperror(self):
         # Simulate a pickled object whose module/class no longer exists
-        missing_class_pickle = b'\x80\x04\x95%\x00\x00\x00\x00\x00\x00\x00\x8c\x14nonexistent_esp_mod\x94\x8c\x0bMissingType\x94\x93\x94)\x81\x94.'
+        missing_class_pickle = b'cnonexistent_esp_mod\nMissingType\n.'
         msg_var = MessageVars(
             provider_name='Program',
             pickled_provider=missing_class_pickle,
         )
-        with self.assertRaisesMessage(ESPError, 'Could not load variable provider object!'):
+        with self.assertRaisesMessage(ESPError(), 'Could not load variable provider object!'):
             msg_var.getDict('alice')
-
 
 
 class MessageRequestTest(TestCase):
