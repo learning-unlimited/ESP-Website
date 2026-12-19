@@ -27,17 +27,9 @@
 <h2>Send Date: {{ email_req.created_at|date:"DATE_FORMAT" }}</h2>
 <h2>Message Body:</h2>
 <div id="msgtext">
-<iframe srcdoc="{{ email_req.msgtext|join:""|escape }}" style="width: 100%; max-height: 800px;"></iframe>
+{# Sized in its own onload attribute, which is in place before the frame can finish loading #}
+<iframe srcdoc="{{ email_req.msgtext|join:""|escape }}" style="width: 100%; max-height: 800px;"
+        onload="this.style.height = this.contentWindow.document.body.scrollHeight + 16 + 'px';"></iframe>
 </div>
-
-<script>
-$j(function() {
-    $j("iframe").each(function(index, element) {
-        element.onload = function() {
-            element.style.height = element.contentWindow.document.body.scrollHeight + 16 + 'px';
-        }
-    });
-});
-</script>
 
 {% endblock %}
