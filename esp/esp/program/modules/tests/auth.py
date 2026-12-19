@@ -281,7 +281,7 @@ class NeedsStudentInGradeCompositionTest(SimpleTestCase):
         moduleObj.program.getUrlBase.return_value = 'Test/2026'
         request = self._make_request(is_student=True)
         request.user.getGrade.return_value = 10
-        request.user.updateOnsite.return_value = False
+        request.session = {}
         with patch('esp.program.modules.base.Permission') as MockPerm:
             MockPerm.user_has_perm.return_value = False
             result = view(moduleObj, request, 'learn')

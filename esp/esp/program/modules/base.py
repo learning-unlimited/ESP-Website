@@ -809,7 +809,9 @@ def selected_in_student_lottery(method):
 
     @wraps(method)
     def _check(moduleObj, request, tl, *args, **kwargs):
-        if not request.user.updateOnsite(request) and moduleObj.student_lottery_ahead(request.user) is not None:
+        # The session flag ESPUser.updateOnsite() reads; calling that would mark the user as onsite staff
+        morph = request.session.get('user_morph') or {}
+        if morph.get('onsite') is not True and moduleObj.student_lottery_ahead(request.user) is not None:
             return HttpResponseRedirect(f'/learn/{moduleObj.program.getUrlBase()}/{MAINPAGE_VIEWS["learn"]}')
         return method(moduleObj, request, tl, *args, **kwargs)
     return _check
