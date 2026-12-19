@@ -61,16 +61,24 @@ function SectionCommentDialog(el, sections) {
             return false;
         }
         var section = this.sections.sections_data[this.el.data('section')];
+        var locked = this.el.find('#commentDialog-lock').prop("checked");
         var session = this.sessionId;
         this.saving = true;
         this.sections.setComment(section,
                                  comment,
-                                 this.el.find('#commentDialog-lock').prop("checked"),
+                                 locked,
                                  false,
                                  function() {
-                                     if (session === this.sessionId) {
-                                         this.dialog.dialog("close");
+                                     if (session !== this.sessionId) {
+                                         return;
                                      }
+                                     // Keep edits typed while the save was pending
+                                     if (this.el.find('#commentDialog-comment').val() !== comment ||
+                                         this.el.find('#commentDialog-lock').prop("checked") !== locked) {
+                                         this.saving = false;
+                                         return;
+                                     }
+                                     this.dialog.dialog("close");
                                  }.bind(this),
                                  function() {
                                      // Keep the dialog open so the user's draft is preserved
