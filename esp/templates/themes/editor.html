@@ -172,15 +172,15 @@ var palette_list = [{% for color in palette.base %} "{{color}}", {% endfor %}{% 
                     <div class="collapse" id="scaffolding"><div class="card-body">
                         <h5>Use this section to change the color of the text and background.</h5>
                         <div class="control-group">
-                            <label class="control-label" for="bodybg">Background{% if theme_name == "fruitsalad" or theme_name == "floaty" %} (outside the frame){% endif %}:</label>
+                            <label class="control-label" for="bodybg">Background{% if theme_name == "fruitsalad" or theme_name == "floaty" %} (outside the frame){% elif theme_name == "droplets" %} (page){% endif %}:</label>
                             <div class="controls">
                                 <input type="text" id="bodybg" name="bodyBackground" class="color" value="{{bodyBackground}}" data-default="{{ variable_defaults|index:'bodyBackground' }}" data-scss-default="{{ scss_variable_defaults|index:'bodyBackground' }}"/>
                             </div>
                         </div>
 
-                    {% if theme_name != "bigpicture" and theme_name != "barebones" and theme_name != "droplets" %}
+                    {% if theme_name != "bigpicture" and theme_name != "barebones" %}
                         <div class="control-group">
-                            <label class="control-label" for="contentbg">Content Background{% if theme_name == "fruitsalad" or theme_name == "floaty" %} (within the frame){% endif %}:</label>
+                            <label class="control-label" for="contentbg">Content Background{% if theme_name == "fruitsalad" or theme_name == "floaty" %} (within the frame){% elif theme_name == "droplets" %} (main content){% endif %}:</label>
                             <div class="controls">
                                 <input type="text" id="contentbg" name="contentBackground" class="color" value="{{contentBackground}}" data-default="{{ variable_defaults|index:'contentBackground' }}" data-scss-default="{{ scss_variable_defaults|index:'contentBackground' }}"/>
                             </div>

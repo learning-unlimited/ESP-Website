@@ -1,6 +1,7 @@
 from copy import deepcopy
 import functools
 import json
+import logging
 import os
 
 from django.conf import settings
@@ -24,6 +25,8 @@ from django.contrib.auth.decorators import login_required
 from esp.users.models import ESPUser
 from esp.middleware import ESPError, Http403
 from esp.utils.web import render_to_response, zip_download, error404
+
+logger = logging.getLogger(__name__)
 
 def test_func(user):
     return user.is_authenticated and (user.is_morphed() or user.isTeacher() or user.isAdministrator())
@@ -236,6 +239,8 @@ def onModify(request):
 
                 except (Form.DoesNotExist, ValueError):
                     raise ESPError(f'Form {metadata["form_id"]} not found', log=False)
+                if not form.can_be_managed_by(request.user, request):
+                    return JsonResponse({'message': 'You do not have permission to modify this form.'}, status=403)
 
                 dmh = DMH(form=form)
                 link_models_list = []     # Stores a cache of link models that should not be removed
@@ -416,7 +421,7 @@ def viewResponse(request, form_id):
         form = Form.objects.get(pk=form_id)
     except (ValueError, Form.DoesNotExist):
         return error404(request)
-    if not request.user.isAdministrator() and not request.user.is_morphed(request) and form.created_by_id != request.user.id:
+    if not form.can_be_managed_by(request.user, request):
         raise Http403('You do not have permission to view responses for this form.')
     return render_to_response('customforms/view_results.html', request, {'form': form})
 
@@ -431,7 +436,7 @@ def getExcelData(request, form_id):
         form = Form.objects.get(pk=form_id)
     except (ValueError, Form.DoesNotExist):
         return error404(request)
-    if not request.user.isAdministrator() and not request.user.is_morphed(request) and form.created_by_id != request.user.id:
+    if not form.can_be_managed_by(request.user, request):
         raise Http403('You do not have permission to download responses for this form.')
     fh = FormHandler(form=form, request=request)
     wbk = fh.getResponseExcel()
@@ -451,7 +456,7 @@ def getData(request):
                 form = Form.objects.get(pk=form_id)
             except (KeyError, ValueError, Form.DoesNotExist):
                 return error404(request)
-            if not request.user.isAdministrator() and not request.user.is_morphed(request) and form.created_by_id != request.user.id:
+            if not form.can_be_managed_by(request.user, request):
                 raise Http403('You do not have permission to view responses for this form.')
             fh = FormHandler(form=form, request=request)
             resp_data = json.dumps(fh.getResponseData(form), cls=DjangoJSONEncoder)
@@ -473,7 +478,7 @@ def bulkDownloadFiles(request):
             form = Form.objects.get(pk=form_id)
         except Form.DoesNotExist:
             return error404(request)
-        if not request.user.isAdministrator() and not request.user.is_morphed(request) and form.created_by_id != request.user.id:
+        if not form.can_be_managed_by(request.user, request):
             raise Http403('You do not have permission to download files for this form.')
         dmh = DMH(form=form)
         dyn = dmh.createDynModel()
@@ -494,16 +499,24 @@ def getRebuildData(request):
     """
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         if request.method == 'GET':
+            # JSON errors: custom_form.js reads error.responseJSON.message.
             try:
                 form_id = int(request.GET['form_id'])
-            except ValueError:
-                return HttpResponse(status=400)
-            form = Form.objects.get(pk=form_id)
+            except (KeyError, ValueError):
+                return JsonResponse({'message': 'Missing or invalid form id.'}, status=400)
+            try:
+                form = Form.objects.get(pk=form_id)
+            except Form.DoesNotExist:
+                return JsonResponse({'message': 'No such form.'}, status=404)
+            if not form.can_be_managed_by(request.user, request):
+                return JsonResponse({'message': 'You do not have permission to view this form.'}, status=403)
             fh = FormHandler(form=form, request=request)
             try:
-                return HttpResponse(json.dumps(fh.rebuildData()))
-            except Exception as err:
-                return HttpResponse(json.dumps({'message': str(err)}), status=400)
+                return JsonResponse(fh.rebuildData())
+            except Exception:
+                # Don't leak exception text to the client.
+                logger.exception('Could not rebuild metadata for form %s', form_id)
+                return JsonResponse({'message': 'Could not load this form.'}, status=400)
     return HttpResponse(status=400)
 
 @form_builder_required

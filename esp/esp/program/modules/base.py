@@ -35,6 +35,7 @@ Learning Unlimited, Inc.
     There are many useful and magical functions provided in here, most of which can be called
     from within the program handler.
 """
+from datetime import datetime
 from functools import wraps
 import logging
 logger = logging.getLogger(__name__)
@@ -280,7 +281,10 @@ class ProgramModuleObj(ExpirableModel):
                     m.request = request
                     if request.user.updateOnsite(request) and not isinstance(m, (StudentRegProfileModule, TeacherRegProfileModule)):
                         continue
-                    if not isinstance(m, CoreModule) and not m.isCompleted(request.user) and m.main_view:
+                    if not isinstance(m, CoreModule) and m.main_view and m.gate_status(request.user) != 'passed':
+                        if not m.is_open(request.user) and not m.has_ended(request.user):
+                            #   A lottery holding the user before it opens
+                            return m.gate_not_open(request, tl, prog)
                         return m.main_view_fn(request, tl, one, two, call_txt, extra, prog)
 
         #   If the module isn't "core" or the user did all required steps,
@@ -294,19 +298,18 @@ class ProgramModuleObj(ExpirableModel):
     @staticmethod
     def _initial_defaults(prog, mod, old_prog = None):
         """ Field values to use when creating a new ProgramModuleObj row."""
+        defaults = {'seq': mod.seq, 'required': mod.required}
+
         # If an old program is specified, use the seq and required values from that program
         if old_prog is not None:
             old_pmo = list(ProgramModuleObj.objects.filter(program = old_prog, module = mod)[:2])
             if len(old_pmo) == 1:
-                return {'seq': old_pmo[0].seq,
-                        'required': old_pmo[0].required,
-                        'required_label': old_pmo[0].required_label,
-                        'start_date': old_pmo[0].start_date,
-                        'end_date': old_pmo[0].end_date}
+                defaults = {'seq': old_pmo[0].seq,
+                            'required': old_pmo[0].required,
+                            'required_label': old_pmo[0].required_label}
 
-        defaults = {'seq': mod.seq, 'required': mod.required}
-
-        # Populate initial start_date and end_date from program permission records
+        # Populate initial start_date and end_date from program permission records,
+        # even when copying: the old program's dates may already have passed
         try:
             handler_cls = mod.getPythonClass()
             perm_types = getattr(handler_cls, 'permission_types', ())
@@ -539,6 +542,51 @@ class ProgramModuleObj(ExpirableModel):
 
     def isStep(self):
         return True
+
+    #   Gating modules (the lotteries) hold users on their page in the
+    #   required-module flow until the gate lifts: 'closed' once the module's
+    #   window ends, even for users who have completed it; 'completed' only
+    #   once the user completes it, even after the module closes.
+    gate_lifts = None
+    #   How the checklist refers to a gating module, e.g. 'the class lottery'.
+    gate_label = ''
+
+    #   is_open(), has_ended() and opens_at() describe the module's window for
+    #   a user (the module's schedule, unless a handler adds its own rules).
+    def is_open(self, user=None):
+        return self.is_valid()
+
+    def has_ended(self, user=None):
+        return self.end_date is not None and self.end_date < datetime.now()
+
+    def opens_at(self, user=None):
+        """When the module opens, if that is set."""
+        return self.start_date
+
+    def gate_status(self, user=None):
+        """Where the user stands with this module in the required-module flow.
+
+        'todo': the user has something to do here.  'waiting': the user has
+        done their part, but the gate hasn't lifted yet.  'refused': the gate
+        won't lift for this user.  'passed': findModule moves on.  Modules that
+        aren't gates are passed once completed or while outside their window.
+        """
+        if self.gate_lifts == 'completed':
+            return 'passed' if self.isCompleted(user) else self.gate_pending_status(user)
+        if self.gate_lifts == 'closed':
+            if self.has_ended(user):
+                return 'passed'
+            return 'waiting' if not self.is_open(user) or self.isCompleted(user) else 'todo'
+        return 'passed' if not self.is_open(user) or self.isCompleted(user) else 'todo'
+
+    def gate_pending_status(self, user=None):
+        """gate_status for an incomplete 'completed' gate; see StudentRegPhaseZero."""
+        return 'todo'
+
+    def gate_not_open(self, request, tl, prog):
+        """The page findModule shows while this gate holds the user before it opens."""
+        request.tl = tl
+        return render_to_response('program/modules/gate_not_open.html', request, {'program': prog, 'module': self})
 
     def inModulesList(self):
         return self.isStep()
@@ -778,18 +826,29 @@ def needs_admin(method):
     _checkAdmin.has_auth_check = True
     return _checkAdmin
 
+def morphed_from_onsite_or_admin(moduleObj, request):
+    """True if the user has morphed from an onsite user or admin of the program."""
+    user = request.user
+    user.updateOnsite(request)
+    ouser = user.get_old(request)
+    return bool(user.other_user and (ouser.isOnsite(moduleObj.program) or ouser.isAdmin(moduleObj.program)))
+
+def is_onsite_or_admin(moduleObj, request):
+    """True if the user is an onsite user or admin of the program, either
+    directly or as the original user behind a morph."""
+    user = request.user
+    return (user.isOnsite(moduleObj.program) or user.isAdmin(moduleObj.program)
+            or morphed_from_onsite_or_admin(moduleObj, request))
+
 def needs_onsite(method):
     def _checkAdmin(moduleObj, request, *args, **kwargs):
         if not_logged_in(request):
             return _login_redirect(request)
 
         if not request.user.isOnsite(moduleObj.program) and not request.user.isAdmin(moduleObj.program):
-            user = request.user
-            user.updateOnsite(request)
-            ouser = user.get_old(request)
-            if not user.other_user or (not ouser.isOnsite(moduleObj.program) and not ouser.isAdmin(moduleObj.program)):
+            if not morphed_from_onsite_or_admin(moduleObj, request):
                 return render_to_response('errors/program/notonsite.html', request, {})
-            user.switch_back(request)
+            request.user.switch_back(request)
         return method(moduleObj, request, *args, **kwargs)
     _checkAdmin.call_tl = 'onsite'
     _checkAdmin.method = method
@@ -801,12 +860,8 @@ def needs_onsite_no_switchback(method):
         if not_logged_in(request):
             return _login_redirect(request)
 
-        if not request.user.isOnsite(moduleObj.program) and not request.user.isAdmin(moduleObj.program):
-            user = request.user
-            user.updateOnsite(request)
-            ouser = user.get_old(request)
-            if not user.other_user or (not ouser.isOnsite(moduleObj.program) and not ouser.isAdmin(moduleObj.program)):
-                return render_to_response('errors/program/notonsite.html', request, {})
+        if not is_onsite_or_admin(moduleObj, request):
+            return render_to_response('errors/program/notonsite.html', request, {})
         return method(moduleObj, request, *args, **kwargs)
     _checkAdmin.call_tl = 'onsite'
     _checkAdmin.method = method
@@ -841,7 +896,7 @@ def _checkDeadline_helper(method, extension, moduleObj, request, tl, *args, **kw
         user = request.user
         program = request.program
         canView = user.updateOnsite(request)
-        request.mod_required = moduleObj.isRequired()
+        request.mod_required = moduleObj.isRequired() and moduleObj.gate_status(user) == 'todo'
         request.tl = tl
         if not canView:
             canView = Permission.user_has_perm(user,
