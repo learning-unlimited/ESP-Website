@@ -175,6 +175,9 @@ function contrastPairs() {
         var highlightEdited = function () {
             return colorFieldChanged(colorField('navbarBackgroundHighlight'));
         };
+        var activeEdited = function () {
+            return colorFieldChanged(colorField('sidebarActive'));
+        };
         pairs = pairs.concat([
             ['navbarText', 'navbarBackground'], ['navbarLinkColor', 'navbarBackground'],
             ['navbarLinkColorHover', 'navbarBackground'],
@@ -183,10 +186,14 @@ function contrastPairs() {
             ['navbarLinkColorHover', 'navbarBackgroundHighlight', highlightEdited],
             ['sidebarHeader', 'sidebarBackground'], ['sidebarLink', 'sidebarBackground'],
             ['sidebarLinkHover', 'sidebarBackground', undrawn('sidebarHover')],
-            ['sidebarActive', 'sidebarBackground', undrawn('sidebarActiveBackground')],
+            //  The active link takes its own colour only once that is edited; until then it uses
+            //  the link colours checked above.
+            ['sidebarActive', 'sidebarBackground', function () {
+                return activeEdited() && undrawn('sidebarActiveBackground')();
+            }],
             //  A hovered active link keeps its text colour on the hover background.
             ['sidebarActive', 'sidebarHover', function () {
-                return drawn('sidebarHover')() && undrawn('sidebarActiveBackground')();
+                return activeEdited() && drawn('sidebarHover')() && undrawn('sidebarActiveBackground')();
             }]
         ]);
     }
