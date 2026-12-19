@@ -224,19 +224,21 @@ class CommModule(ProgramModuleObj):
                            "Please go back and try again.")
         return [request.POST[field] for field in fields]
 
+    EMAIL_TEMPLATE_ERROR = ("The selected email template does not exist.  "
+                            "Please go back and try again.")
+
     @staticmethod
     def get_email_template_or_error(template):
         """ Return the email/<template>_email.html wrapper template, or raise
             an ESPError if there is no such email template. """
-        # Only accept a short bare name, so the value can't point outside
-        # email/ or be too long for the filesystem to look up.
-        if re.fullmatch(r'\w{1,100}', template):
+        # Only accept a short bare ASCII name, so the value can't point outside
+        # email/ or be too long (in bytes) for the filesystem to look up.
+        if re.fullmatch(r'\w{1,100}', template, flags=re.ASCII):
             try:
                 return get_template(f'email/{template}_email.html')
             except TemplateDoesNotExist:
                 pass
-        raise ESPError("The selected email template does not exist.  "
-                       "Please go back and try again.")
+        raise ESPError(CommModule.EMAIL_TEMPLATE_ERROR)
 
     @aux_call
     @needs_admin
@@ -574,8 +576,8 @@ class CommModule(ProgramModuleObj):
 
         try:
             email_template = CommModule.get_email_template_or_error(template)
-        except (ESPError_Log, ESPError_NoLog) as e:
-            return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except (ESPError_Log, ESPError_NoLog):
+            return JsonResponse({'success': False, 'error': CommModule.EMAIL_TEMPLATE_ERROR}, status=400)
         rendered_text = email_template.render({'msgbody': body})
 
         contextdict = {
