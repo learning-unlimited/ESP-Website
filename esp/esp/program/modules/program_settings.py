@@ -37,7 +37,7 @@ from datetime import timedelta
 import time
 
 from django.core.validators import RegexValidator, validate_comma_separated_integer_list
-from django.db import models
+from django.db import models, transaction
 
 from esp.db.fields import AjaxForeignKey
 from esp.program.models import Program, RegistrationType, ClassSection
@@ -365,14 +365,16 @@ class AJAXChangeLog(models.Model):
         self.save()
 
     def append(self, entry, user=None):
-        entry.index = self.get_latest_index() + 1
-        if user:
-            entry.user = user
+        with transaction.atomic():
+            AJAXChangeLog.objects.select_for_update().filter(pk=self.pk).exists()
+            entry.index = self.get_latest_index() + 1
+            if user:
+                entry.user = user
 
-        entry.save()
-        self.save()
-        self.entries.add(entry)
-        self.save()
+            entry.save()
+            self.save()
+            self.entries.add(entry)
+            self.save()
 
     def appendScheduling(self, timeslots, room_name, cls_id, user=None):
         entry = AJAXChangeLogEntry()

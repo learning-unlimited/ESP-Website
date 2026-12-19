@@ -1021,7 +1021,7 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
      * @param locked: true if this class should be locked from scheduling
      * @param remote: true if this setComment request comes from the server and not local user
      */
-    this.setComment = function(section, comment, locked, remote){
+    this.setComment = function(section, comment, locked, remote, onSuccess, onError){
         updateCells = function() {
             var assignment = this.scheduleAssignments[section.id];
             if(assignment.room_id) {
@@ -1032,6 +1032,9 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         }.bind(this);
 
         if(section.schedulingComment == comment && section.schedulingLocked == locked) {
+            if (onSuccess) {
+                onSuccess();
+            }
             return;
         }
 
@@ -1046,6 +1049,9 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
                 // if successful, update the appearance of the cells
                 updateCells();
                 this.unselectSection();
+                if (onSuccess) {
+                    onSuccess();
+                }
             }.bind(this), function(msg){
                 // if unsuccessful, revert the comment locked status and show an error
                 section.schedulingComment = old_comment;
@@ -1053,11 +1059,17 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
                 this.matrix.messagePanel.addMessage("Error: " + msg, "error");
                 console.log(msg);
                 this.unselectSection();
+                if (onError) {
+                    onError(msg);
+                }
             }.bind(this));
         } else {
             // if this is from the changelog, just update the appearance of the cells
             updateCells();
             this.unselectSection();
+            if (onSuccess) {
+                onSuccess();
+            }
         }
     }
 

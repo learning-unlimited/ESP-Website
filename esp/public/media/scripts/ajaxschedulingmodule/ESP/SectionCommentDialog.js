@@ -14,9 +14,7 @@ function SectionCommentDialog(el, sections) {
         modal: true,
         buttons: {
             "Set Comment": function() {
-                if (this.doSetComment()) {
-                    this.dialog.dialog("close");
-                }
+                this.doSetComment();
             }.bind(this),
             Cancel: function() {
                 this.dialog.dialog("close");
@@ -29,9 +27,7 @@ function SectionCommentDialog(el, sections) {
     //  Enter in the comment field submits the form; save instead of reloading.
     el.find('form').on("submit", function(evt) {
         evt.preventDefault();
-        if (this.doSetComment()) {
-            this.dialog.dialog("close");
-        }
+        this.doSetComment();
     }.bind(this));
     this.sections = sections;
 
@@ -49,14 +45,22 @@ function SectionCommentDialog(el, sections) {
 
     this.doSetComment = function() {
         var comment = this.el.find('#commentDialog-comment').val();
-        if (comment.length > 256) {
-            alert("Comment must be 256 characters or fewer (currently " + comment.length + ").");
+        var commentLen = Array.from(comment).length;
+        if (commentLen > 256) {
+            alert("Comment must be 256 characters or fewer (currently " + commentLen + ").");
             return false;
         }
         var section = this.sections.sections_data[this.el.data('section')];
         this.sections.setComment(section,
                                  comment,
-                                 this.el.find('#commentDialog-lock').prop("checked"));
+                                 this.el.find('#commentDialog-lock').prop("checked"),
+                                 false,
+                                 function() {
+                                     this.dialog.dialog("close");
+                                 }.bind(this),
+                                 function() {
+                                     // Keep the dialog open so the user's draft is preserved
+                                 });
         return true;
     }.bind(this);
 }

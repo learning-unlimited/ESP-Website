@@ -658,6 +658,22 @@ class AJAXSchedulingModuleTest(AJAXSchedulingModuleTestBase):
         self.assertTrue(own_sec.classrooms().exists())
         self.assertEqual(self.changelog.entries.count(), changelog_before)
 
+        # Explicitly confirm assignreg when assign_room fails (occupied room) returns JSON without TransactionManagementError
+        r_assign_occupied = self.client.post(
+            self.schedule_class_url,
+            {
+                'action': 'assignreg',
+                'cls': own_sec.id,
+                'block_room_assignments': f'{times[0].id},{room1_ts0.identical_id()}',
+                'override': 'true',
+            },
+        )
+        self.assertEqual(r_assign_occupied.status_code, 200)
+        self.assertFalse(json.loads(r_assign_occupied.content)['ret'])
+        self.assertEqual(set(own_sec.get_meeting_times()), set(times[2:4]))
+        self.assertTrue(own_sec.classrooms().exists())
+        self.assertEqual(self.changelog.entries.count(), changelog_before)
+
         # Explicitly confirm non-list or missing timeslots with room_id: None return an error and preserve schedule
         for bad_ts_payload in (
             {'section': own_sec.id, 'room_id': None, 'timeslots': False},
