@@ -266,7 +266,8 @@ class VolunteerImportForm(forms.Form):
     def __init__(self, *args, **kwargs):
         cur_prog = kwargs.pop('cur_prog', None)
         super().__init__(*args, **kwargs)
-        qs = Program.objects.all()
+        #   Match Program.getVolunteerRequests(), which looks up requests by timeslot program
+        qs = Program.objects.filter(event__volunteerrequest__isnull=False).distinct()
         if cur_prog is not None:
             qs = qs.exclude(id=cur_prog.id)
         self.fields['program'].queryset = qs

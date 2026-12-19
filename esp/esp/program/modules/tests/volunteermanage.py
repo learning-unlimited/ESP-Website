@@ -230,7 +230,14 @@ class VolunteerManageTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
             )
         self.assertIn('import_error', context)
 
-    def test_import_from_program_with_no_requests_sets_import_error(self):
+    def _import_post(self, program):
+        return self.client.post(self._url(), {
+            'import': '1',
+            'program': str(program.id),
+            'start_date': '07/08/2222',
+        })
+
+    def test_import_form_excludes_program_with_no_requests(self):
         past = Program.objects.create(
             url='PastProgramNoShifts/1901_Spring',
             name='PastProgram Spring 1901 No Shifts',
@@ -238,30 +245,57 @@ class VolunteerManageTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
             grade_max=12,
         )
         self.login_as('admin')
-        response = self.client.post(self._url(), {
-            'import': '1',
-            'program': str(past.id),
-            'start_date': '07/08/2222',
-        })
+        response = self._import_post(past)
         self.assertEqual(response.status_code, 200)
-        self.assertIn('import_error', response.context)
-        self.assertEqual(
-            response.context['import_error'],
-            "The selected program has no volunteer shifts to import."
-        )
+        form = response.context['import_request_form']
+        self.assertIn('program', form.errors)
+        self.assertNotIn(past, form.fields['program'].queryset)
 
-    def test_import_from_program_with_deleted_requests_sets_import_error(self):
+    def test_import_form_matches_requests_by_timeslot_program(self):
+        # A request whose program disagrees with its timeslot's program
         past, past_vr = self._past_program_with_request()
-        past_vr.delete()
+        other = Program.objects.create(
+            url='OtherProgram/1902_Spring',
+            name='OtherProgram Spring 1902',
+            grade_min=7,
+            grade_max=12,
+        )
+        past_vr.program = other
+        past_vr.save()
         self.login_as('admin')
-        response = self.client.post(self._url(), {
-            'import': '1',
-            'program': str(past.id),
-            'start_date': '07/08/2222',
-        })
+        response = self._import_post(other)
         self.assertEqual(response.status_code, 200)
-        self.assertIn('import_error', response.context)
+        self.assertIn('program', response.context['import_request_form'].errors)
+        response = self._import_post(past)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['new_requests'][0].old_id, past_vr.id)
+
+    def test_import_from_program_with_no_requests_sets_import_error(self):
+        past = Program.objects.create(
+            url='PastProgramNoShifts/1901_Spring',
+            name='PastProgram Spring 1901 No Shifts',
+            grade_min=7,
+            grade_max=12,
+        )
+        request = type('Req', (), {
+            'POST': {'import': '1'},
+            'method': 'POST',
+            'user': self.admins[0],
+        })()
+        with patch(
+            'esp.program.modules.handlers.volunteermanage.VolunteerImportForm'
+        ) as MockForm:
+            inst = MockForm.return_value
+            inst.is_valid.return_value = True
+            inst.cleaned_data = {
+                'program': past,
+                'start_date': date(2222, 7, 8),
+            }
+            response, context = self.module.volunteer_import(
+                request, 'manage', 'one', 'two', None, None, self.program
+            )
+        self.assertIsNone(response)
         self.assertEqual(
-            response.context['import_error'],
+            context['import_error'],
             "The selected program has no volunteer shifts to import."
         )
