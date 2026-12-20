@@ -17,8 +17,10 @@
     }
     .fc-event { cursor: pointer; }
     .status-mine { background-color: #28a745 !important; border-color: #28a745 !important; }
-    .status-full { background-color: #dc3545 !important; border-color: #dc3545 !important; opacity: 0.6; pointer-events: none; }
-    .status-past { background-color: #6c757d !important; border-color: #6c757d !important; opacity: 0.5; pointer-events: none; }
+    .status-full { background-color: #dc3545 !important; border-color: #dc3545 !important; opacity: 0.6; }
+    .status-past { background-color: #6c757d !important; border-color: #6c757d !important; opacity: 0.5; }
+    .fc-event:focus-visible { outline: 3px solid #000; outline-offset: 2px; }
+    #my-signups li { margin-bottom: 4px; }
     .fc-event-title { font-weight: bold; }
 
     /* Prevent buttons from breaking into multiple lines */
@@ -113,33 +115,121 @@
                 if (!target && allEventDates.length) target = allEventDates[0];
                 if (target) setTimeout(function() { calendar.gotoDate(target); }, 0);
             },
+            eventDidMount: function(info) {
+                // Let keyboard users open an event's details
+                info.el.setAttribute('tabindex', '0');
+                info.el.setAttribute('role', 'button');
+                info.el.setAttribute('aria-label', info.event.title + ', ' + formatWhen(info.event));
+                info.el.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openDetails(info.event);
+                    }
+                });
+            },
             eventClick: function(info) {
-                const event = info.event;
-                const props = event.extendedProps;
-
-                if (props.status === 'past' || props.status === 'full') {
-                    return;
-                }
-
-                // Logic to toggle selection in the (hidden) Django form
-                const selectEl = document.getElementById('id_event_type_' + props.event_type_id);
-
-                if (selectEl) {
-                    selectEl.value = event.id;
-                    document.getElementById('submit-btn').disabled = false;
-
-                    // Visual feedback: clear prior selection for this event type only
-                    const eventTypeId = String(props.event_type_id);
-                    calendar.getEvents().forEach(e => {
-                        if (String(e.extendedProps.event_type_id) === eventTypeId && e.extendedProps.status === 'mine') {
-                            e.setExtendedProp('status', 'available');
-                            e.setProp('color', '#3788d8');
-                        }
-                    });
-                    event.setExtendedProp('status', 'mine');
-                    event.setProp('color', '#28a745');
-                }
+                info.jsEvent.preventDefault();
+                openDetails(info.event);
             }
+        });
+
+        var actionUrl = '/teach/{{ prog.getUrlBase }}/event_action';
+        var modalEl = document.getElementById('event-modal');
+        var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        var currentEventId = null;
+
+        function formatWhen(event) {
+            var day = event.start.toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric'});
+            var time = {hour: 'numeric', minute: '2-digit'};
+            var when = day + ', ' + event.start.toLocaleTimeString(undefined, time);
+            if (event.end) when += ' to ' + event.end.toLocaleTimeString(undefined, time);
+            return when;
+        }
+
+        function upcomingSignupOfSameType(event) {
+            var now = new Date();
+            return calendar.getEvents().find(function(e) {
+                return e.id !== event.id && e.extendedProps.status === 'mine' && e.start >= now &&
+                    String(e.extendedProps.event_type_id) === String(event.extendedProps.event_type_id);
+            });
+        }
+
+        function openDetails(event) {
+            var props = event.extendedProps;
+            var started = event.start < new Date();
+            var status = {
+                mine: started ? 'You signed up for this.' : "You're signed up for this.",
+                full: 'Another teacher has already taken this time.',
+                past: 'This has already happened.',
+                available: props.category === 'interview' ? 'Only one teacher can take this time.' : ''
+            }[props.status] || '';
+            var other = props.status === 'available' ? upcomingSignupOfSameType(event) : null;
+            if (other) status += ' Signing up will replace your sign-up for ' + other.title + ' (' + formatWhen(other) + ').';
+
+            currentEventId = event.id;
+            document.getElementById('event-modal-title').textContent = event.title;
+            document.getElementById('event-modal-when').textContent = formatWhen(event);
+            // The title already ends with the description in most cases
+            var description = props.description || '';
+            document.getElementById('event-modal-description').textContent = event.title.endsWith(description) ? '' : description;
+            document.getElementById('event-modal-status').textContent = status;
+            // Set display directly, since a theme's button styles can override the hidden attribute
+            document.getElementById('event-signup-btn').style.display = props.status === 'available' ? '' : 'none';
+            document.getElementById('event-cancel-btn').style.display = props.status === 'mine' && !started ? '' : 'none';
+            modal.show();
+        }
+
+        function showStatus(message, ok) {
+            var el = document.getElementById('signup-status');
+            el.className = 'alert ' + (ok ? 'alert-success' : 'alert-danger');
+            el.textContent = message;
+            el.hidden = false;
+        }
+
+        function act(action) {
+            var body = new URLSearchParams({event_id: currentEventId, action: action});
+            fetch(actionUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {'X-CSRFToken': csrf_token()},
+                body: body
+            }).then(function(response) {
+                return response.json();
+            }).then(function(data) {
+                showStatus(data.message, data.ok);
+            }).catch(function() {
+                showStatus('Something went wrong, and your change may not have been saved. Please reload the page and try again.', false);
+            }).finally(function() {
+                modal.hide();
+                calendar.refetchEvents();
+            });
+        }
+
+        document.getElementById('event-signup-btn').addEventListener('click', function() { act('signup'); });
+        document.getElementById('event-cancel-btn').addEventListener('click', function() { act('cancel'); });
+
+        // List the teacher's saved sign-ups, which update whenever the calendar's events do
+        calendar.on('eventsSet', function(events) {
+            var list = document.getElementById('my-signups');
+            var mine = events.filter(function(e) { return e.extendedProps.status === 'mine'; })
+                .sort(function(a, b) { return a.start - b.start; });
+            list.innerHTML = '';
+            if (!mine.length) {
+                var none = document.createElement('li');
+                none.textContent = "You haven't signed up for anything yet.";
+                list.appendChild(none);
+            }
+            mine.forEach(function(e) {
+                var li = document.createElement('li');
+                var button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn btn-link p-0 align-baseline';
+                button.textContent = e.title;
+                button.addEventListener('click', function() { openDetails(e); });
+                li.appendChild(button);
+                li.appendChild(document.createTextNode(' — ' + formatWhen(e)));
+                list.appendChild(li);
+            });
         });
         calendar.render();
     });
@@ -154,7 +244,7 @@
 
 <div id="program_form">
     {% render_inline_program_qsd prog "teach:eventsignupheader" %}
-    <p>Please select your preferred timeslots from the calendar below.</p>
+    <p>Click an event in the calendar to see its details and sign up. Your changes are saved right away.</p>
     {% if form.errors %}
     <div class="alert alert-danger" role="alert" id="signup-errors">
         <p>Your selection wasn't saved:</p>
@@ -164,24 +254,44 @@
         </ul>
     </div>
     {% endif %}
+    <div id="signup-status" role="status" aria-live="polite" hidden></div>
+
+    <h2>Your sign-ups</h2>
+    <ul id="my-signups"><li>Loading...</li></ul>
 
     <div id='calendar'></div>
 
-    {% comment %} Only one form is rendered here. {{ form }} only provides fields, not a <form> tag. {% endcomment %}
-    <form method="post" id="signup-form" action="{{ request.path }}">
-        {% csrf_token %}
-        <table style="display: none;">
-            {{ form }}
-        </table>
-        <div align="center" style="margin-top: 20px;">
-            {% if form.initial %}
-            <input type="submit" id="submit-btn" class="btn btn-primary" value="Confirm Selection" />
-            {% else %}
-            <input type="submit" id="submit-btn" class="btn btn-primary" value="Confirm Selection" disabled />
-            {% endif %}
+    <div class="modal fade" id="event-modal" tabindex="-1" aria-labelledby="event-modal-title" aria-hidden="true">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h3 class="modal-title" id="event-modal-title"></h3>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p id="event-modal-when"></p>
+            <p id="event-modal-description"></p>
+            <p id="event-modal-status"></p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-danger" id="event-cancel-btn" style="display: none;">Cancel my sign-up</button>
+            <button type="button" class="btn btn-primary" id="event-signup-btn" style="display: none;">Sign up</button>
+          </div>
         </div>
-    </form>
+      </div>
+    </div>
 
+    <noscript>
+      <p>Without JavaScript, choose your times below and save them.</p>
+      <form method="post" id="signup-form" action="{{ request.path }}">
+        {% csrf_token %}
+        <table>
+          {{ form }}
+        </table>
+        <input type="submit" class="btn btn-primary" value="Save" />
+      </form>
+    </noscript>
     <br />
     {% include "program/modules/teacherregcore/returnlink.html" %}
 </div>

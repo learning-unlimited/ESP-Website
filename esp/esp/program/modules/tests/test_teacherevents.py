@@ -444,6 +444,63 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertIn('That teacher interview time is no longer available', alert.group(1))
         self.assertFalse(UserAvailability.objects.filter(user=self.teacher, event=self.interview_event).exists())
 
+    # Instant sign-up and cancellation from the calendar's details pop-up (event_action)
+
+    def _act(self, event, action, user=None):
+        user = user or self.teacher
+        self.assertTrue(self.client.login(username=user.username, password='password'))
+        return self.client.post('/teach/%s/event_action' % self.program.getUrlBase(),
+                                {'event_id': event.id, 'action': action})
+
+    def _future_event(self, event_type, days, description):
+        start = datetime.datetime.now() + datetime.timedelta(days=days)
+        return Event.objects.create(program=self.program, event_type=event_type, start=start,
+                                    end=start + datetime.timedelta(hours=1),
+                                    short_description=description, description=description)
+
+    def test_event_action_signs_up(self):
+        response = self._act(self.training_event, 'signup')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['ok'])
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
+
+    def test_event_action_replaces_upcoming_signup_of_same_type_only(self):
+        past_training = self._sign_up_for_past_training()
+        training_2 = self._future_event(self.training_type, 8, 'Training slot 2')
+        self._act(self.training_event, 'signup')
+        self._act(training_2, 'signup')
+        signed_up = set(UserAvailability.objects.filter(user=self.teacher).values_list('event', flat=True))
+        self.assertIn(training_2.id, signed_up)
+        self.assertNotIn(self.training_event.id, signed_up)
+        self.assertIn(past_training.id, signed_up)
+        self.assertIn(self.interview_event.id, signed_up)
+
+    def test_event_action_refuses_taken_interview(self):
+        UserAvailability.objects.create(user=self.teacher2, event=self.interview_event, role=self.teacher_group)
+        response = self._act(self.interview_event, 'signup')
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(response.json()['ok'])
+        self.assertFalse(UserAvailability.objects.filter(user=self.teacher, event=self.interview_event).exists())
+
+    def test_event_action_cancels(self):
+        UserAvailability.objects.create(user=self.teacher, event=self.training_event, role=self.teacher_group)
+        response = self._act(self.training_event, 'cancel')
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
+
+    def test_event_action_cannot_change_past_signup(self):
+        past_training = self._sign_up_for_past_training()
+        response = self._act(past_training, 'cancel')
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=past_training).exists())
+
+    def test_event_action_rejects_bad_requests(self):
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        url = '/teach/%s/event_action' % self.program.getUrlBase()
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertEqual(self.client.post(url, {'event_id': 'x', 'action': 'signup'}).status_code, 404)
+        self.assertEqual(self.client.post(url, {'event_id': self.training_event.id, 'action': 'x'}).status_code, 400)
+
     # A teacher who already went to a training (now in the past) changes their interview.
 
     def _sign_up_for_past_training(self):

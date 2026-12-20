@@ -205,13 +205,8 @@ class TeacherEventsModule(ProgramModuleObj):
                     event = data.get(field_name)
                     if event:
                         ua, created = UserAvailability.objects.get_or_create( user=request.user, event=event, role=self.availability_role())
-                        # Send the directors an email
-                        if self.program.director_email and created and event_type.is_interview():
-                            event_name = event.description
-                            send_mail('['+self.program.niceName()+'] Teacher Interview for ' + request.user.first_name + ' ' + request.user.last_name + ': ' + event_name, \
-                                  f"""Teacher Interview Registration Notification\n--------------------------------- \n\nTeacher: {request.user.first_name} {request.user.last_name}\n\nTime: {event_name}\n\n""", \
-                                  f'{self.program.program_type} Registration System <server@{settings.EMAIL_HOST_SENDER}>', \
-                                  [self.program.getDirectorCCEmail()], True, extra_headers = {'Reply-To': request.user.get_email_sendto_address()})
+                        if created and event_type.is_interview():
+                            self.notify_directors_of_interview(request.user, event)
                 return self.goToCore(tl)
         else:
             data = {}
@@ -223,6 +218,62 @@ class TeacherEventsModule(ProgramModuleObj):
                     data[f'event_type_{event_type.id}'] = entries[desc].order_by('-event__start')[0].event.id
             form = TeacherEventSignupForm(self, initial=data)
         return render_to_response( self.baseDir()+'event_signup.html', request, {'prog':prog, 'form': form} )
+
+    def notify_directors_of_interview(self, user, event):
+        """ Email the program directors about a new interview sign-up. """
+        if not self.program.director_email:
+            return
+        event_name = event.description
+        send_mail('['+self.program.niceName()+'] Teacher Interview for ' + user.first_name + ' ' + user.last_name + ': ' + event_name, \
+              f"""Teacher Interview Registration Notification\n--------------------------------- \n\nTeacher: {user.first_name} {user.last_name}\n\nTime: {event_name}\n\n""", \
+              f'{self.program.program_type} Registration System <server@{settings.EMAIL_HOST_SENDER}>', \
+              [self.program.getDirectorCCEmail()], True, extra_headers = {'Reply-To': user.get_email_sendto_address()})
+
+    @aux_call
+    @needs_teacher
+    @meets_deadline('/Events')
+    def event_action(self, request, tl, one, two, module, extra, prog):
+        """ Sign the teacher up for, or cancel their sign-up for, one event (POST: event_id, action). """
+        from django.http import JsonResponse
+
+        def reply(message, status=200):
+            return JsonResponse({'ok': status == 200, 'message': message}, status=status)
+
+        if request.method != 'POST':
+            return reply('Please use the sign-up calendar.', 405)
+        try:
+            event = Event.objects.select_related('event_type').get(
+                id=int(request.POST.get('event_id', '')), program=prog, event_type__is_teacher_type=True)
+        except (ValueError, Event.DoesNotExist):
+            return reply('That event could not be found.', 404)
+
+        user = request.user
+        now = timezone.now()
+        type_name = event.event_type.description.lower()
+        mine = UserAvailability.objects.filter(user=user, event=event)
+        if event.start < now:
+            return reply('That %s has already started, so your sign-up can no longer be changed.' % type_name, 400)
+
+        action = request.POST.get('action')
+        if action == 'cancel':
+            if not mine.exists():
+                return reply("You weren't signed up for that %s." % type_name, 400)
+            mine.delete()
+            return reply('You are no longer signed up for %s.' % event.description)
+        if action != 'signup':
+            return reply('Unknown action.', 400)
+
+        if mine.exists():
+            return reply('You are already signed up for %s.' % event.description)
+        if event.event_type.is_interview() and UserAvailability.entriesBySlot(event).exclude(user=user).exists():
+            return reply('That %s time was just taken; please pick another.' % type_name, 409)
+        # One upcoming sign-up per event type: this replaces any other upcoming one of the same type
+        UserAvailability.objects.filter(user=user, event__program=prog, event__event_type=event.event_type,
+                                        event__start__gte=now).delete()
+        UserAvailability.objects.create(user=user, event=event, role=self.availability_role())
+        if event.event_type.is_interview():
+            self.notify_directors_of_interview(user, event)
+        return reply('You are signed up for %s.' % event.description)
 
     def isStep(self):
         return Event.objects.filter(program=self.program, event_type__is_teacher_type=True).exists()
