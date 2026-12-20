@@ -20,6 +20,8 @@
     .status-full { background-color: #dc3545 !important; border-color: #dc3545 !important; opacity: 0.6; }
     .status-past { background-color: #6c757d !important; border-color: #6c757d !important; opacity: 0.5; }
     .fc-event:focus-visible { outline: 3px solid #000; outline-offset: 2px; }
+    /* The calendar is sized to its hours, so an event ending at midnight mustn't add a scrollbar */
+    #calendar .fc-timegrid-body .fc-scroller, #calendar .fc-scroller:has(.fc-timegrid-body) { overflow-y: hidden !important; }
     #my-signups li { margin-bottom: 4px; }
     .fc-event-title { font-weight: bold; }
 
@@ -142,9 +144,10 @@
             var first = 24, last = 0;
             events.forEach(function(e) {
                 var end = e.end || e.start;
-                first = Math.min(first, e.start.getHours());
                 var endHour = end.getHours() + (end.getMinutes() || end.getSeconds() ? 1 : 0);
-                // An event that ends on a later day runs to the end of the day
+                // An event that ends on a later day runs from its start to midnight, then on from midnight
+                var overnight = end.toDateString() !== e.start.toDateString() && (endHour > 0);
+                first = Math.min(first, overnight ? 0 : e.start.getHours());
                 last = Math.max(last, end.toDateString() !== e.start.toDateString() ? 24 : endHour);
             });
             var pad = function(h) { return (h < 10 ? '0' : '') + h + ':00:00'; };

@@ -194,29 +194,31 @@ class TeacherEventsModule(ProgramModuleObj):
             form = TeacherEventSignupForm(self, request.POST)
             if form.is_valid():
                 data = form.cleaned_data
-                # Replace upcoming sign-ups; sign-ups for events that have started are kept
+                # Replace upcoming sign-ups; sign-ups for events that have started are kept.
+                # Sign-ups are keyed by event ID, since events compare equal by start time alone.
+                now = timezone.now()
                 event_types = EventType.objects.filter(is_teacher_type=True)
-                upcoming = UserAvailability.objects.filter(
+                existing = UserAvailability.objects.filter(
                     user=request.user,
                     event__event_type__in=event_types,
                     event__program=self.program,
-                    event__start__gte=timezone.now(),
-                )
-                previous = {ua.event for ua in upcoming.select_related('event__event_type')}
-                upcoming.delete()
-                chosen = set()
+                ).select_related('event__event_type')
+                previous = {ua.event_id: ua.event for ua in existing}
+                existing.filter(event__start__gte=now).delete()
+                chosen = {}
                 for event_type in event_types:
                     field_name = f'event_type_{event_type.id}'
                     event = data.get(field_name)
                     if event:
-                        chosen.add(event)
-                        ua, created = UserAvailability.objects.get_or_create( user=request.user, event=event, role=self.availability_role())
-                        if created and event_type.is_interview() and event not in previous:
+                        chosen[event.id] = event
+                        UserAvailability.objects.get_or_create( user=request.user, event=event, role=self.availability_role())
+                        if event_type.is_interview() and event.id not in previous:
                             self.notify_directors_of_interview(request.user, event)
-                for event in chosen - previous:
-                    self.email_teacher(request.user, event, signed_up=True)
-                for event in previous - chosen:
-                    self.email_teacher(request.user, event, signed_up=False)
+                for event_id in chosen.keys() - previous.keys():
+                    self.email_teacher(request.user, chosen[event_id], signed_up=True)
+                for event_id in previous.keys() - chosen.keys():
+                    if previous[event_id].start >= now:
+                        self.email_teacher(request.user, previous[event_id], signed_up=False)
                 messages.success(request, 'Your teacher event sign-ups have been saved.')
                 return self.goToCore(tl)
         else:
@@ -292,12 +294,16 @@ class TeacherEventsModule(ProgramModuleObj):
         if event.event_type.is_interview() and UserAvailability.entriesBySlot(event).exclude(user=user).exists():
             return reply('That %s time was just taken; please pick another.' % type_name, 409)
         # One upcoming sign-up per event type: this replaces any other upcoming one of the same type
-        UserAvailability.objects.filter(user=user, event__program=prog, event__event_type=event.event_type,
-                                        event__start__gte=now).delete()
+        replaced = UserAvailability.objects.filter(user=user, event__program=prog, event__event_type=event.event_type,
+                                                   event__start__gte=now).select_related('event__event_type')
+        replaced_events = [ua.event for ua in replaced]
+        replaced.delete()
         UserAvailability.objects.create(user=user, event=event, role=self.availability_role())
         if event.event_type.is_interview():
             self.notify_directors_of_interview(user, event)
         self.email_teacher(user, event, signed_up=True)
+        for old_event in replaced_events:
+            self.email_teacher(user, old_event, signed_up=False)
         return reply('You are signed up for %s. We have emailed you a confirmation.' % event.description)
 
     def isStep(self):

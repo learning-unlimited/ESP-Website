@@ -533,6 +533,41 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertEqual(mail.outbox, [])
         self.assertLessEqual(len(director_emails), 1)
 
+    def test_resaving_form_with_past_signup_sends_no_email(self):
+        past_training = self._sign_up_for_past_training()
+        mail.outbox = []
+        self.client.post(self.module.get_full_path(), data={
+            'event_type_%d' % self.training_type.id: past_training.id,
+            'event_type_%d' % self.interview_type.id: self.interview_event.id,
+        })
+        self.assertEqual(mail.outbox, [])
+
+    def test_switching_between_events_at_same_time_is_confirmed(self):
+        """Events compare equal by start time, so sign-ups must be compared by event ID."""
+        same_time = Event.objects.create(
+            program=self.program, event_type=self.training_type,
+            start=self.training_event.start, end=self.training_event.end,
+            short_description='Training slot 1b', description='Training slot 1b')
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        field = 'event_type_%d' % self.training_type.id
+        self.client.post(self.module.get_full_path(), data={field: self.training_event.id})
+        mail.outbox = []
+        self.client.post(self.module.get_full_path(), data={field: same_time.id})
+        subjects = sorted(m.subject for m in self._teacher_emails())
+        self.assertEqual(len(subjects), 2)
+        self.assertIn('Cancelled Teacher Training: Training slot 1', subjects[0])
+        self.assertIn('Signed up for Teacher Training: Training slot 1b', subjects[1])
+
+    def test_event_action_confirms_replaced_signup(self):
+        training_2 = self._future_event(self.training_type, 8, 'Training slot 2')
+        self._act(self.training_event, 'signup')
+        mail.outbox = []
+        self._act(training_2, 'signup')
+        subjects = sorted(m.subject for m in self._teacher_emails())
+        self.assertEqual(len(subjects), 2)
+        self.assertIn('Cancelled Teacher Training: Training slot 1', subjects[0])
+        self.assertIn('Signed up for Teacher Training: Training slot 2', subjects[1])
+
     # A teacher who already went to a training (now in the past) changes their interview.
 
     def _sign_up_for_past_training(self):
