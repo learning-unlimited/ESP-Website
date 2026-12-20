@@ -593,6 +593,39 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertTrue(any('users_espuser' in q or 'auth_user' in q for q in locks), locks)
         self.assertTrue(any('cal_event' in q for q in locks), locks)
 
+    def _clock_passes_event_start_while_locking(self, event):
+        """Patch the handler's clock to read just before the event starts until a row lock
+        is taken, and just after it once the lock is held (as if the lock had been waited on)."""
+        from django.db.models.query import QuerySet
+        clock = {'now': event.start - datetime.timedelta(minutes=1)}
+        original = QuerySet.select_for_update
+
+        def lock(qs, *args, **kwargs):
+            clock['now'] = event.start + datetime.timedelta(minutes=1)
+            return original(qs, *args, **kwargs)
+        return [patch('esp.program.modules.handlers.teachereventsmodule.timezone.now', lambda: clock['now']),
+                patch.object(QuerySet, 'select_for_update', lock)]
+
+    def test_event_action_rechecks_start_after_locking(self):
+        UserAvailability.objects.create(user=self.teacher, event=self.training_event, role=self.teacher_group)
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        patches = self._clock_passes_event_start_while_locking(self.training_event)
+        with patches[0], patches[1]:
+            response = self._act(self.training_event, 'cancel')
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
+
+    def test_event_signup_keeps_signup_that_starts_while_saving(self):
+        UserAvailability.objects.create(user=self.teacher, event=self.training_event, role=self.teacher_group)
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        patches = self._clock_passes_event_start_while_locking(self.training_event)
+        with patches[0], patches[1]:
+            self.client.post(self.module.get_full_path(), data={
+                'event_type_%d' % self.training_type.id: '',
+                'event_type_%d' % self.interview_type.id: '',
+            })
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
+
     # A teacher who already went to a training (now in the past) changes their interview.
 
     def _sign_up_for_past_training(self):

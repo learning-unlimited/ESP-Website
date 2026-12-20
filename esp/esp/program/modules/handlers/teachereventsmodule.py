@@ -195,7 +195,6 @@ class TeacherEventsModule(ProgramModuleObj):
             form = TeacherEventSignupForm(self, request.POST)
             if form.is_valid():
                 data = form.cleaned_data
-                now = timezone.now()
                 event_types = EventType.objects.filter(is_teacher_type=True)
                 chosen = {}
                 for event_type in event_types:
@@ -206,6 +205,8 @@ class TeacherEventsModule(ProgramModuleObj):
                     # Lock the teacher, then each chosen interview slot, and check the slots again,
                     # so overlapping requests can't double-book a slot or duplicate a sign-up
                     ESPUser.objects.select_for_update().get(pk=request.user.pk)
+                    # Read the clock after waiting for the lock, so an event that started meanwhile is kept
+                    now = timezone.now()
                     taken = []
                     for event_id in sorted(chosen):
                         event, event_type = chosen[event_id]
@@ -305,6 +306,10 @@ class TeacherEventsModule(ProgramModuleObj):
             # teachers taking one interview slot) are handled one at a time
             ESPUser.objects.select_for_update().get(pk=user.pk)
             Event.objects.select_for_update().get(pk=event.pk)
+            # Check again after waiting for the locks, in case the event has started meanwhile
+            now = timezone.now()
+            if event.start < now:
+                return reply('That %s has already started, so your sign-up can no longer be changed.' % type_name, 400)
             mine = UserAvailability.objects.filter(user=user, event=event)
             if action == 'cancel':
                 if not mine.exists():

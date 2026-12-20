@@ -146,7 +146,8 @@
                 var end = e.end || e.start;
                 var endHour = end.getHours() + (end.getMinutes() || end.getSeconds() ? 1 : 0);
                 // An event that ends on a later day runs from its start to midnight, then on from midnight
-                var overnight = end.toDateString() !== e.start.toDateString() && (endHour > 0);
+                var nextMidnight = new Date(e.start.getFullYear(), e.start.getMonth(), e.start.getDate() + 1);
+                var overnight = end > nextMidnight;
                 first = Math.min(first, overnight ? 0 : e.start.getHours());
                 last = Math.max(last, end.toDateString() !== e.start.toDateString() ? 24 : endHour);
             });
@@ -220,6 +221,13 @@
                 headers: {'X-CSRFToken': csrf_token()},
                 body: body
             }).then(function(response) {
+                // Login, teacher and deadline checks answer with a page instead of JSON
+                if ((response.headers.get('Content-Type') || '').indexOf('application/json') === -1) {
+                    if (response.redirected && response.url.indexOf('{{ settings.LOGIN_URL|escapejs }}') !== -1) {
+                        return {ok: false, message: "Your change wasn't saved because you have been logged out. Please log in again and reload this page."};
+                    }
+                    return {ok: false, message: "Your change wasn't saved. Sign-ups for these events may have closed, or you may have been logged out; reload this page to see why."};
+                }
                 return response.json();
             }).then(function(data) {
                 showStatus(data.message, data.ok);
