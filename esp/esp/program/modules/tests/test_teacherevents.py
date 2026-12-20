@@ -37,6 +37,7 @@ import re
 from datetime import timedelta
 
 from django.contrib.auth.models import Group
+from django.core import mail
 from django.utils import timezone
 
 from esp.cal.models import Event, EventType, install as install_cal
@@ -500,6 +501,37 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertEqual(self.client.get(url).status_code, 405)
         self.assertEqual(self.client.post(url, {'event_id': 'x', 'action': 'signup'}).status_code, 404)
         self.assertEqual(self.client.post(url, {'event_id': self.training_event.id, 'action': 'x'}).status_code, 400)
+
+    # Confirmations
+
+    def _teacher_emails(self):
+        return [m for m in mail.outbox if self.teacher.email in ' '.join(m.to)]
+
+    def test_event_action_emails_teacher(self):
+        mail.outbox = []
+        self._act(self.training_event, 'signup')
+        self._act(self.training_event, 'cancel')
+        subjects = [m.subject for m in self._teacher_emails()]
+        self.assertEqual(len(subjects), 2)
+        self.assertIn('Signed up for Teacher Training: Training slot 1', subjects[0])
+        self.assertIn('Cancelled Teacher Training: Training slot 1', subjects[1])
+        self.assertIn('/event_signup', self._teacher_emails()[0].body)
+
+    def test_event_signup_form_confirms_changes_only(self):
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        data = {'event_type_%d' % self.training_type.id: self.training_event.id,
+                'event_type_%d' % self.interview_type.id: self.interview_event.id}
+        mail.outbox = []
+        response = self.client.post(self.module.get_full_path(), data=data, follow=True)
+        self.assertContains(response, 'Your teacher event sign-ups have been saved.')
+        self.assertEqual(len(self._teacher_emails()), 2)
+        director_emails = [m for m in mail.outbox if m not in self._teacher_emails()]
+
+        # Saving the same choices again changes nothing, so nobody is emailed again
+        mail.outbox = []
+        self.client.post(self.module.get_full_path(), data=data)
+        self.assertEqual(mail.outbox, [])
+        self.assertLessEqual(len(director_emails), 1)
 
     # A teacher who already went to a training (now in the past) changes their interview.
 

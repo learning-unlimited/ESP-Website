@@ -42,6 +42,8 @@ from esp.users.models import ESPUser, UserAvailability
 from esp.middleware.threadlocalrequest import get_current_request
 from django.contrib.auth.models import Group
 from django.conf import settings
+from django.contrib import messages
+from django.template.loader import render_to_string
 from django.utils import timezone
 
 class TeacherEventsModule(ProgramModuleObj):
@@ -194,19 +196,28 @@ class TeacherEventsModule(ProgramModuleObj):
                 data = form.cleaned_data
                 # Replace upcoming sign-ups; sign-ups for events that have started are kept
                 event_types = EventType.objects.filter(is_teacher_type=True)
-                UserAvailability.objects.filter(
+                upcoming = UserAvailability.objects.filter(
                     user=request.user,
                     event__event_type__in=event_types,
                     event__program=self.program,
                     event__start__gte=timezone.now(),
-                ).delete()
+                )
+                previous = {ua.event for ua in upcoming.select_related('event__event_type')}
+                upcoming.delete()
+                chosen = set()
                 for event_type in event_types:
                     field_name = f'event_type_{event_type.id}'
                     event = data.get(field_name)
                     if event:
+                        chosen.add(event)
                         ua, created = UserAvailability.objects.get_or_create( user=request.user, event=event, role=self.availability_role())
-                        if created and event_type.is_interview():
+                        if created and event_type.is_interview() and event not in previous:
                             self.notify_directors_of_interview(request.user, event)
+                for event in chosen - previous:
+                    self.email_teacher(request.user, event, signed_up=True)
+                for event in previous - chosen:
+                    self.email_teacher(request.user, event, signed_up=False)
+                messages.success(request, 'Your teacher event sign-ups have been saved.')
                 return self.goToCore(tl)
         else:
             data = {}
@@ -228,6 +239,18 @@ class TeacherEventsModule(ProgramModuleObj):
               f"""Teacher Interview Registration Notification\n--------------------------------- \n\nTeacher: {user.first_name} {user.last_name}\n\nTime: {event_name}\n\n""", \
               f'{self.program.program_type} Registration System <server@{settings.EMAIL_HOST_SENDER}>', \
               [self.program.getDirectorCCEmail()], True, extra_headers = {'Reply-To': user.get_email_sendto_address()})
+
+    def email_teacher(self, user, event, signed_up):
+        """ Email the teacher a confirmation of a sign-up or cancellation. """
+        type_name = event.event_type.description
+        subject = '[%s] %s %s: %s' % (self.program.niceName(), 'Signed up for' if signed_up else 'Cancelled', type_name, event.description)
+        body = render_to_string(self.baseDir() + 'signup_email.txt', {
+            'user': user, 'event': event, 'signed_up': signed_up,
+            'program': self.program, 'DEFAULT_HOST': settings.DEFAULT_HOST,
+        })
+        extra_headers = {'Reply-To': self.program.director_email} if self.program.director_email else {}
+        send_mail(subject, body, f'{self.program.program_type} Registration System <server@{settings.EMAIL_HOST_SENDER}>',
+                  [user.get_email_sendto_address()], True, extra_headers=extra_headers)
 
     @aux_call
     @needs_teacher
@@ -259,7 +282,8 @@ class TeacherEventsModule(ProgramModuleObj):
             if not mine.exists():
                 return reply("You weren't signed up for that %s." % type_name, 400)
             mine.delete()
-            return reply('You are no longer signed up for %s.' % event.description)
+            self.email_teacher(user, event, signed_up=False)
+            return reply('You are no longer signed up for %s. We have emailed you a confirmation.' % event.description)
         if action != 'signup':
             return reply('Unknown action.', 400)
 
@@ -273,7 +297,8 @@ class TeacherEventsModule(ProgramModuleObj):
         UserAvailability.objects.create(user=user, event=event, role=self.availability_role())
         if event.event_type.is_interview():
             self.notify_directors_of_interview(user, event)
-        return reply('You are signed up for %s.' % event.description)
+        self.email_teacher(user, event, signed_up=True)
+        return reply('You are signed up for %s. We have emailed you a confirmation.' % event.description)
 
     def isStep(self):
         return Event.objects.filter(program=self.program, event_type__is_teacher_type=True).exists()
