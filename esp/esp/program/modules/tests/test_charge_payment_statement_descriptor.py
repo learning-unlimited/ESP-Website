@@ -183,3 +183,4 @@ class ChargePaymentStatementDescriptorTest(TestCase):
         content = self.last_response.content.decode()
         self.assertIn('SPLASH LEARNING UNLIMT', content)
         self.assertNotIn(mock_create.call_args.kwargs['statement_descriptor'], content)
+        self.assertNotIn('Learning Unlimited, Inc.', content)
