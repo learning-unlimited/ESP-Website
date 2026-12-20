@@ -54,6 +54,8 @@
         var calendar = new FullCalendar.Calendar(calendarEl, {
             // Switch to day view on narrow screens automatically
             initialView: isMobile ? 'timeGridDay' : 'timeGridWeek',
+            // Grow to fit the hours shown (set from the events below) instead of scrolling inside the calendar
+            height: 'auto',
             headerToolbar: isMobile ? {
                 left: 'prevEvent,nextEvent',
                 center: 'title',
@@ -95,6 +97,7 @@
             // After all events load, auto-jump to the nearest upcoming event.
             // Guard: skip empty-array calls that fire before the async fetch completes.
             eventsSet: function(events) {
+                fitHoursToEvents(events);
                 if (initialNavDone || events.length === 0) return;
                 initialNavDone = true;
 
@@ -132,6 +135,23 @@
                 openDetails(info.event);
             }
         });
+
+        // Show every hour that has an event, with an hour either side, so no event is out of view
+        function fitHoursToEvents(events) {
+            if (!events.length) return;
+            var first = 24, last = 0;
+            events.forEach(function(e) {
+                var end = e.end || e.start;
+                first = Math.min(first, e.start.getHours());
+                var endHour = end.getHours() + (end.getMinutes() || end.getSeconds() ? 1 : 0);
+                // An event that ends on a later day runs to the end of the day
+                last = Math.max(last, end.toDateString() !== e.start.toDateString() ? 24 : endHour);
+            });
+            var pad = function(h) { return (h < 10 ? '0' : '') + h + ':00:00'; };
+            var min = pad(Math.max(0, first - 1)), max = pad(Math.min(24, last + 1));
+            if (calendar.getOption('slotMinTime') !== min) calendar.setOption('slotMinTime', min);
+            if (calendar.getOption('slotMaxTime') !== max) calendar.setOption('slotMaxTime', max);
+        }
 
         var actionUrl = '/teach/{{ prog.getUrlBase }}/event_action';
         var modalEl = document.getElementById('event-modal');
