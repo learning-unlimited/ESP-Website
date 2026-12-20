@@ -50,7 +50,7 @@ Write some code!
 (the server will automatically reload when you save changes to Python files, but you might need to refresh the page in your browser to see changes to HTML/CSS/JS files).
 Test your code!
 
-Look at what you've changed (``git status`` and/or ``git diff``), and then run ``git commit -a -m``, and type a commit message (see `<https://tbaggery.com/2008/04/19/a-note-about-git-commit-messages.html>` for good commit message style), like so: ::
+Look at what you've changed (``git status`` and/or ``git diff``), and then run ``git commit -a -m``, and type a commit message (see `<https://tbaggery.com/2008/04/19/a-note-about-git-commit-messages.html>`_ for good commit message style), like so: ::
 
   git commit -a -m "Hello world"
 
