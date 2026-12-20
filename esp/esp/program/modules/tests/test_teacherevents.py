@@ -33,6 +33,7 @@ Learning Unlimited, Inc.
 """
 
 import datetime
+import re
 from datetime import timedelta
 
 from django.contrib.auth.models import Group
@@ -427,6 +428,88 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         Event.objects.filter(program=other_program).delete()
         other_module.delete()
         other_program.delete()
+
+    # A teacher who already went to a training (now in the past) changes their interview.
+
+    def _sign_up_for_past_training(self):
+        start = datetime.datetime.now() - datetime.timedelta(days=2)
+        past_training = Event.objects.create(
+            program=self.program,
+            event_type=self.training_type,
+            start=start,
+            end=start + datetime.timedelta(hours=1),
+            short_description='Past training',
+            description='Past training',
+        )
+        for event in (past_training, self.interview_event):
+            UserAvailability.objects.create(user=self.teacher, event=event, role=self.teacher_group)
+        self.assertTrue(self.module.isCompleted(self.teacher))
+        self.assertTrue(
+            self.client.login(username=self.teacher.username, password='password'),
+        )
+        return past_training
+
+    def _new_interview_slot(self):
+        start = datetime.datetime.now() + datetime.timedelta(days=9)
+        return Event.objects.create(
+            program=self.program,
+            event_type=self.interview_type,
+            start=start,
+            end=start + datetime.timedelta(hours=1),
+            short_description='Interview slot 2',
+            description='Interview slot 2',
+        )
+
+    def _submitted_values(self, content):
+        """The values a browser submits for each event type's select: the
+        selected option's value, or '' (the blank option) if none is selected."""
+        values = {}
+        for name, options in re.findall(r'<select name="(event_type_\d+)"[^>]*>(.*?)</select>', content, re.S):
+            selected = re.search(r'<option value="([^"]*)"[^>]*\bselected\b', options)
+            values[name] = selected.group(1) if selected else ''
+        return values
+
+    def test_event_signup_form_offers_past_training_signup(self):
+        """The form must be able to carry the teacher's existing past training
+        sign-up, or saving it drops that sign-up."""
+        past_training = self._sign_up_for_past_training()
+        content = self.client.get(self.module.get_full_path()).content.decode()
+        field = 'event_type_%d' % self.training_type.id
+        self.assertEqual(self._submitted_values(content).get(field), str(past_training.id))
+
+    def test_changing_interview_keeps_past_training_signup(self):
+        """Resubmitting the form as a browser would, with only the interview
+        changed, keeps the past training sign-up and the step completed."""
+        past_training = self._sign_up_for_past_training()
+        new_interview = self._new_interview_slot()
+        content = self.client.get(self.module.get_full_path()).content.decode()
+        post_data = self._submitted_values(content)
+        post_data['event_type_%d' % self.interview_type.id] = new_interview.id
+
+        response = self.client.post(self.module.get_full_path(), data=post_data)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=new_interview).exists())
+        self.assertTrue(
+            UserAvailability.objects.filter(user=self.teacher, event=past_training).exists(),
+            "The past training sign-up should be kept when only the interview changes",
+        )
+        self.assertTrue(self.module.isCompleted(self.teacher))
+
+    def test_resubmitting_past_training_signup_is_accepted(self):
+        """Posting the existing past training sign-up back (as the calendar's
+        hidden form would, if it carried it) is saved rather than rejected."""
+        past_training = self._sign_up_for_past_training()
+        new_interview = self._new_interview_slot()
+
+        response = self.client.post(self.module.get_full_path(), data={
+            'event_type_%d' % self.training_type.id: past_training.id,
+            'event_type_%d' % self.interview_type.id: new_interview.id,
+        })
+
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=past_training).exists())
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=new_interview).exists())
 
 
 class TeacherEventsCalendarDataTest(ProgramFrameworkTest):
