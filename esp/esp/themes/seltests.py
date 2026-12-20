@@ -149,6 +149,11 @@ class ThemeEditorContrastWarningTest(SeleniumTestCase):
         self.set_color('sidebarBackground', '#0088cc')
         self.assertEqual(self.warning_for('sidebarActive'), '')
         self.set_color('sidebarBackground', '#000000')
+        #   An edited active background then sits behind the link colours.
+        self.set_color('sidebarActiveBackground', '#fefefe')
+        self.assertIn('Contrast with Active Background is', self.warning_for('sidebarLinkHover'))
+        self.set_color('sidebarActiveBackground', '#ffffff')
+        self.assertNotIn('Active Background', self.warning_for('sidebarLinkHover'))
         self.set_color('sidebarActive', '#111111')
         self.assertIn('Contrast with Background is', self.warning_for('sidebarActive'))
         self.set_color('sidebarBackground', '#ffffff')

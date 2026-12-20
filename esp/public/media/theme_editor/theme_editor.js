@@ -157,7 +157,8 @@ function contrastPairs() {
         }],
         //  floaty's page titles.
         ['titleColor', 'contentTitleBackground', 'scss'],
-        ['sidebarActive', 'sidebarActiveBackground', drawn('sidebarActiveBackground')],
+        //  barebones' active link is checked below.
+        ['sidebarActive', 'sidebarActiveBackground', function () { return theme !== 'barebones'; }],
         ['sidebarLinkHover', 'sidebarHover', drawn('sidebarHover')]
     ];
     //  Other themes use these navbar fields for borders or backgrounds, not text.
@@ -187,9 +188,18 @@ function contrastPairs() {
             ['sidebarHeader', 'sidebarBackground'], ['sidebarLink', 'sidebarBackground'],
             ['sidebarLinkHover', 'sidebarBackground', undrawn('sidebarHover')],
             //  The active link takes its own colour only once that is edited; until then it uses
-            //  the link colours checked above.
+            //  the link colours.
             ['sidebarActive', 'sidebarBackground', function () {
                 return activeEdited() && undrawn('sidebarActiveBackground')();
+            }],
+            ['sidebarActive', 'sidebarActiveBackground', function () {
+                return activeEdited() && drawn('sidebarActiveBackground')();
+            }],
+            ['sidebarLink', 'sidebarActiveBackground', function () {
+                return !activeEdited() && drawn('sidebarActiveBackground')();
+            }],
+            ['sidebarLinkHover', 'sidebarActiveBackground', function () {
+                return !activeEdited() && drawn('sidebarActiveBackground')();
             }],
             //  A hovered active link keeps its text colour on the hover background.
             ['sidebarActive', 'sidebarHover', function () {
