@@ -68,31 +68,25 @@ class TeacherEventsModule(ProgramModuleObj):
 
         data = []
 
-        # Get exact teacher event type objects to avoid fragile string matching
-        teacher_types = EventType.teacher_event_types()
-        interview_type = teacher_types.get('interview')
-        training_type = teacher_types.get('training')
-
-        # Collect teacher events for this program (including past events)
+        # Collect events of every teacher event type for this program (including past events)
         all_events = Event.objects.filter(
             program=prog,
-            event_type__in=[t for t in (interview_type, training_type) if t is not None]
-        ).order_by('start')
+            event_type__is_teacher_type=True,
+        ).select_related('event_type').order_by('start')
 
         now = timezone.now()
         for event in all_events:
             entries = UserAvailability.entriesBySlot(event)
             is_mine = entries.filter(user=user).exists()
 
-            # Determine category and full status heavily relying on actual EventType objects
-            if interview_type and event.event_type.id == interview_type.id:
+            if event.event_type.is_interview():
                 category = 'interview'
                 # Interview slots are single-occupancy
                 other_entries = entries.exclude(user=user)
                 is_full = other_entries.exists()
             else:
                 category = 'training'
-                # Training slots allow multiple signups
+                # Training and other teacher event slots allow multiple signups
                 is_full = False
             is_past = event.start < now
 
@@ -110,7 +104,8 @@ class TeacherEventsModule(ProgramModuleObj):
                 color = '#3788d8'  # Blue
 
             detail = (event.description or event.name or '').strip()
-            title = ('%s: %s' % (category.capitalize(), detail)) if detail else category.capitalize()
+            type_name = event.event_type.description
+            title = ('%s: %s' % (type_name, detail)) if detail else type_name
             data.append({
                 'id': event.id,
                 'title': title,
@@ -211,7 +206,7 @@ class TeacherEventsModule(ProgramModuleObj):
                     if event:
                         ua, created = UserAvailability.objects.get_or_create( user=request.user, event=event, role=self.availability_role())
                         # Send the directors an email
-                        if self.program.director_email and created and 'interview' in event_type.description.lower():
+                        if self.program.director_email and created and event_type.is_interview():
                             event_name = event.description
                             send_mail('['+self.program.niceName()+'] Teacher Interview for ' + request.user.first_name + ' ' + request.user.last_name + ': ' + event_name, \
                                   f"""Teacher Interview Registration Notification\n--------------------------------- \n\nTeacher: {request.user.first_name} {request.user.last_name}\n\nTime: {event_name}\n\n""", \

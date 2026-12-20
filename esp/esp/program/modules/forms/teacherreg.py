@@ -377,7 +377,7 @@ class TeacherEventSignupForm(FormWithRequiredCss):
             field_name = 'event_type_%d' % event_type.id
             times = module.getTimes(event_type)
             if times.count() > 0:
-                is_interview = 'interview' in event_type.description.lower()
+                is_interview = event_type.is_interview()
                 # The teacher's own sign-ups stay choosable even once they've started, so resaving keeps them
                 choices = [ (x.id, x.description) for x in times if self._slot_is_mine(x) or (self._slot_is_available(x) if is_interview else not self._slot_too_late(x)) ]
                 self.fields[field_name] = forms.ChoiceField(
@@ -418,7 +418,7 @@ class TeacherEventSignupForm(FormWithRequiredCss):
                 cleaned_data[field_name] = None
                 continue
 
-            is_interview = 'interview' in event_type.description.lower()
+            is_interview = event_type.is_interview()
             if is_interview and not self._slot_is_available(event):
                 self.add_error(field_name, 'That time is taken; please select a different one.')
                 cleaned_data[field_name] = None

@@ -685,3 +685,42 @@ class TeacherEventsCalendarDataTest(ProgramFrameworkTest):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data, [])
+
+    def _custom_event(self, description, days):
+        event_type = EventType.objects.create(description=description, is_teacher_type=True)
+        now = timezone.now()
+        event = Event.objects.create(
+            name=description,
+            start=now + timedelta(days=days),
+            end=now + timedelta(days=days, hours=1),
+            short_description=description,
+            description='Session 1',
+            event_type=event_type,
+            program=self.program,
+        )
+        return event_type, event
+
+    def test_calendar_data_includes_other_teacher_event_types(self):
+        """Teacher event types beyond interviews and trainings are shown, titled with their type."""
+        self.client.login(username=self.teacher.username, password='password')
+        orientation_type, orientation = self._custom_event('Teacher Orientation', 4)
+
+        items_by_id = {item['id']: item for item in self.client.get(self._url()).json()}
+
+        self.assertIn(orientation.id, items_by_id)
+        self.assertEqual(items_by_id[orientation.id]['title'], 'Teacher Orientation: Session 1')
+        self.assertEqual(items_by_id[orientation.id]['extendedProps']['event_type_id'], orientation_type.id)
+        self.assertEqual(items_by_id[orientation.id]['extendedProps']['status'], 'available')
+
+    def test_calendar_data_treats_interview_like_types_as_single_signup(self):
+        """Any interview type is single-occupancy in the calendar, as in the sign-up form."""
+        self.client.login(username=self.teacher.username, password='password')
+        interview_type, follow_up = self._custom_event('Follow-up Interview', 5)
+        UserAvailability.objects.create(user=self.teachers[1], event=follow_up,
+                                        role=self.te_module.availability_role())
+
+        item = next(i for i in self.client.get(self._url()).json() if i['id'] == follow_up.id)
+
+        self.assertTrue(interview_type.is_interview())
+        self.assertEqual(item['extendedProps']['category'], 'interview')
+        self.assertEqual(item['extendedProps']['status'], 'full')

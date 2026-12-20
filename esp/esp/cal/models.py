@@ -57,6 +57,10 @@ class EventType(models.Model):
     get_from_desc.depend_on_model('cal.EventType')
     get_from_desc = classmethod(get_from_desc)
 
+    def is_interview(self):
+        """ Interview-type teacher events hold one teacher per time slot. """
+        return 'interview' in self.description.lower()
+
     @classmethod
     def teacher_event_types(cls):
         return {
