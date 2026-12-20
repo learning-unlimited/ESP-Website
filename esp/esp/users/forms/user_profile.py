@@ -193,6 +193,7 @@ class StudentInfoForm(FormUnrestrictedOtherUser):
 
         current_year = datetime.now().year
         self.fields['dob'].widget = SplitDateWidget(
+            attrs=self.fields['dob'].widget.attrs.copy(),
             min_year=current_year - 20,
             max_year=current_year - 10,
         )
