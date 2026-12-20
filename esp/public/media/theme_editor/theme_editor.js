@@ -133,14 +133,7 @@ function contrastPairs() {
     var theme = $j('#theme_editor_accordion').data('theme');
     //  Page text sits on the content frame in the themes that have one.
     var surface = colorField('contentBackground').length ? 'contentBackground' : 'bodyBackground';
-    //  barebones draws a sidebar item background only once it is edited; until then the item's
-    //  text sits on the sidebar background.  These say whether that background is drawn.
-    var drawn = function (name) {
-        return function () { return theme !== 'barebones' || colorFieldChanged(colorField(name)); };
-    };
-    var undrawn = function (name) {
-        return function () { return !colorFieldChanged(colorField(name)); };
-    };
+    var notBarebones = function () { return theme !== 'barebones'; };
     var pairs = [
         ['textColor', surface], ['headingsColor', surface],
         ['linkColor', surface], ['linkColorHover', surface],
@@ -157,9 +150,9 @@ function contrastPairs() {
         }],
         //  floaty's page titles.
         ['titleColor', 'contentTitleBackground', 'scss'],
-        //  barebones' active link is checked below.
-        ['sidebarActive', 'sidebarActiveBackground', function () { return theme !== 'barebones'; }],
-        ['sidebarLinkHover', 'sidebarHover', drawn('sidebarHover')]
+        //  barebones' sidebar links are checked below.
+        ['sidebarActive', 'sidebarActiveBackground', notBarebones],
+        ['sidebarLinkHover', 'sidebarHover', notBarebones]
     ];
     //  Other themes use these navbar fields for borders or backgrounds, not text.
     if (theme === 'bigpicture') {
@@ -176,36 +169,32 @@ function contrastPairs() {
         var highlightEdited = function () {
             return colorFieldChanged(colorField('navbarBackgroundHighlight'));
         };
-        var activeEdited = function () {
-            return colorFieldChanged(colorField('sidebarActive'));
-        };
         pairs = pairs.concat([
             ['navbarText', 'navbarBackground'], ['navbarLinkColor', 'navbarBackground'],
             ['navbarLinkColorHover', 'navbarBackground'],
             ['navbarText', 'navbarBackgroundHighlight', highlightEdited],
             ['navbarLinkColor', 'navbarBackgroundHighlight', highlightEdited],
             ['navbarLinkColorHover', 'navbarBackgroundHighlight', highlightEdited],
-            ['sidebarHeader', 'sidebarBackground'], ['sidebarLink', 'sidebarBackground'],
-            ['sidebarLinkHover', 'sidebarBackground', undrawn('sidebarHover')],
-            //  The active link takes its own colour only once that is edited; until then it uses
-            //  the link colours.
-            ['sidebarActive', 'sidebarBackground', function () {
-                return activeEdited() && undrawn('sidebarActiveBackground')();
-            }],
-            ['sidebarActive', 'sidebarActiveBackground', function () {
-                return activeEdited() && drawn('sidebarActiveBackground')();
-            }],
-            ['sidebarLink', 'sidebarActiveBackground', function () {
-                return !activeEdited() && drawn('sidebarActiveBackground')();
-            }],
-            ['sidebarLinkHover', 'sidebarActiveBackground', function () {
-                return !activeEdited() && drawn('sidebarActiveBackground')();
-            }],
-            //  A hovered active link keeps its text colour on the hover background.
-            ['sidebarActive', 'sidebarHover', function () {
-                return activeEdited() && drawn('sidebarHover')() && undrawn('sidebarActiveBackground')();
-            }]
+            ['sidebarHeader', 'sidebarBackground']
         ]);
+        //  barebones applies each sidebar link colour only once it is edited, so pair the colours
+        //  the sidebar's links actually render in: plain, hovered, active, and hovered active.
+        var edited = function (name) { return colorFieldChanged(colorField(name)); };
+        var hoverText = edited('sidebarLinkHover') ? 'sidebarLinkHover' : 'sidebarLink';
+        var hoverBg = edited('sidebarHover') ? 'sidebarHover' : 'sidebarBackground';
+        var activeEdited = edited('sidebarActive'), activeBgEdited = edited('sidebarActiveBackground');
+        $j.each([
+            ['sidebarLink', 'sidebarBackground'],
+            [hoverText, hoverBg],
+            [activeEdited ? 'sidebarActive' : 'sidebarLink',
+             activeBgEdited ? 'sidebarActiveBackground' : 'sidebarBackground'],
+            [activeEdited ? 'sidebarActive' : hoverText,
+             activeBgEdited ? 'sidebarActiveBackground' : hoverBg]
+        ], function (i, pair) {
+            if (!pairs.some(function (p) { return p[0] === pair[0] && p[1] === pair[1] && !p[2]; })) {
+                pairs.push(pair);
+            }
+        });
     }
     if (theme === 'bigpicture' || theme === 'circles') {
         pairs = pairs.concat([
