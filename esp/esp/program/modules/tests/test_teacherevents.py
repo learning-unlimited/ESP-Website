@@ -38,11 +38,15 @@ from datetime import timedelta
 
 from django.contrib.auth.models import Group
 from django.core import mail
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from unittest.mock import patch
 from django.utils import timezone
 
 from esp.cal.models import Event, EventType, install as install_cal
 from esp.program.models import Program
 from esp.program.modules.base import ProgramModule, ProgramModuleObj
+from esp.program.modules.forms.teacherreg import TeacherEventSignupForm
 from esp.program.modules.handlers.teachereventsmodule import TeacherEventsModule
 from esp.program.tests import ProgramFrameworkTest
 from esp.users.models import UserAvailability
@@ -567,6 +571,27 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertEqual(len(subjects), 2)
         self.assertIn('Cancelled Teacher Training: Training slot 1', subjects[0])
         self.assertIn('Signed up for Teacher Training: Training slot 2', subjects[1])
+
+    # Overlapping requests
+
+    def test_event_signup_rechecks_interview_slot_when_saving(self):
+        """If another teacher takes the interview slot after the form was validated,
+        saving refuses it instead of double-booking the slot."""
+        UserAvailability.objects.create(user=self.teacher2, event=self.interview_event, role=self.teacher_group)
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        with patch.object(TeacherEventSignupForm, '_slot_is_available', return_value=True):
+            response = self.client.post(self.module.get_full_path(), data={
+                'event_type_%d' % self.interview_type.id: self.interview_event.id,
+            })
+        self.assertContains(response, 'That time is taken; please select a different one.')
+        self.assertFalse(UserAvailability.objects.filter(user=self.teacher, event=self.interview_event).exists())
+
+    def test_event_action_locks_teacher_and_event(self):
+        with CaptureQueriesContext(connection) as queries:
+            self._act(self.interview_event, 'signup')
+        locks = [q['sql'] for q in queries.captured_queries if 'FOR UPDATE' in q['sql']]
+        self.assertTrue(any('users_espuser' in q or 'auth_user' in q for q in locks), locks)
+        self.assertTrue(any('cal_event' in q for q in locks), locks)
 
     # A teacher who already went to a training (now in the past) changes their interview.
 

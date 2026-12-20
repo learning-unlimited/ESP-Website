@@ -210,6 +210,9 @@
         }
 
         function act(action) {
+            var buttons = [document.getElementById('event-signup-btn'), document.getElementById('event-cancel-btn')];
+            // Disable the buttons until the request finishes, so a double click sends one request
+            buttons.forEach(function(b) { b.disabled = true; });
             var body = new URLSearchParams({event_id: currentEventId, action: action});
             fetch(actionUrl, {
                 method: 'POST',
@@ -223,6 +226,7 @@
             }).catch(function() {
                 showStatus('Something went wrong, and your change may not have been saved. Please reload the page and try again.', false);
             }).finally(function() {
+                buttons.forEach(function(b) { b.disabled = false; });
                 modal.hide();
                 calendar.refetchEvents();
             });

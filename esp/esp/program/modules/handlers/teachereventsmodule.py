@@ -41,6 +41,7 @@ from esp.cal.models import Event, EventType
 from esp.users.models import ESPUser, UserAvailability
 from esp.middleware.threadlocalrequest import get_current_request
 from django.contrib.auth.models import Group
+from django.db import transaction
 from django.conf import settings
 from django.contrib import messages
 from django.template.loader import render_to_string
@@ -194,33 +195,49 @@ class TeacherEventsModule(ProgramModuleObj):
             form = TeacherEventSignupForm(self, request.POST)
             if form.is_valid():
                 data = form.cleaned_data
-                # Replace upcoming sign-ups; sign-ups for events that have started are kept.
-                # Sign-ups are keyed by event ID, since events compare equal by start time alone.
                 now = timezone.now()
                 event_types = EventType.objects.filter(is_teacher_type=True)
-                existing = UserAvailability.objects.filter(
-                    user=request.user,
-                    event__event_type__in=event_types,
-                    event__program=self.program,
-                ).select_related('event__event_type')
-                previous = {ua.event_id: ua.event for ua in existing}
-                existing.filter(event__start__gte=now).delete()
                 chosen = {}
                 for event_type in event_types:
-                    field_name = f'event_type_{event_type.id}'
-                    event = data.get(field_name)
+                    event = data.get(f'event_type_{event_type.id}')
                     if event:
-                        chosen[event.id] = event
-                        UserAvailability.objects.get_or_create( user=request.user, event=event, role=self.availability_role())
-                        if event_type.is_interview() and event.id not in previous:
+                        chosen[event.id] = (event, event_type)
+                with transaction.atomic():
+                    # Lock the teacher, then each chosen interview slot, and check the slots again,
+                    # so overlapping requests can't double-book a slot or duplicate a sign-up
+                    ESPUser.objects.select_for_update().get(pk=request.user.pk)
+                    taken = []
+                    for event_id in sorted(chosen):
+                        event, event_type = chosen[event_id]
+                        if event_type.is_interview():
+                            Event.objects.select_for_update().get(pk=event_id)
+                            if UserAvailability.entriesBySlot(event).exclude(user=request.user).exists():
+                                taken.append(event_type)
+                    if not taken:
+                        # Replace upcoming sign-ups; sign-ups for events that have started are kept.
+                        # Sign-ups are keyed by event ID, since events compare equal by start time alone.
+                        existing = UserAvailability.objects.filter(
+                            user=request.user,
+                            event__event_type__in=event_types,
+                            event__program=self.program,
+                        ).select_related('event__event_type')
+                        previous = {ua.event_id: ua.event for ua in existing}
+                        existing.filter(event__start__gte=now).delete()
+                        for event, event_type in chosen.values():
+                            UserAvailability.objects.get_or_create( user=request.user, event=event, role=self.availability_role())
+                for event_type in taken:
+                    form.add_error(f'event_type_{event_type.id}', 'That time is taken; please select a different one.')
+                if not taken:
+                    for event_id in chosen.keys() - previous.keys():
+                        event, event_type = chosen[event_id]
+                        if event_type.is_interview():
                             self.notify_directors_of_interview(request.user, event)
-                for event_id in chosen.keys() - previous.keys():
-                    self.email_teacher(request.user, chosen[event_id], signed_up=True)
-                for event_id in previous.keys() - chosen.keys():
-                    if previous[event_id].start >= now:
-                        self.email_teacher(request.user, previous[event_id], signed_up=False)
-                messages.success(request, 'Your teacher event sign-ups have been saved.')
-                return self.goToCore(tl)
+                        self.email_teacher(request.user, event, signed_up=True)
+                    for event_id in previous.keys() - chosen.keys():
+                        if previous[event_id].start >= now:
+                            self.email_teacher(request.user, previous[event_id], signed_up=False)
+                    messages.success(request, 'Your teacher event sign-ups have been saved.')
+                    return self.goToCore(tl)
         else:
             data = {}
             entries = self.entriesByTeacher(request.user)
@@ -275,35 +292,46 @@ class TeacherEventsModule(ProgramModuleObj):
         user = request.user
         now = timezone.now()
         type_name = event.event_type.description.lower()
-        mine = UserAvailability.objects.filter(user=user, event=event)
         if event.start < now:
             return reply('That %s has already started, so your sign-up can no longer be changed.' % type_name, 400)
 
         action = request.POST.get('action')
-        if action == 'cancel':
-            if not mine.exists():
-                return reply("You weren't signed up for that %s." % type_name, 400)
-            mine.delete()
-            self.email_teacher(user, event, signed_up=False)
-            return reply('You are no longer signed up for %s. We have emailed you a confirmation.' % event.description)
-        if action != 'signup':
+        if action not in ('signup', 'cancel'):
             return reply('Unknown action.', 400)
 
-        if mine.exists():
-            return reply('You are already signed up for %s.' % event.description)
-        if event.event_type.is_interview() and UserAvailability.entriesBySlot(event).exclude(user=user).exists():
-            return reply('That %s time was just taken; please pick another.' % type_name, 409)
-        # One upcoming sign-up per event type: this replaces any other upcoming one of the same type
-        replaced = UserAvailability.objects.filter(user=user, event__program=prog, event__event_type=event.event_type,
-                                                   event__start__gte=now).select_related('event__event_type')
-        replaced_events = [ua.event for ua in replaced]
-        replaced.delete()
-        UserAvailability.objects.create(user=user, event=event, role=self.availability_role())
-        if event.event_type.is_interview():
+        signed_up, cancelled = [], []
+        with transaction.atomic():
+            # Lock the teacher, then the event, so overlapping requests (a double click, or two
+            # teachers taking one interview slot) are handled one at a time
+            ESPUser.objects.select_for_update().get(pk=user.pk)
+            Event.objects.select_for_update().get(pk=event.pk)
+            mine = UserAvailability.objects.filter(user=user, event=event)
+            if action == 'cancel':
+                if not mine.exists():
+                    return reply("You weren't signed up for that %s." % type_name, 400)
+                mine.delete()
+                cancelled.append(event)
+            else:
+                if mine.exists():
+                    return reply('You are already signed up for %s.' % event.description)
+                if event.event_type.is_interview() and UserAvailability.entriesBySlot(event).exclude(user=user).exists():
+                    return reply('That %s time was just taken; please pick another.' % type_name, 409)
+                # One upcoming sign-up per event type: this replaces any other upcoming one of the same type
+                replaced = UserAvailability.objects.filter(user=user, event__program=prog, event__event_type=event.event_type,
+                                                           event__start__gte=now).select_related('event__event_type')
+                cancelled.extend(ua.event for ua in replaced)
+                replaced.delete()
+                UserAvailability.objects.create(user=user, event=event, role=self.availability_role())
+                signed_up.append(event)
+
+        if signed_up and event.event_type.is_interview():
             self.notify_directors_of_interview(user, event)
-        self.email_teacher(user, event, signed_up=True)
-        for old_event in replaced_events:
-            self.email_teacher(user, old_event, signed_up=False)
+        for signed_up_event in signed_up:
+            self.email_teacher(user, signed_up_event, signed_up=True)
+        for cancelled_event in cancelled:
+            self.email_teacher(user, cancelled_event, signed_up=False)
+        if action == 'cancel':
+            return reply('You are no longer signed up for %s. We have emailed you a confirmation.' % event.description)
         return reply('You are signed up for %s. We have emailed you a confirmation.' % event.description)
 
     def isStep(self):
