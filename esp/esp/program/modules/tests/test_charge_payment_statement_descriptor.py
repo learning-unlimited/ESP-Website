@@ -174,13 +174,12 @@ class ChargePaymentStatementDescriptorTest(TestCase):
         description = mock_create.call_args.kwargs['description']
         self.assertIn('MIT, Inc. ESP*', description)
 
-    def test_sanitized_statement_descriptor_is_reused_in_success_context(self):
-        """The sanitized statement descriptor sent to Stripe must also be
-        used in the success page context, while description retains the original name."""
+    def test_success_page_shows_lu_statement_text(self):
+        """All charges go through the LU Stripe account, so the success page
+        names the LU statement text rather than the group name sent to Stripe."""
         mock_create = self._call_charge_payment('Learning Unlimited, Inc.')
         mock_create.assert_called_once()
-        descriptor = mock_create.call_args.kwargs['statement_descriptor']
-        self.assertEqual(descriptor, 'Learning Unlimited Inc')
-        self.assertEqual(self.last_response.context_data['statement_descriptor'], descriptor)
-        description = mock_create.call_args.kwargs['description']
-        self.assertIn('Learning Unlimited, Inc.', description)
+        self.last_response.render()
+        content = self.last_response.content.decode()
+        self.assertIn('SPLASH LEARNING UNLIMT', content)
+        self.assertNotIn(mock_create.call_args.kwargs['statement_descriptor'], content)
