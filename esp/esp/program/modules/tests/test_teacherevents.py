@@ -429,6 +429,21 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         other_module.delete()
         other_program.delete()
 
+    def test_event_signup_errors_are_shown(self):
+        """A rejected selection (here, an interview slot another teacher took)
+        is reported on the page, outside the hidden form."""
+        UserAvailability.objects.create(user=self.teacher2, event=self.interview_event, role=self.teacher_group)
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        response = self.client.post(self.module.get_full_path(), data={
+            'event_type_%d' % self.interview_type.id: self.interview_event.id,
+        })
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        alert = re.search(r'<div class="alert alert-danger" role="alert" id="signup-errors">(.*?)</div>', content, re.S)
+        self.assertIsNotNone(alert, "Expected a visible error message")
+        self.assertIn('That teacher interview time is no longer available', alert.group(1))
+        self.assertFalse(UserAvailability.objects.filter(user=self.teacher, event=self.interview_event).exists())
+
     # A teacher who already went to a training (now in the past) changes their interview.
 
     def _sign_up_for_past_training(self):

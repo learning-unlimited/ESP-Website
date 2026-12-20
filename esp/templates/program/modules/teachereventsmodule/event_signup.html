@@ -155,6 +155,15 @@
 <div id="program_form">
     {% render_inline_program_qsd prog "teach:eventsignupheader" %}
     <p>Please select your preferred timeslots from the calendar below.</p>
+    {% if form.errors %}
+    <div class="alert alert-danger" role="alert" id="signup-errors">
+        <p>Your selection wasn't saved:</p>
+        <ul>
+            {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+            {% for field in form %}{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}{% endfor %}
+        </ul>
+    </div>
+    {% endif %}
 
     <div id='calendar'></div>
 

@@ -384,7 +384,8 @@ class TeacherEventSignupForm(FormWithRequiredCss):
                     label=event_type.description,
                     choices=choices,
                     required=False,
-                    widget=BlankSelectWidget(blank_choice=('', 'Pick a %s...' % event_type.description.lower()))
+                    widget=BlankSelectWidget(blank_choice=('', 'Pick a %s...' % event_type.description.lower())),
+                    error_messages={'invalid_choice': 'That %s time is no longer available; please pick another.' % event_type.description.lower()},
                 )
             else:
                 self.fields[field_name] = forms.ChoiceField(required=False, widget=forms.HiddenInput())
