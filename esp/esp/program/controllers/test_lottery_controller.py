@@ -499,3 +499,28 @@ class LotteryStudentLotteryTest(LotteryTestBase):
         self._select([], individually=[])
         with self.assertRaises(LotteryException):
             self._make_controller()
+
+    def test_saving_drops_assignments_of_students_the_student_lottery_didnt_select(self):
+        """Assignments generated before the student lottery ran can't enroll the students it left out."""
+        before = self._make_controller()
+        before.compute_assignments()
+        data = before.export_assignments()
+        self._select(self.students[:4], individually=[])
+        after = self._make_controller()
+        after.import_assignments(data)
+        self.assertLessEqual(set(after.student_ids.astype(int)), {s.id for s in self.students[:4]})
+        after.save_assignments(try_mailman=False)
+        enrolled = set(StudentRegistration.valid_objects().filter(
+            relationship=self.enrolled_rt, section__parent_class__parent_program=self.program,
+        ).values_list('user_id', flat=True))
+        self.assertLessEqual(enrolled, {s.id for s in self.students[:4]})
+
+    def test_selected_students_without_grades_dont_break_the_lottery(self):
+        self._select(self.students[:2], individually=[])
+        StudentInfo.objects.filter(user__in=self.students[:2]).update(graduation_year=None)
+        self._make_controller().compute_assignments()
+
+    def test_global_administrators_take_part(self):
+        Permission.objects.create(user=self.students[5], permission_type='Administer', program=None)
+        self._select(self.students[:2], individually=[])
+        self.assertIn(self.students[5].id, self._make_controller().lotteried_students)

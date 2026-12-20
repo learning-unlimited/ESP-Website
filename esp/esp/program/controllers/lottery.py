@@ -170,10 +170,15 @@ class LotteryAssignmentController(object):
         """Those of student_ids whom the program's student lottery selected, i.e. who can skip phase zero
         (ESPUser.can_skip_phase_zero), worked out in a few queries rather than one check per student."""
         perms = Permission.q_permissions_on_program(Q(), 'OverridePhaseZero', self.program)
+        # Administrators pass, as ESPUser.isAdministrator counts them: Administer here or on every program
+        admin = Permission.objects.filter(Permission.is_valid_qobject(), Q(program=None) | Q(program=self.program),
+                                          permission_type='Administer')
         selected = set(ESPUser.objects.filter(id__in=student_ids).filter(
             Q(id__in=perms.filter(user__isnull=False).values('user')) |
             Q(groups__in=perms.filter(user__isnull=True, role__isnull=False).values('role')) |
-            Q(groups__name='Administrator')).values_list('id', flat=True))
+            Q(groups__name='Administrator') |
+            Q(id__in=admin.filter(user__isnull=False).values('user')) |
+            Q(groups__in=admin.filter(user__isnull=True, role__isnull=False).values('role'))).values_list('id', flat=True))
         if perms.filter(user_filter__isnull=False).exists():
             # Dynamic user filters need the full check
             rest = ESPUser.objects.filter(id__in=set(student_ids) - selected)
@@ -350,7 +355,8 @@ class LotteryAssignmentController(object):
         #   Populate student grades; grade will be assumed to be 0 if not entered on profile
         self.student_grades = numpy.zeros((self.num_students,))
         gradyear_pairs = numpy.array(RegistrationProfile.objects.filter(user__id__in=list(self.student_ids), most_recent_profile=True, student_info__graduation_year__isnull=False).values_list('user__id', 'student_info__graduation_year'), dtype=numpy.uint32)
-        self.student_grades[self.student_indices[gradyear_pairs[:, 0]]] = 12 + ESPUser.program_schoolyear(self.program) - gradyear_pairs[:, 1]
+        if gradyear_pairs.size:
+            self.student_grades[self.student_indices[gradyear_pairs[:, 0]]] = 12 + ESPUser.program_schoolyear(self.program) - gradyear_pairs[:, 1]
 
         #   Find section capacities (TODO: convert to single query)
         for sec in self.sections:
@@ -985,6 +991,11 @@ class LotteryAssignmentController(object):
         self.student_sections = numpy.loadtxt(BytesIO(data_parts[0]), ndmin=2)
         self.student_ids = numpy.loadtxt(BytesIO(data_parts[1]), ndmin=1)
         self.section_ids = numpy.loadtxt(BytesIO(data_parts[2]), ndmin=1)
+        # Assignments generated before the student lottery ran may include students it didn't select
+        if Tag.getBooleanTag('student_lottery_run', self.program):
+            keep = numpy.isin(self.student_ids, self.lotteried_students)
+            self.student_sections = self.student_sections[keep]
+            self.student_ids = self.student_ids[keep]
 
     def clear_mailman_list(self, list_name):
         contents = list_contents(list_name)
