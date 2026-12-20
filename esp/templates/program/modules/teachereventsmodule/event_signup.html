@@ -15,7 +15,9 @@
         border-radius: 8px;
         box-shadow: 0 4px 6px rgba(0,0,0,0.1);
     }
+    /* Events are drawn as links, so keep the theme's link underline off their text */
     .fc-event { cursor: pointer; }
+    #calendar .fc-event, #calendar .fc-event * { text-decoration: none !important; }
     .status-mine { background-color: #28a745 !important; border-color: #28a745 !important; }
     .status-full { background-color: #dc3545 !important; border-color: #dc3545 !important; opacity: 0.6; }
     .status-past { background-color: #6c757d !important; border-color: #6c757d !important; opacity: 0.5; }
