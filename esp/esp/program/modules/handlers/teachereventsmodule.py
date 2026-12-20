@@ -197,12 +197,13 @@ class TeacherEventsModule(ProgramModuleObj):
             form = TeacherEventSignupForm(self, request.POST)
             if form.is_valid():
                 data = form.cleaned_data
-                # Remove old bits
+                # Replace upcoming sign-ups; sign-ups for events that have started are kept
                 event_types = EventType.objects.filter(is_teacher_type=True)
                 UserAvailability.objects.filter(
                     user=request.user,
                     event__event_type__in=event_types,
                     event__program=self.program,
+                    event__start__gte=timezone.now(),
                 ).delete()
                 for event_type in event_types:
                     field_name = f'event_type_{event_type.id}'
@@ -223,7 +224,8 @@ class TeacherEventsModule(ProgramModuleObj):
             for event_type in EventType.objects.filter(is_teacher_type=True):
                 desc = event_type.description
                 if entries[desc].count() > 0:
-                    data[f'event_type_{event_type.id}'] = entries[desc][0].event.id
+                    # Prefer the latest sign-up, so an upcoming one shows over an attended one
+                    data[f'event_type_{event_type.id}'] = entries[desc].order_by('-event__start')[0].event.id
             form = TeacherEventSignupForm(self, initial=data)
         return render_to_response( self.baseDir()+'event_signup.html', request, {'prog':prog, 'form': form} )
 

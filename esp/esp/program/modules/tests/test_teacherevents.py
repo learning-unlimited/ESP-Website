@@ -461,12 +461,12 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         )
 
     def _submitted_values(self, content):
-        """The values a browser submits for each event type's select: the
-        selected option's value, or '' (the blank option) if none is selected."""
+        """The values a browser submits for each event type's select: the last
+        option marked selected (browsers keep the last one), or '' if none is."""
         values = {}
         for name, options in re.findall(r'<select name="(event_type_\d+)"[^>]*>(.*?)</select>', content, re.S):
-            selected = re.search(r'<option value="([^"]*)"[^>]*\bselected\b', options)
-            values[name] = selected.group(1) if selected else ''
+            selected = re.findall(r'<option value="([^"]*)"[^>]*\bselected\b', options)
+            values[name] = selected[-1] if selected else ''
         return values
 
     def test_event_signup_form_offers_past_training_signup(self):
