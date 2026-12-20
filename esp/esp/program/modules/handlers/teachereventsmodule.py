@@ -205,8 +205,6 @@ class TeacherEventsModule(ProgramModuleObj):
                     # Lock the teacher, then each chosen interview slot, and check the slots again,
                     # so overlapping requests can't double-book a slot or duplicate a sign-up
                     ESPUser.objects.select_for_update().get(pk=request.user.pk)
-                    # Read the clock after waiting for the lock, so an event that started meanwhile is kept
-                    now = timezone.now()
                     taken = []
                     for event_id in sorted(chosen):
                         event, event_type = chosen[event_id]
@@ -214,6 +212,8 @@ class TeacherEventsModule(ProgramModuleObj):
                             Event.objects.select_for_update().get(pk=event_id)
                             if UserAvailability.entriesBySlot(event).exclude(user=request.user).exists():
                                 taken.append(event_type)
+                    # Read the clock after all the locks, so an event that started while waiting is kept
+                    now = timezone.now()
                     if not taken:
                         # Replace upcoming sign-ups; sign-ups for events that have started are kept.
                         # Sign-ups are keyed by event ID, since events compare equal by start time alone.
@@ -305,7 +305,8 @@ class TeacherEventsModule(ProgramModuleObj):
             # Lock the teacher, then the event, so overlapping requests (a double click, or two
             # teachers taking one interview slot) are handled one at a time
             ESPUser.objects.select_for_update().get(pk=user.pk)
-            Event.objects.select_for_update().get(pk=event.pk)
+            # Use the locked row, in case the event was edited (or has started) while waiting
+            event = Event.objects.select_for_update().select_related('event_type').get(pk=event.pk)
             # Check again after waiting for the locks, in case the event has started meanwhile
             now = timezone.now()
             if event.start < now:

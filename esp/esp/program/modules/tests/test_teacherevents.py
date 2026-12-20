@@ -593,15 +593,18 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertTrue(any('users_espuser' in q or 'auth_user' in q for q in locks), locks)
         self.assertTrue(any('cal_event' in q for q in locks), locks)
 
-    def _clock_passes_event_start_while_locking(self, event):
-        """Patch the handler's clock to read just before the event starts until a row lock
-        is taken, and just after it once the lock is held (as if the lock had been waited on)."""
+    def _clock_passes_event_start_while_locking(self, event, at_lock=1):
+        """Patch the handler's clock to read just before the event starts until the
+        at_lock-th row lock is taken, and just after it from then on (as if that lock
+        had been waited on)."""
         from django.db.models.query import QuerySet
-        clock = {'now': event.start - datetime.timedelta(minutes=1)}
+        clock = {'now': event.start - datetime.timedelta(minutes=1), 'locks': 0}
         original = QuerySet.select_for_update
 
         def lock(qs, *args, **kwargs):
-            clock['now'] = event.start + datetime.timedelta(minutes=1)
+            clock['locks'] += 1
+            if clock['locks'] >= at_lock:
+                clock['now'] = event.start + datetime.timedelta(minutes=1)
             return original(qs, *args, **kwargs)
         return [patch('esp.program.modules.handlers.teachereventsmodule.timezone.now', lambda: clock['now']),
                 patch.object(QuerySet, 'select_for_update', lock)]
@@ -624,6 +627,36 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
                 'event_type_%d' % self.training_type.id: '',
                 'event_type_%d' % self.interview_type.id: '',
             })
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
+
+    def test_event_signup_keeps_signup_that_starts_while_waiting_on_interview_lock(self):
+        UserAvailability.objects.create(user=self.teacher, event=self.training_event, role=self.teacher_group)
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        patches = self._clock_passes_event_start_while_locking(self.training_event, at_lock=2)
+        with patches[0], patches[1]:
+            self.client.post(self.module.get_full_path(), data={
+                'event_type_%d' % self.training_type.id: '',
+                'event_type_%d' % self.interview_type.id: self.interview_event.id,
+            })
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.interview_event).exists())
+
+    def test_event_action_uses_event_as_locked(self):
+        """If the event is moved into the past while the request waits for its lock,
+        the sign-up can no longer be cancelled."""
+        from django.db.models.query import QuerySet
+        UserAvailability.objects.create(user=self.teacher, event=self.training_event, role=self.teacher_group)
+        original = QuerySet.select_for_update
+        moved_start = datetime.datetime.now() - datetime.timedelta(hours=1)
+
+        def lock(qs, *args, **kwargs):
+            if qs.model is Event:
+                Event.objects.filter(pk=self.training_event.pk).update(
+                    start=moved_start, end=moved_start + datetime.timedelta(hours=1))
+            return original(qs, *args, **kwargs)
+        with patch.object(QuerySet, 'select_for_update', lock):
+            response = self._act(self.training_event, 'cancel')
+        self.assertEqual(response.status_code, 400)
         self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
 
     # A teacher who already went to a training (now in the past) changes their interview.

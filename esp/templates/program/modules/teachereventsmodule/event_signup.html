@@ -223,6 +223,9 @@
             }).then(function(response) {
                 // Login, teacher and deadline checks answer with a page instead of JSON
                 if ((response.headers.get('Content-Type') || '').indexOf('application/json') === -1) {
+                    if (response.status >= 500) {
+                        return {ok: false, message: "Something went wrong on the server, and your change wasn't saved. Please try again."};
+                    }
                     if (response.redirected && response.url.indexOf('{{ settings.LOGIN_URL|escapejs }}') !== -1) {
                         return {ok: false, message: "Your change wasn't saved because you have been logged out. Please log in again and reload this page."};
                     }
