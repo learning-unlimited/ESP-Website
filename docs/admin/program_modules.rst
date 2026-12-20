@@ -395,7 +395,26 @@ The class creation/editing form requires that you have set up time slots for the
 Teacher Training and Interview Signups (TeacherEventsModule)
 ------------------------------------------------------------
 
-If you have included this module, teachers will be asked to select a time slot for their teacher training and/or interview.  Only include this module if you would like all teachers to register for this events and you have configured teacher events on the management side.
+If you have included this module, teachers sign up for teacher events, such as trainings and interviews, from a calendar (Fig. 4).  Only include this module if you would like all teachers to sign up for these events and you have set up teacher events on the management side (see Manage Teacher Training and Interviews below).  The step is complete once a teacher has signed up for one event of each teacher event type that has events in the program.
+
+.. figure:: images/teacherreg/teacher_events_signup.png
+   :width: 60 %
+
+   Figure 4: The teacher event sign-up page, with the teacher's saved sign-ups above the calendar
+
+Clicking an event, or pressing Enter on it, opens its details (Fig. 5).  The "Sign up" and "Cancel my sign-up" buttons save right away, a message above the calendar confirms each change, and the teacher is emailed a confirmation (Fig. 6).  A teacher can hold one upcoming sign-up per event type, so signing up for another event of the same type replaces their earlier one.  Sign-ups for events that have already started can't be changed.  Any event type with "interview" in its name allows one teacher per time slot; other event types allow any number of teachers.  The calendar shows every hour that has an event.
+
+.. figure:: images/teacherreg/teacher_events_popup.png
+   :width: 40 %
+
+   Figure 5: The details of an interview slot, with its "Sign up" button
+
+.. figure:: images/teacherreg/teacher_events_signed_up.png
+   :width: 60 %
+
+   Figure 6: After signing up, the new sign-up is confirmed and listed
+
+Teachers whose browsers don't run JavaScript see a form instead, with one drop-down per event type.
 
 Teacher Class Previewing (TeacherPreviewModule)
 -----------------------------------------------
@@ -694,7 +713,7 @@ Include this module if you are using online surveys. This module provides links 
 Manage Teacher Training and Interviews (TeacherEventsModule)
 ------------------------------------------------------------
 
-This module should be used if you are having teachers sign up for training and interviews on the Web site.  It lets you define time slots for each of these events and prompts the teachers to select one as part of the registration process.
+This module should be used if you are having teachers sign up for training and interviews on the Web site.  It lets you define time slots for each of these events and prompts the teachers to select one as part of the registration process.  Besides interviews and trainings, you can add events of any event type marked as a teacher event type in the admin panel (``/admin/cal/eventtype/``); teachers will need to sign up for one event of each type that has events.  The program directors are emailed whenever a teacher signs up for an interview.
 
 Volunteer Management (VolunteerManage)
 --------------------------------------
