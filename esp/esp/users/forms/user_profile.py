@@ -174,7 +174,7 @@ class StudentInfoForm(FormUnrestrictedOtherUser):
     k12school = AjaxForeignKeyNewformField(key_type=K12School, field_name='k12school', shadow_field_name='school', required=False, label='School')
     unmatched_school = forms.BooleanField(required=False)
     school = forms.CharField(max_length=128, required=False)
-    dob = forms.DateField(widget=SplitDateWidget(min_year=datetime.now().year-20))
+    dob = forms.DateField()
     studentrep = forms.BooleanField(required=False)
     studentrep_expl = forms.CharField(required=False)
     heard_about = DropdownOtherField(required=False, widget=DropdownOtherWidget(choices=list(zip(HEARD_ABOUT_ESP_CHOICES, HEARD_ABOUT_ESP_CHOICES))))#forms.CharField(required=False)
@@ -190,6 +190,12 @@ class StudentInfoForm(FormUnrestrictedOtherUser):
 
     def __init__(self, user=None, *args, **kwargs):
         super().__init__(user, *args, **kwargs)
+
+        current_year = datetime.now().year
+        self.fields['dob'].widget = SplitDateWidget(
+            min_year=current_year - 20,
+            max_year=current_year - 10,
+        )
 
         self.fields['shirt_size'].choices = [('', '')]+[(x.strip(), x.strip()) for x in Tag.getTag('student_shirt_sizes').split(',')]
         self.fields['shirt_type'].choices = [('', '')]+[(x.strip(), x.strip()) for x in Tag.getTag('shirt_types').split(',')]
@@ -543,11 +549,15 @@ class MinimalUserInfo(FormUnrestrictedOtherUser):
     address_zip = StrippedCharField(length=5, max_length=5)
     address_country = forms.ChoiceField(required=False, choices=[('', '(select a country)')] + sorted(list(country_names.items()), key = lambda x: x[1]), widget=forms.Select(attrs={'class': 'input-medium hidden'}))
 
-_grad_years = list(range(datetime.now().year, datetime.now().year + 6))
-
 class UofCProfileForm(MinimalUserInfo, FormWithTagInitialValues):
-    graduation_year = forms.ChoiceField(choices=list(zip(_grad_years, _grad_years)))
+    graduation_year = forms.ChoiceField(choices=[])
     major = SizedCharField(length=30, max_length=32, required=False)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        start_year = ESPUser.current_schoolyear()
+        grad_years = list(range(start_year, start_year + 6))
+        self.fields['graduation_year'].choices = list(zip(grad_years, grad_years))
 
     def clean_graduation_year(self):
         gy = self.cleaned_data['graduation_year'].strip()
