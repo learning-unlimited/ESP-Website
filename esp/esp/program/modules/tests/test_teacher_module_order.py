@@ -81,6 +81,15 @@ class TeacherModuleOrderTest(ProgramFrameworkTest):
         self.assertEqual(self.seqs(), {'TeacherRegProfileModule': 0, 'AvailabilityModule': 1,
                                        'TeacherClassRegModule': 2, 'TeacherPreviewModule': 20})
 
+    def test_migration_handles_class_reg_row_created_later(self):
+        """Class registration enabled without its per-program row yet: the row created
+        after the migration still comes before previewing."""
+        self.set_seqs(TeacherPreviewModule=-10)
+        ProgramModuleObj.objects.filter(program=self.program, module__handler='TeacherClassRegModule').delete()
+        migration.order_teacher_modules(apps, None)
+        seqs = self.seqs()  # recreates the class registration row at its default seq
+        self.assertLess(seqs['TeacherClassRegModule'], seqs['TeacherPreviewModule'])
+
     def test_migration_leaves_correct_order_alone(self):
         self.set_seqs(TeacherRegProfileModule=0, AvailabilityModule=5,
                       TeacherClassRegModule=30, TeacherPreviewModule=50)

@@ -40,6 +40,16 @@ def order_teacher_modules(apps, schema_editor):
                 preview.seq = max(20, latest_class_reg_seq + 10)
                 preview.save(update_fields=['seq'])
 
+    # A program may have Teacher Class Registration enabled before its row is created; the row
+    # is created later at the default seq (10), so previewing must already come after that.
+    for program_id, program_previews in previews.items():
+        if program_id in class_regs:
+            continue
+        for preview in program_previews:
+            if preview.seq <= 10:
+                preview.seq = 20
+                preview.save(update_fields=['seq'])
+
 
 class Migration(migrations.Migration):
 
