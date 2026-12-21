@@ -214,8 +214,9 @@ class TeacherEventsModule(ProgramModuleObj):
                     taken, gone = [], []
                     for event_id in sorted(chosen):
                         event_type = chosen[event_id][1]
-                        # Use the current row, in case the event was edited or deleted while waiting
-                        event = Event.objects.select_for_update().filter(pk=event_id).first()
+                        # Use the current row, in case the event was edited, moved or deleted while waiting
+                        event = Event.objects.select_for_update().filter(
+                            pk=event_id, program=self.program, event_type=event_type).first()
                         if event is None:
                             gone.append(event_type)
                             continue
@@ -317,8 +318,10 @@ class TeacherEventsModule(ProgramModuleObj):
             # Lock the teacher, then the event, so overlapping requests (a double click, or two
             # teachers taking one interview slot) are handled one at a time
             ESPUser.objects.select_for_update().get(pk=user.pk)
-            # Use the locked row, in case the event was edited (or has started) while waiting
-            event = Event.objects.select_for_update().select_related('event_type').filter(pk=event.pk).first()
+            # Use the locked row, in case the event was edited (or has started) while waiting,
+            # and check again that it's one of this program's teacher events
+            event = Event.objects.select_for_update().select_related('event_type').filter(
+                pk=event.pk, program=prog, event_type__is_teacher_type=True).first()
             if event is None:
                 return reply('That event could not be found.', 404)
             # Check again after waiting for the locks, in case the event has started meanwhile

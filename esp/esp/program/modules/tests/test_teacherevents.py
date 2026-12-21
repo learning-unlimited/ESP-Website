@@ -724,6 +724,25 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertEqual(response.json()['message'], 'That event could not be found.')
         self.assertFalse(UserAvailability.objects.filter(user=self.teacher).exists())
 
+    def _make_not_a_teacher_event(self, event):
+        other_type = EventType.objects.create(description='Student Orientation', is_teacher_type=False)
+        return lambda: Event.objects.filter(pk=event.pk).update(event_type=other_type)
+
+    def test_event_action_refuses_event_changed_while_waiting(self):
+        with self._while_locking_teacher(self._make_not_a_teacher_event(self.training_event)):
+            response = self._act(self.training_event, 'signup')
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(UserAvailability.objects.filter(user=self.teacher).exists())
+
+    def test_event_signup_refuses_event_changed_while_saving(self):
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        with self._while_locking_teacher(self._make_not_a_teacher_event(self.training_event)):
+            response = self.client.post(self.module.get_full_path(), data={
+                'event_type_%d' % self.training_type.id: self.training_event.id,
+            })
+        self.assertContains(response, 'That time is no longer offered; please select a different one.')
+        self.assertFalse(UserAvailability.objects.filter(user=self.teacher).exists())
+
     # A teacher who already went to a training (now in the past) changes their interview.
 
     def _sign_up_for_past_training(self):
