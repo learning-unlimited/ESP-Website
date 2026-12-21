@@ -521,6 +521,19 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertIn('Cancelled Teacher Training: Training slot 1', subjects[1])
         self.assertIn('/event_signup', self._teacher_emails()[0].body)
 
+    def test_multi_line_description_is_one_line_in_subjects(self):
+        self.program.director_email = 'director@learningu.org'
+        self.program.save()
+        Event.objects.filter(pk=self.interview_event.pk).update(description='Interview slot 1\r\nBring a laptop')
+        mail.outbox = []
+        response = self._act(self.interview_event, 'signup')
+        self.assertEqual(response.status_code, 200)
+        subjects = [m.subject for m in mail.outbox]
+        self.assertEqual(len(subjects), 2, subjects)
+        for subject in subjects:
+            self.assertTrue(subject.endswith(': Interview slot 1 Bring a laptop'), subject)
+        self.assertIn('Interview slot 1\r\nBring a laptop', mail.outbox[0].body)
+
     def test_event_signup_form_confirms_changes_only(self):
         self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
         data = {'event_type_%d' % self.training_type.id: self.training_event.id,
