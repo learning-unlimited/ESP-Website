@@ -187,13 +187,15 @@
         function openDetails(event) {
             var props = event.extendedProps;
             var started = event.start < new Date();
+            // The page may have been open since before the event started
+            var open = props.status === 'available' && !started;
             var status = {
                 mine: started ? 'You signed up for this.' : "You're signed up for this.",
                 full: 'Another teacher has already taken this time.',
                 past: 'This has already happened.',
-                available: props.category === 'interview' ? 'Only one teacher can take this time.' : ''
+                available: started ? 'This has already started.' : props.category === 'interview' ? 'Only one teacher can take this time.' : ''
             }[props.status] || '';
-            var other = props.status === 'available' ? upcomingSignupOfSameType(event) : null;
+            var other = open ? upcomingSignupOfSameType(event) : null;
             if (other) status += ' Signing up will replace your sign-up for ' + other.title + ' (' + formatWhen(other) + ').';
 
             currentEventId = event.id;
@@ -204,7 +206,7 @@
             document.getElementById('event-modal-description').textContent = event.title.endsWith(description) ? '' : description;
             document.getElementById('event-modal-status').textContent = status;
             // Set display directly, since a theme's button styles can override the hidden attribute
-            document.getElementById('event-signup-btn').style.display = props.status === 'available' ? '' : 'none';
+            document.getElementById('event-signup-btn').style.display = open ? '' : 'none';
             document.getElementById('event-cancel-btn').style.display = props.status === 'mine' && !started ? '' : 'none';
             modal.show();
         }
