@@ -216,6 +216,7 @@ Bug Fixes
 - On the big board, Shift-dragging a "popular classes" chart pans it again, up to the top of the tallest stacked column. Panning had stopped working, with a JavaScript error on every mouse move, since the site's charting library was updated to Highcharts 12.
 - In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
 - On the teacher event sign-up page, saving no longer drops a teacher's sign-up for a training (or other event) that has already happened, which previously made the step incomplete again. Errors from a rejected sign-up (such as an interview slot someone else just took) are now shown on the page instead of hidden, and directors are no longer emailed again about an interview each time a teacher resaves the page.
+- While the class lottery holds a student, the registration checklist no longer shows the steps after it (such as "Sign up for Classes") as done, or counts them in its progress bar. Submitting class lottery preferences counted as signing up for classes, so students waiting on the class lottery saw a tick there and "4 of 4 registration requirements done".
 
 Developer Notes
 ===============
