@@ -105,7 +105,9 @@ def get_checklist_progress(checklist, include_steps=True):
     """
     steps = []
     if include_steps:
-        steps = [(m, m.isCompleted()) for m in checklist['modules']
+        # A step after a lottery still holding the user isn't done yet, whatever it records (two-phase
+        # class preferences count as signing up for classes, for instance)
+        steps = [(m, m.isCompleted() and not m.after_gate) for m in checklist['modules']
                  if m.isStep() and m.isRequired() and _counts_toward_progress(m)]
     records = checklist.get('records') or []
 
