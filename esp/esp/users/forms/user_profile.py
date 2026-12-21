@@ -192,10 +192,20 @@ class StudentInfoForm(FormUnrestrictedOtherUser):
         super().__init__(user, *args, **kwargs)
 
         current_year = datetime.now().year
+        min_year = current_year - 20
+        max_year = current_year - 10
+        saved_dob = self.initial.get('dob')
+        if saved_dob is None and user is not None:
+            orig_prof = RegistrationProfile.getLastProfile(user)
+            if orig_prof.student_info and orig_prof.student_info.dob:
+                saved_dob = orig_prof.student_info.dob
+        if saved_dob is not None and hasattr(saved_dob, 'year'):
+            min_year = min(min_year, saved_dob.year)
+            max_year = max(max_year, saved_dob.year)
         self.fields['dob'].widget = SplitDateWidget(
             attrs=self.fields['dob'].widget.attrs.copy(),
-            min_year=current_year - 20,
-            max_year=current_year - 10,
+            min_year=min_year,
+            max_year=max_year,
         )
 
         self.fields['shirt_size'].choices = [('', '')]+[(x.strip(), x.strip()) for x in Tag.getTag('student_shirt_sizes').split(',')]
@@ -558,7 +568,22 @@ class UofCProfileForm(MinimalUserInfo, FormWithTagInitialValues):
         super().__init__(*args, **kwargs)
         start_year = ESPUser.current_schoolyear()
         grad_years = list(range(start_year, start_year + 6))
-        self.fields['graduation_year'].choices = list(zip(grad_years, grad_years))
+        choices = list(zip(grad_years, grad_years))
+
+        saved_year = self.initial.get('graduation_year')
+        if not saved_year and self.user is not None:
+            orig_prof = RegistrationProfile.getLastProfile(self.user)
+            if orig_prof.teacher_info and orig_prof.teacher_info.graduation_year:
+                saved_year = orig_prof.teacher_info.graduation_year
+        if saved_year is not None:
+            saved_year_str = str(saved_year).strip()
+            if saved_year_str and saved_year_str not in {str(y) for y in grad_years}:
+                try:
+                    saved_int = int(saved_year_str)
+                    choices = sorted(choices + [(saved_int, saved_int)], key=lambda c: c[0])
+                except ValueError:
+                    choices.insert(0, (saved_year_str, saved_year_str))
+        self.fields['graduation_year'].choices = choices
 
     def clean_graduation_year(self):
         gy = self.cleaned_data['graduation_year'].strip()
