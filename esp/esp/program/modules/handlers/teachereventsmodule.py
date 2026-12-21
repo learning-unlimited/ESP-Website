@@ -205,16 +205,21 @@ class TeacherEventsModule(ProgramModuleObj):
                     # Lock the teacher, then each chosen interview slot, and check the slots again,
                     # so overlapping requests can't double-book a slot or duplicate a sign-up
                     ESPUser.objects.select_for_update().get(pk=request.user.pk)
-                    taken = []
+                    taken, gone = [], []
                     for event_id in sorted(chosen):
-                        event, event_type = chosen[event_id]
-                        if event_type.is_interview():
-                            Event.objects.select_for_update().get(pk=event_id)
-                            if UserAvailability.entriesBySlot(event).exclude(user=request.user).exists():
-                                taken.append(event_type)
+                        event_type = chosen[event_id][1]
+                        # Use the current row, in case the event was edited or deleted while waiting
+                        events = Event.objects.select_for_update() if event_type.is_interview() else Event.objects.all()
+                        event = events.filter(pk=event_id).first()
+                        if event is None:
+                            gone.append(event_type)
+                            continue
+                        chosen[event_id] = (event, event_type)
+                        if event_type.is_interview() and UserAvailability.entriesBySlot(event).exclude(user=request.user).exists():
+                            taken.append(event_type)
                     # Read the clock after all the locks, so an event that started while waiting is kept
                     now = timezone.now()
-                    if not taken:
+                    if not taken and not gone:
                         # Replace upcoming sign-ups; sign-ups for events that have started are kept.
                         # Sign-ups are keyed by event ID, since events compare equal by start time alone.
                         existing = UserAvailability.objects.filter(
@@ -228,7 +233,9 @@ class TeacherEventsModule(ProgramModuleObj):
                             UserAvailability.objects.get_or_create( user=request.user, event=event, role=self.availability_role())
                 for event_type in taken:
                     form.add_error(f'event_type_{event_type.id}', 'That time is taken; please select a different one.')
-                if not taken:
+                for event_type in gone:
+                    form.add_error(f'event_type_{event_type.id}', 'That time is no longer offered; please select a different one.')
+                if not taken and not gone:
                     for event_id in chosen.keys() - previous.keys():
                         event, event_type = chosen[event_id]
                         if event_type.is_interview():

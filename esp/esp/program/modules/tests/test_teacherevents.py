@@ -659,6 +659,40 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertEqual(response.status_code, 400)
         self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
 
+    def _while_locking_teacher(self, change):
+        """Patch row locks so change() runs while the teacher's row is being locked,
+        as if another request had changed things while this one waited for the lock."""
+        from django.db.models.query import QuerySet
+        original = QuerySet.select_for_update
+
+        def lock(qs, *args, **kwargs):
+            if qs.model.__name__ == 'ESPUser':
+                change()
+            return original(qs, *args, **kwargs)
+        return patch.object(QuerySet, 'select_for_update', lock)
+
+    def test_event_signup_confirms_event_as_edited_while_saving(self):
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        mail.outbox = []
+        for event in (self.training_event, self.interview_event):
+            with self.subTest(event=event.short_description):
+                rename = lambda: Event.objects.filter(pk=event.pk).update(description='Moved ' + event.description)
+                with self._while_locking_teacher(rename):
+                    self.client.post(self.module.get_full_path(), data={
+                        'event_type_%d' % event.event_type.id: event.id,
+                    })
+                subjects = [m.subject for m in self._teacher_emails() if 'Signed up for' in m.subject]
+                self.assertIn('Moved ' + event.description, subjects[-1])
+
+    def test_event_signup_refuses_event_deleted_while_saving(self):
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        with self._while_locking_teacher(lambda: Event.objects.filter(pk=self.training_event.pk).delete()):
+            response = self.client.post(self.module.get_full_path(), data={
+                'event_type_%d' % self.training_type.id: self.training_event.id,
+            })
+        self.assertContains(response, 'That time is no longer offered; please select a different one.')
+        self.assertFalse(UserAvailability.objects.filter(user=self.teacher).exists())
+
     # A teacher who already went to a training (now in the past) changes their interview.
 
     def _sign_up_for_past_training(self):
