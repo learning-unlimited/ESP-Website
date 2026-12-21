@@ -127,16 +127,18 @@
                 info.el.setAttribute('tabindex', '0');
                 info.el.setAttribute('role', 'button');
                 info.el.setAttribute('aria-label', info.event.title + ', ' + formatWhen(info.event));
+                info.el.dataset.eventId = info.event.id;
                 info.el.addEventListener('keydown', function(e) {
                     if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        openDetails(info.event);
+                        openDetails(info.event, info.el);
                     }
                 });
+                refocusOpener();
             },
             eventClick: function(info) {
                 info.jsEvent.preventDefault();
-                openDetails(info.event);
+                openDetails(info.event, info.el);
             }
         });
 
@@ -163,6 +165,34 @@
         var modalEl = document.getElementById('event-modal');
         var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
         var currentEventId = null;
+        // What opened the pop-up, so focus can go back to it when the pop-up closes
+        var opener = null;
+
+        function findOpener() {
+            // A refresh replaces the opener; use its replacement, or the event in the calendar
+            // if it has left the sign-ups list
+            if (opener.el.isConnected) return opener.el;
+            var selector = '[data-event-id="' + CSS.escape(opener.id) + '"]';
+            return (opener.inList && document.querySelector('#my-signups ' + selector)) ||
+                document.querySelector('#calendar ' + selector);
+        }
+        function refocusOpener() {
+            // Only take focus back if it was lost when the refresh removed the opener
+            if (opener && opener.closed && (!document.activeElement || document.activeElement === document.body)) {
+                var el = findOpener();
+                if (el) el.focus();
+            }
+        }
+        document.addEventListener('focusin', function(e) {
+            // Stop following the opener once the user moves on to something else
+            if (opener && opener.closed && e.target.dataset.eventId !== opener.id) opener = null;
+        });
+        modalEl.addEventListener('hidden.bs.modal', function() {
+            if (!opener) return;
+            opener.closed = true;
+            var el = findOpener();
+            if (el) el.focus();
+        });
 
         function formatWhen(event) {
             var date = {weekday: 'long', month: 'long', day: 'numeric'};
@@ -184,7 +214,8 @@
             });
         }
 
-        function openDetails(event) {
+        function openDetails(event, el) {
+            opener = {el: el, id: String(event.id), inList: !!el.closest('#my-signups'), closed: false};
             var props = event.extendedProps;
             var started = event.start < new Date();
             // The page may have been open since before the event started
@@ -271,11 +302,13 @@
                 button.type = 'button';
                 button.className = 'btn btn-link p-0 align-baseline';
                 button.textContent = e.title;
-                button.addEventListener('click', function() { openDetails(e); });
+                button.dataset.eventId = e.id;
+                button.addEventListener('click', function() { openDetails(e, button); });
                 li.appendChild(button);
                 li.appendChild(document.createTextNode(' — ' + formatWhen(e)));
                 list.appendChild(li);
             });
+            refocusOpener();
         });
         calendar.render();
     });
