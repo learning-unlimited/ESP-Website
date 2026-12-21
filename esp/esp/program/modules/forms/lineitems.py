@@ -49,13 +49,9 @@ class LineItemImportForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         cur_prog = kwargs.pop('cur_prog', None)
-        user = kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
         progs = LineItemType.objects.exclude(text__in=exclude_line_items).values_list('program', flat = True).distinct()
         qs = Program.objects.filter(id__in=progs)
         if cur_prog is not None:
             qs = qs.exclude(id=cur_prog.id)
-        if user is not None and not user.isAdministrator():
-            # only offer programs this (program-scoped) admin also administers
-            qs = qs.filter(id__in=[program.id for program in qs if user.isAdministrator(program)])
         self.fields['program'].queryset = qs
