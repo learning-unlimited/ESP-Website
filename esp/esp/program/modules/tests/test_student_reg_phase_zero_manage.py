@@ -35,9 +35,10 @@ Learning Unlimited, Inc.
 from esp.program.modules.base import ProgramModule, ProgramModuleObj
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.models import PhaseZeroRecord, RegistrationProfile
-from esp.users.models import ESPUser, StudentInfo
+from esp.users.models import ESPUser, PersistentQueryFilter, StudentInfo
 from esp.tagdict.models import Tag
 from django.contrib.auth.models import Group
+from django.db.models import Q
 from django.test import RequestFactory
 from esp.users.models import Permission
 
@@ -124,6 +125,22 @@ class StudentRegPhaseZeroManageTest(ProgramFrameworkTest):
         rec.save()
         rec.user.add(self.students[0])
         self.moduleobj.lottery(self.program, str(self.program) + " Winner", {'mode': 'default'})
+        studentreg = '/learn/%s/studentreg' % self.program.getUrlBase()
+
+        self.assertTrue(self.client.login(username=self.students[1].username, password='password'))
+        self.assertContains(self.client.get(studentreg), 'Registration Closed')
+        self.assertTrue(self.client.login(username=self.students[0].username, password='password'))
+        self.assertNotContains(self.client.get(studentreg), 'Registration Closed')
+
+    def test_filter_deadline_isnt_opened_to_everyone(self):
+        """A deadline granted to a user filter stays with the filter's members."""
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.force_show_required_modules = False
+        scrmi.save()
+        Permission.objects.filter(program=self.program, role__name='Student',
+                                  permission_type__in=['Student/All', 'Student/MainPage']).delete()
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(id=self.students[0].id), ESPUser)
+        Permission.objects.create(permission_type='Student/MainPage', program=self.program, user_filter=pqf)
         studentreg = '/learn/%s/studentreg' % self.program.getUrlBase()
 
         self.assertTrue(self.client.login(username=self.students[1].username, password='password'))
