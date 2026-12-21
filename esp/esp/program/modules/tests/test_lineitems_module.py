@@ -438,3 +438,62 @@ class LineItemsModuleProgramScopingTest(ProgramFrameworkTest):
             ['Non-veg', 'Veg'],
         )
         self.assertOtherItemUnchanged()
+
+    def _make_administered_program(self):
+        """Another program with a line item that progAdmin also administers."""
+        third_program = Program.objects.create(
+            url='Third/2099_Fall', name='Third Program', grade_min=7, grade_max=12,
+        )
+        third_item = LineItemType.objects.create(
+            text='Third T-shirt', amount_dec=Decimal('8.00'), program=third_program,
+        )
+        LineItemOptions.objects.create(lineitem_type=third_item, description='Small')
+        Permission.objects.create(user=self.progAdmin, permission_type='Administer', program=third_program)
+        return third_program
+
+    def test_import_choices_only_administered_programs(self):
+        third_program = self._make_administered_program()
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        choices = response.context['import_lineitem_form'].fields['program'].queryset
+        self.assertIn(third_program, choices)
+        self.assertNotIn(self.other_program, choices)
+        self.assertNotIn(self.program, choices)
+
+    def test_import_preview_other_program_rejected(self):
+        response = self.client.post(self.url + '?op=import', {'program': self.other_program.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('past_program', response.context)
+        self.assertIn('program', response.context['import_lineitem_form'].errors)
+        self.assertNotContains(response, 'Other T-shirt')
+
+    def test_reallyimport_other_program_rejected(self):
+        response = self.client.post(self.url, {'command': 'reallyimport', 'program': self.other_program.id})
+        self.assertContains(response, 'Invalid or missing Program ID.', status_code=500)
+        self.assertFalse(self.program.lineitemtype_set.filter(text='Other T-shirt').exists())
+        self.assertOtherItemUnchanged()
+
+    def test_import_from_administered_program(self):
+        third_program = self._make_administered_program()
+        response = self.client.post(self.url + '?op=import', {'program': third_program.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['past_program'], third_program)
+        self.assertContains(response, 'Third T-shirt')
+
+        response = self.client.post(self.url, {'command': 'reallyimport', 'program': third_program.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(self.program.lineitemtype_set.filter(text='Third T-shirt').exists())
+        self.assertEqual(third_program.lineitemtype_set.count(), 1)
+
+    def test_global_admin_can_import_from_any_program(self):
+        global_admin, created = ESPUser.objects.get_or_create(username='lineitemsglobaladmin')
+        global_admin.set_password('password')
+        global_admin.makeAdmin()
+        self.assertTrue(self.client.login(username='lineitemsglobaladmin', password='password'))
+
+        response = self.client.get(self.url)
+        self.assertIn(self.other_program, response.context['import_lineitem_form'].fields['program'].queryset)
+
+        self.client.post(self.url, {'command': 'reallyimport', 'program': self.other_program.id})
+        self.assertTrue(self.program.lineitemtype_set.filter(text='Other T-shirt').exists())
+        self.assertOtherItemUnchanged()
