@@ -313,7 +313,9 @@ class TeacherEventsModule(ProgramModuleObj):
             # teachers taking one interview slot) are handled one at a time
             ESPUser.objects.select_for_update().get(pk=user.pk)
             # Use the locked row, in case the event was edited (or has started) while waiting
-            event = Event.objects.select_for_update().select_related('event_type').get(pk=event.pk)
+            event = Event.objects.select_for_update().select_related('event_type').filter(pk=event.pk).first()
+            if event is None:
+                return reply('That event could not be found.', 404)
             # Check again after waiting for the locks, in case the event has started meanwhile
             now = timezone.now()
             if event.start < now:

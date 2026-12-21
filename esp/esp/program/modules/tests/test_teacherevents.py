@@ -693,6 +693,13 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertContains(response, 'That time is no longer offered; please select a different one.')
         self.assertFalse(UserAvailability.objects.filter(user=self.teacher).exists())
 
+    def test_event_action_handles_event_deleted_while_waiting(self):
+        with self._while_locking_teacher(lambda: Event.objects.filter(pk=self.training_event.pk).delete()):
+            response = self._act(self.training_event, 'signup')
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()['message'], 'That event could not be found.')
+        self.assertFalse(UserAvailability.objects.filter(user=self.teacher).exists())
+
     # A teacher who already went to a training (now in the past) changes their interview.
 
     def _sign_up_for_past_training(self):
