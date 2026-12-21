@@ -179,8 +179,9 @@ function contrastPairs() {
         ]);
         //  barebones applies each sidebar link colour only once it is edited, so pair the colours
         //  the sidebar's links actually render in: plain, hovered, active, and hovered active.
+        //  An edited link colour also holds on hover; otherwise Bootstrap's hover colour applies.
         var edited = function (name) { return colorFieldChanged(colorField(name)); };
-        var hoverText = edited('sidebarLinkHover') ? 'sidebarLinkHover' : 'sidebarLink';
+        var hoverText = edited('sidebarLinkHover') || !edited('sidebarLink') ? 'sidebarLinkHover' : 'sidebarLink';
         var hoverBg = edited('sidebarHover') ? 'sidebarHover' : 'sidebarBackground';
         var activeEdited = edited('sidebarActive'), activeBgEdited = edited('sidebarActiveBackground');
         $j.each([
