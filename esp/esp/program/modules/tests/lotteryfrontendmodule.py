@@ -152,3 +152,16 @@ class LotteryFrontendModuleTest(ProgramFrameworkTest):
         data = json.loads(response.content)
         self.assertEqual(data['response'][0].get('success'), 'no')
         self.assertIn('no selected students', data['response'][0]['error_msg'])
+
+    @patch('esp.program.modules.handlers.lotteryfrontendmodule.LotteryAssignmentController')
+    def test_lottery_save_refuses_assignments(self, MockLAC):
+        """lottery_save returns error_msg JSON, and saves nothing, when importing the assignments raises LotteryException."""
+        from esp.program.controllers.lottery import LotteryException
+        MockLAC.return_value.import_assignments.side_effect = LotteryException('generate them again')
+
+        self.client.login(username='lottery_admin_test', password='password')
+        response = self.client.post(self._manage_url('lottery_save'), {'lottery_data': 'x'})
+        data = json.loads(response.content)
+        self.assertEqual(data['response'][0].get('success'), 'no')
+        self.assertIn('generate them again', data['response'][0]['error_msg'])
+        MockLAC.return_value.save_assignments.assert_not_called()

@@ -83,10 +83,10 @@ class LotteryFrontendModule(ProgramModuleObj):
 
         try:
             lotteryObj = LotteryAssignmentController(prog)
+            lotteryObj.import_assignments(request.POST['lottery_data'])
         except LotteryException as e:
-            # e.g. assignments generated before a student lottery that then selected no one with preferences
+            # e.g. assignments generated before the student lottery ran that give classes to students it didn't select
             return {'response': [{'success': 'no', 'error_msg': str(e)}]}
-        lotteryObj.import_assignments(request.POST['lottery_data'])
         lotteryObj.save_assignments()
         return {'response': [{'success': 'yes'}]};
 

@@ -500,26 +500,45 @@ class LotteryStudentLotteryTest(LotteryTestBase):
         with self.assertRaises(LotteryException):
             self._make_controller()
 
-    def test_saving_drops_assignments_of_students_the_student_lottery_didnt_select(self):
-        """Assignments generated before the student lottery ran save for the students it selected, and only them."""
+    def _enrolled(self):
+        return set(StudentRegistration.valid_objects().filter(
+            relationship=self.enrolled_rt, section__parent_class__parent_program=self.program,
+        ).values_list('user_id', 'section_id'))
+
+    def test_saving_refuses_assignments_of_students_the_student_lottery_didnt_select(self):
+        """Assignments generated before the student lottery ran aren't saved if they give classes to students it
+        didn't select, and the saved schedules stay as they were."""
         before = self._make_controller()
         before.compute_assignments()
         data = before.export_assignments()
-        rows, cols = numpy.nonzero(before.student_sections)
-        exported = {(int(before.student_ids[r]), int(before.section_ids[c])) for r, c in zip(rows, cols)}
         selected = {s.id for s in self.students[:4]}
-        expected = {pair for pair in exported if pair[0] in selected}
-        self.assertTrue(expected, 'the fixture should give a selected student an assignment')
+        assigned = {int(before.student_ids[r]) for r in numpy.nonzero(before.student_sections)[0]}
+        self.assertTrue(assigned - selected, 'the fixture should give an unselected student an assignment')
 
         self._select(self.students[:4], individually=[])
-        after = self._make_controller()
-        after.import_assignments(data)
-        self.assertEqual(set(after.student_ids.astype(int)), selected & {int(i) for i in before.student_ids})
-        after.save_assignments(try_mailman=False)
-        enrolled = set(StudentRegistration.valid_objects().filter(
-            relationship=self.enrolled_rt, section__parent_class__parent_program=self.program,
-        ).values_list('user_id', 'section_id'))
-        self.assertEqual(enrolled, expected)
+        saved = self._make_controller()
+        saved.compute_assignments()
+        saved.save_assignments(try_mailman=False)
+        enrolled = self._enrolled()
+
+        stale = self._make_controller()
+        with self.assertRaises(LotteryException):
+            stale.import_assignments(data)
+        self.assertEqual(self._enrolled(), enrolled)
+
+    def test_saving_after_the_student_lottery_keeps_the_reviewed_assignments(self):
+        self._select(self.students[:4], individually=[])
+        ctrl = self._make_controller()
+        ctrl.compute_assignments()
+        rows, cols = numpy.nonzero(ctrl.student_sections)
+        exported = {(int(ctrl.student_ids[r]), int(ctrl.section_ids[c])) for r, c in zip(rows, cols)}
+        self.assertTrue(exported)
+        data = ctrl.export_assignments()
+
+        imported = self._make_controller()
+        imported.import_assignments(data)
+        imported.save_assignments(try_mailman=False)
+        self.assertEqual(self._enrolled(), exported)
 
     def test_selected_students_without_grades_dont_break_the_lottery(self):
         self._select(self.students[:2], individually=[])

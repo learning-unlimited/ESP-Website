@@ -991,11 +991,13 @@ class LotteryAssignmentController(object):
         self.student_sections = numpy.loadtxt(BytesIO(data_parts[0]), ndmin=2)
         self.student_ids = numpy.loadtxt(BytesIO(data_parts[1]), ndmin=1)
         self.section_ids = numpy.loadtxt(BytesIO(data_parts[2]), ndmin=1)
-        # Assignments generated before the student lottery ran may include students it didn't select
+        # Assignments generated before the student lottery ran may include students it didn't select; refuse them
+        # rather than save something other than what the admin reviewed
         if Tag.getBooleanTag('student_lottery_run', self.program):
-            keep = numpy.isin(self.student_ids, self.lotteried_students)
-            self.student_sections = self.student_sections[keep]
-            self.student_ids = self.student_ids[keep]
+            unselected = ~numpy.isin(self.student_ids, self.lotteried_students)
+            if self.student_sections[unselected].any():
+                raise LotteryException("These schedules give classes to students the student lottery didn't select, "
+                                       "so they weren't saved. Generate the student schedules again.")
 
     def clear_mailman_list(self, list_name):
         contents = list_contents(list_name)
