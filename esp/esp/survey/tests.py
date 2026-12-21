@@ -330,6 +330,65 @@ class AnswerTest(TestCase):
             ans_id_only.save()
 
 
+class AnswerMigrationTest(TestCase):
+    """Migrations 0005 and 0006 convert answers saved by the Python 2 code."""
+    # What Python 2's pickle.dumps() gave for checkbox answers
+    PY2_UNICODE_LIST = "(lp0\nVOption A\np1\naVCaf\\u00e9\np2\na."
+    PY2_BYTES_LIST = "(lp0\nS'Option A'\np1\naS'Option B'\np2\na."
+
+    def setUp(self):
+        super().setUp()
+        _setup_roles()
+        survey = Survey.objects.create(name='A Survey', category='learn')
+        question_type = QuestionType.objects.create(name='Free', _param_names='')
+        self.question = Question.objects.create(
+            survey=survey, name='Q', question_type=question_type, _param_values='', seq=1)
+        self.response = SurveyResponse.objects.create(survey=survey)
+
+    def make_answer(self, value, value_type='str'):
+        return Answer.objects.create(survey_response=self.response, question=self.question,
+                                     value=value, value_type=value_type)
+
+    def run_migration(self, name, function):
+        migration = import_module('esp.survey.migrations.' + name)
+        getattr(migration, function)(django_apps, SimpleNamespace(connection=connection))
+
+    def assertAnswer(self, answer, value, value_type):
+        answer = Answer.objects.get(id=answer.id)
+        self.assertEqual(answer.value_type, value_type)
+        self.assertEqual(answer.answer, value)
+
+    def test_0005_converts_python2_answers(self):
+        text = self.make_answer(':Great class')
+        unicode_list = self.make_answer('+' + self.PY2_UNICODE_LIST)
+        bytes_list = self.make_answer('+' + self.PY2_BYTES_LIST)
+        number = self.make_answer('+I5\n.')
+        self.run_migration('0005_answer_migration', 'migrate_answers')
+        self.assertAnswer(text, 'Great class', 'str')
+        self.assertAnswer(unicode_list, ['Option A', 'Café'], "<class 'list'>")
+        self.assertAnswer(bytes_list, ['Option A', 'Option B'], "<class 'list'>")
+        self.assertAnswer(number, '5', 'str')
+
+    def test_0005_leaves_other_answers_alone(self):
+        # Answers saved since Python 3 have a full value_type
+        new_text = self.make_answer(':)', "<class 'str'>")
+        new_plus = self.make_answer('+1 to this', "<class 'str'>")
+        not_a_pickle = self.make_answer('+not a pickle')
+        no_code = self.make_answer("+cos\nsystem\n(S'true'\ntR.")
+        self.run_migration('0005_answer_migration', 'migrate_answers')
+        self.assertAnswer(new_text, ':)', "<class 'str'>")
+        self.assertAnswer(new_plus, '+1 to this', "<class 'str'>")
+        self.assertAnswer(not_a_pickle, '+not a pickle', 'str')
+        self.assertAnswer(no_code, "+cos\nsystem\n(S'true'\ntR.", 'str')
+
+    def test_0006_repairs_answers_the_old_0005_left_as_pickles(self):
+        stripped = self.make_answer(self.PY2_UNICODE_LIST)
+        text = self.make_answer('Fine.\nThanks.')
+        self.run_migration('0006_repair_pickled_answers', 'repair_answers')
+        self.assertAnswer(stripped, ['Option A', 'Café'], "<class 'list'>")
+        self.assertAnswer(text, 'Fine.\nThanks.', 'str')
+
+
 # ===== Choice / Rating Question Validation Tests =====
 
 class ChoiceAndRatingQuestionValidationTest(TestCase):
