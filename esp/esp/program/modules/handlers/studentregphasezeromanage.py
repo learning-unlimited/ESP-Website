@@ -148,8 +148,8 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
     @needs_admin
     def phasezero(self, request, tl, one, two, module, extra, prog):
         context = {}
+        # Always the program's own winners group, which Undo deletes along with its permissions
         role = str(prog) + " Winner"
-        context['role'] = role
         num_allowed_users = int(Tag.getProgramTag("student_lottery_group_max", prog))
 
         if request.POST:
@@ -211,8 +211,6 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
             # Run lottery if requested
             else:
                 if "confirm" in request.POST:
-                    role = request.POST['rolename']
-                    context['role'] = role
                     messages = self.lottery(prog, role, request.POST)
                     context['lottery_succ_msg'] = messages['success']
                     context['lottery_err_msg'] = messages['error']

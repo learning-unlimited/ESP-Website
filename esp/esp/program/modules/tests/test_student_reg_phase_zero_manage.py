@@ -148,6 +148,27 @@ class StudentRegPhaseZeroManageTest(ProgramFrameworkTest):
         self.assertTrue(self.client.login(username=self.students[0].username, password='password'))
         self.assertNotContains(self.client.get(studentreg), 'Registration Closed')
 
+    def test_lottery_and_undo_use_the_programs_winners_group(self):
+        """A posted role name can't pick the winners group, so Undo removes everything the lottery granted."""
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+        other = Group.objects.create(name='Another group')
+        url = '/manage/%s/phasezero' % self.program.getUrlBase()
+        self.client.force_login(self.admins[0])
+
+        self.client.post(url, {'mode': 'default', 'confirm': 'on', 'rolename': other.name})
+        self.assertFalse(other.user_set.exists())
+        self.assertFalse(Permission.objects.filter(role=other).exists())
+        self.assertTrue(self.students[0].groups.filter(name=str(self.program) + " Winner").exists())
+        self.assertTrue(Permission.user_has_perm(self.students[0], 'OverridePhaseZero', self.program))
+
+        self.client.post(url, {'mode': 'undo', 'confirm': 'on'})
+        self.assertFalse(Permission.objects.filter(program=self.program, permission_type='OverridePhaseZero').exists())
+        self.assertFalse(Permission.objects.filter(program=self.program, permission_type='Student/MainPage',
+                                                   role__isnull=False).exclude(role__name='Student').exists())
+
     def test_opening_all_deadlines_starts_unchecked(self):
         self.assertTrue(self.client.login(username=self.admins[0].username, password='password'))
         response = self.client.get('/manage/%s/phasezero' % self.program.getUrlBase())
