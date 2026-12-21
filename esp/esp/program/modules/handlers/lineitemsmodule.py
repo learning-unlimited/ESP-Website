@@ -34,7 +34,6 @@ Learning Unlimited, Inc.
 """
 from esp.accounting.models import LineItemType, LineItemOptions
 from esp.middleware import ESPError
-from esp.program.models import Program
 from esp.program.modules.base import ProgramModuleObj, needs_admin, CoreModule, main_call
 from esp.program.modules.admin_search import AdminSearchEntry, SEARCH_CATEGORY_SETTINGS
 from esp.program.modules.forms.lineitems import OptionFormset, LineItemForm, LineItemImportForm, exclude_line_items
@@ -90,7 +89,7 @@ class LineItemsModule(ProgramModuleObj, CoreModule):
             return render_to_response(self.baseDir()+'lineitem_delete.html', request, context)
         elif request.GET.get('op') == 'import':
             # show import confirmation page
-            import_form = LineItemImportForm(request.POST, cur_prog = prog)
+            import_form = LineItemImportForm(request.POST, cur_prog = prog, user = request.user)
             if not import_form.is_valid():
                 context['import_lineitem_form'] = import_form
             else:
@@ -109,10 +108,10 @@ class LineItemsModule(ProgramModuleObj, CoreModule):
                 lineitem.delete()
             elif request.POST.get('command') == 'reallyimport':
                 # import confirmed
-                try:
-                    past_program = Program.objects.get(id=request.POST['program'])
-                except (Program.DoesNotExist, ValueError, KeyError):
+                import_form = LineItemImportForm(request.POST, cur_prog = prog, user = request.user)
+                if not import_form.is_valid():
                     raise ESPError("Invalid or missing Program ID.")
+                past_program = import_form.cleaned_data['program']
                 past_lineitems = past_program.lineitemtype_set.exclude(text__in=exclude_line_items)
                 for past_lineitem in past_lineitems:
                     old_options = past_lineitem.lineitemoptions_set.all()
@@ -160,7 +159,7 @@ class LineItemsModule(ProgramModuleObj, CoreModule):
         if 'option_formset' not in context:
             context['option_formset'] = OptionFormset(queryset = LineItemOptions.objects.none(), prefix = "options")
         if 'import_lineitem_form' not in context:
-            context['import_lineitem_form'] = LineItemImportForm(cur_prog = prog)
+            context['import_lineitem_form'] = LineItemImportForm(cur_prog = prog, user = request.user)
         context['lineitems'] = prog.lineitemtype_set.exclude(text__in=exclude_line_items)# exclude ones that shouldn't be edited here
 
         return render_to_response(self.baseDir()+'lineitems.html', request, context)
