@@ -143,6 +143,9 @@ class ThemeEditorContrastWarningTest(SeleniumTestCase):
         #   An edited link colour holds on hover, so the unedited hover colour isn't checked.
         self.set_color('sidebarHover', '#000000')
         self.assertEqual(self.warning_for('sidebarLinkHover'), '')
+        self.set_color('sidebarLink', '#111111')
+        self.assertIn('Contrast with Hover Link Background is', self.warning_for('sidebarLink'))
+        self.set_color('sidebarLink', '#fefefe')
         self.set_color('sidebarHover', '#ffffff')
         #   Hovered links sit on the sidebar until the hover background is edited.
         self.set_color('sidebarBackground', '#000000')
