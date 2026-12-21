@@ -165,10 +165,14 @@
         var currentEventId = null;
 
         function formatWhen(event) {
-            var day = event.start.toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric'});
+            var date = {weekday: 'long', month: 'long', day: 'numeric'};
             var time = {hour: 'numeric', minute: '2-digit'};
-            var when = day + ', ' + event.start.toLocaleTimeString(undefined, time);
-            if (event.end) when += ' to ' + event.end.toLocaleTimeString(undefined, time);
+            var when = event.start.toLocaleDateString(undefined, date) + ', ' + event.start.toLocaleTimeString(undefined, time);
+            if (event.end) {
+                // Name the ending day too when the event runs past the day it starts
+                var endDay = event.end.toDateString() === event.start.toDateString() ? '' : event.end.toLocaleDateString(undefined, date) + ', ';
+                when += ' to ' + endDay + event.end.toLocaleTimeString(undefined, time);
+            }
             return when;
         }
 
