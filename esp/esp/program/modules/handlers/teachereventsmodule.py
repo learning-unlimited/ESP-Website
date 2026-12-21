@@ -202,15 +202,15 @@ class TeacherEventsModule(ProgramModuleObj):
                     if event:
                         chosen[event.id] = (event, event_type)
                 with transaction.atomic():
-                    # Lock the teacher, then each chosen interview slot, and check the slots again,
-                    # so overlapping requests can't double-book a slot or duplicate a sign-up
+                    # Lock the teacher, then each chosen event, and check interview slots again,
+                    # so overlapping requests can't double-book a slot or duplicate a sign-up,
+                    # and a chosen event can't be deleted before its sign-up is saved
                     ESPUser.objects.select_for_update().get(pk=request.user.pk)
                     taken, gone = [], []
                     for event_id in sorted(chosen):
                         event_type = chosen[event_id][1]
                         # Use the current row, in case the event was edited or deleted while waiting
-                        events = Event.objects.select_for_update() if event_type.is_interview() else Event.objects.all()
-                        event = events.filter(pk=event_id).first()
+                        event = Event.objects.select_for_update().filter(pk=event_id).first()
                         if event is None:
                             gone.append(event_type)
                             continue

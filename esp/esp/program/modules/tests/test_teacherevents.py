@@ -593,6 +593,17 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertTrue(any('users_espuser' in q or 'auth_user' in q for q in locks), locks)
         self.assertTrue(any('cal_event' in q for q in locks), locks)
 
+    def test_event_signup_locks_chosen_training(self):
+        """A chosen training is locked too, so it can't be deleted before its sign-up is saved."""
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        with CaptureQueriesContext(connection) as queries:
+            self.client.post(self.module.get_full_path(), data={
+                'event_type_%d' % self.training_type.id: self.training_event.id,
+            })
+        locks = [q['sql'] for q in queries.captured_queries if 'FOR UPDATE' in q['sql']]
+        self.assertTrue(any('cal_event' in q for q in locks), locks)
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
+
     def _clock_passes_event_start_while_locking(self, event, at_lock=1):
         """Patch the handler's clock to read just before the event starts until the
         at_lock-th row lock is taken, and just after it from then on (as if that lock
