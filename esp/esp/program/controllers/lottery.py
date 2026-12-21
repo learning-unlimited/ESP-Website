@@ -992,10 +992,11 @@ class LotteryAssignmentController(object):
         self.student_ids = numpy.loadtxt(BytesIO(data_parts[1]), ndmin=1)
         self.section_ids = numpy.loadtxt(BytesIO(data_parts[2]), ndmin=1)
         # Assignments generated before the student lottery ran may include students it didn't select; refuse them
-        # rather than save something other than what the admin reviewed
+        # rather than save something other than what the admin reviewed. Only selection counts here, not whether
+        # a student still has preferences
         if Tag.getBooleanTag('student_lottery_run', self.program):
-            unselected = ~numpy.isin(self.student_ids, self.lotteried_students)
-            if self.student_sections[unselected].any():
+            assigned = {int(i) for i in self.student_ids[self.student_sections.any(axis=1)]}
+            if assigned - self.student_lottery_winners(assigned):
                 raise LotteryException("These schedules give classes to students the student lottery didn't select, "
                                        "so they weren't saved. Generate the student schedules again.")
 

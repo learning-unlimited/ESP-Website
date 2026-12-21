@@ -540,6 +540,22 @@ class LotteryStudentLotteryTest(LotteryTestBase):
         imported.save_assignments(try_mailman=False)
         self.assertEqual(self._enrolled(), exported)
 
+    def test_saving_keeps_selected_students_who_withdrew_their_preferences(self):
+        self._select(self.students[:4], individually=[])
+        ctrl = self._make_controller()
+        ctrl.compute_assignments()
+        rows, cols = numpy.nonzero(ctrl.student_sections)
+        exported = {(int(ctrl.student_ids[r]), int(ctrl.section_ids[c])) for r, c in zip(rows, cols)}
+        withdrawn = next(iter(exported))[0]
+        data = ctrl.export_assignments()
+        StudentRegistration.objects.filter(user_id=withdrawn, relationship=self.priority_rt).delete()
+
+        imported = self._make_controller()
+        self.assertNotIn(withdrawn, imported.lotteried_students)
+        imported.import_assignments(data)
+        imported.save_assignments(try_mailman=False)
+        self.assertEqual(self._enrolled(), exported)
+
     def test_selected_students_without_grades_dont_break_the_lottery(self):
         self._select(self.students[:2], individually=[])
         StudentInfo.objects.filter(user__in=self.students[:2]).update(graduation_year=None)
