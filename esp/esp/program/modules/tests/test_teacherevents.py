@@ -743,6 +743,17 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertContains(response, 'That time is no longer offered; please select a different one.')
         self.assertFalse(UserAvailability.objects.filter(user=self.teacher).exists())
 
+    def test_event_signup_refuses_event_type_no_longer_for_teachers(self):
+        """An admin unticking "is teacher type" while the save waits makes its events unavailable."""
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        untick = lambda: EventType.objects.filter(pk=self.training_type.pk).update(is_teacher_type=False)
+        with self._while_locking_teacher(untick):
+            response = self.client.post(self.module.get_full_path(), data={
+                'event_type_%d' % self.training_type.id: self.training_event.id,
+            })
+        self.assertContains(response, 'That time is no longer offered; please select a different one.')
+        self.assertFalse(UserAvailability.objects.filter(user=self.teacher).exists())
+
     # A teacher who already went to a training (now in the past) changes their interview.
 
     def _sign_up_for_past_training(self):

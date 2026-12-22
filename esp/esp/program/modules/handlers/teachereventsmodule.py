@@ -216,7 +216,8 @@ class TeacherEventsModule(ProgramModuleObj):
                         event_type = chosen[event_id][1]
                         # Use the current row, in case the event was edited, moved or deleted while waiting
                         event = Event.objects.select_for_update().filter(
-                            pk=event_id, program=self.program, event_type=event_type).first()
+                            pk=event_id, program=self.program, event_type=event_type,
+                            event_type__is_teacher_type=True).first()
                         if event is None:
                             gone.append(event_type)
                             continue
