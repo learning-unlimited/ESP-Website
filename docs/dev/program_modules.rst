@@ -65,7 +65,7 @@ Here's an example of how you would create a super useful FooBar Module that show
                "choosable": 1,
                }
 
-       isStep(self):
+       def isStep(self):
            return False
 
        class Meta:
