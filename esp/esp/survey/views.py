@@ -199,6 +199,15 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
         })
     return render_to_response(template, request, context)
 
+def get_int_param(request, key):
+    """ Get an integer GET (or else POST) parameter, or None if it is missing or malformed. """
+    for params in (request.GET, request.POST):
+        try:
+            return int(params[key])
+        except (KeyError, ValueError):
+            pass
+    return None
+
 def get_survey_info(request, tl, program, instance):
     try:
         prog = Program.by_prog_inst(program, instance)
@@ -212,15 +221,8 @@ def get_survey_info(request, tl, program, instance):
     elif (tl == 'manage' and user.isAdmin(prog)):
         #   Meerp, no problem... I took care of it.   -Michael
         surveys = prog.getSurveys().order_by('category').select_related()
-        t_id = None
-        if 'teacher_id' in request.GET or 'teacher_id' in request.POST:
-            raw_t_id = request.GET['teacher_id'] if 'teacher_id' in request.GET else request.POST['teacher_id']
-            # Ignore a malformed teacher_id, as survey_graphing does
-            try:
-                t_id = int(raw_t_id)
-            except (ValueError, TypeError):
-                t_id = None
-        elif 'target_user' in request.POST:
+        t_id = get_int_param(request, 'teacher_id')
+        if t_id is None and 'target_user' in request.POST:
             form = ApprovedTeacherSearchForm(request.POST)
             if form.is_valid():
                 t_id = form.cleaned_data['target_user'].id
@@ -254,13 +256,7 @@ def display_survey(user, prog, surveys, request, tl, format, template = 'survey/
     from esp.program.models import ClassSubject, ClassSection
 
     def getByIdOrNone(model, key):
-        q = model.objects.filter(id = request.GET.get(key, None))[:1]
-        if q:
-            return q[0]
-        q = model.objects.filter(id = request.POST.get(key, None))[:1]
-        if q:
-            return q[0]
-        return None
+        return model.objects.filter(id = get_int_param(request, key)).first()
 
     teacher_form = None
     sec = getByIdOrNone(ClassSection, 'classsection_id')
@@ -312,7 +308,7 @@ def delist(x):
 
 def dump_survey_xlsx(user, prog, surveys, request, tl):
     from esp.program.models import ClassSubject, ClassSection
-    if tl == 'manage' and not 'teacher_id' in request.GET and not 'classsection_id' in request.GET and not 'classsubject_id' in request.GET:
+    if tl == 'manage' and all(get_int_param(request, key) is None for key in ['teacher_id', 'classsection_id', 'classsubject_id']):
         wb = openpyxl.Workbook()
         wb.remove(wb.active)
         survey_index = 0

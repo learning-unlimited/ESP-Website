@@ -974,9 +974,10 @@ class SurveyTemplateFiltersTest(TestCase):
         self.assertEqual(stdev([None]), 'N/A')
 
 
-class GetSurveyInfoTeacherIdTest(ProgramFrameworkTest):
-    """get_survey_info must ignore a non-numeric teacher_id instead of
-    raising ValueError (issue #6290)."""
+class SurveyResultsMalformedIdTest(ProgramFrameworkTest):
+    """The survey results pages must ignore a non-numeric teacher_id,
+    classsection_id or classsubject_id instead of raising ValueError
+    (issue #6290)."""
 
     def setUp(self):
         super().setUp(num_students=0)
@@ -1011,3 +1012,42 @@ class GetSurveyInfoTeacherIdTest(ProgramFrameworkTest):
         user, prog, surveys = self.call('get', {'teacher_id': str(teacher.id)})
         self.assertEqual(user, teacher)
         self.assertEqual(list(surveys), [self.survey])
+
+    def test_searched_teacher_used_when_url_teacher_id_malformed(self):
+        # The teacher search form posts back to the current URL, query string included.
+        from esp.survey.views import get_survey_info
+        teacher = self.teachers[0]
+        request = self.factory.post('/manage/survey?teacher_id=abc', {'target_user': teacher.id})
+        request.user = self.admin
+        user, prog, surveys = get_survey_info(request, 'manage', self.one, self.two)
+        self.assertEqual(user, teacher)
+        self.assertEqual(list(surveys), [self.survey])
+
+    def test_pages_render_with_malformed_ids(self):
+        teacher = self.teachers[0]
+        pages = [
+            (self.admin, f'/manage/{self.program.url}/surveys/review'),
+            (self.admin, f'/manage/{self.program.url}/surveys/review_pdf'),
+            (self.admin, f'/manage/{self.program.url}/surveys/dump'),
+            (teacher, f'/teach/{self.program.url}/survey/review'),
+        ]
+        with patch('esp.survey.views.render_to_latex', return_value=HttpResponse()):
+            for user, url in pages:
+                self.client.force_login(user)
+                for key in ['teacher_id', 'classsection_id', 'classsubject_id']:
+                    for value in ['abc', '', '1.5']:
+                        for method in [self.client.get, self.client.post]:
+                            with self.subTest(url=url, key=key, value=value, method=method.__name__):
+                                response = method(url, {key: value})
+                                self.assertEqual(response.status_code, 200)
+
+    def test_review_selects_requested_teacher(self):
+        teacher = self.teachers[0]
+        self.client.force_login(self.admin)
+        url = f'/manage/{self.program.url}/surveys/review'
+        for method in [self.client.get, self.client.post]:
+            response = method(url, {'teacher_id': teacher.id})
+            self.assertEqual(response.context['teacher'], teacher)
+            self.assertEqual(
+                set(response.context['sections']),
+                set(teacher.getTaughtSections(self.program)))
