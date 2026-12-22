@@ -805,6 +805,19 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertFalse(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
         self.assertEqual(len([m for m in self._teacher_emails() if 'Cancelled' in m.subject]), 1)
 
+    def test_unselected_signup_moved_to_another_program_while_saving_is_left_alone(self):
+        UserAvailability.objects.create(user=self.teacher, event=self.training_event, role=self.teacher_group)
+        other_program = Program.objects.create(grade_min=7, grade_max=12)
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        mail.outbox = []
+        move = lambda: Event.objects.filter(pk=self.training_event.pk).update(program=other_program)
+        with self._while_locking_events(move):
+            self.client.post(self.module.get_full_path(), data={
+                'event_type_%d' % self.training_type.id: '',
+            })
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
+        self.assertFalse([m for m in self._teacher_emails() if 'Cancelled' in m.subject])
+
     # A teacher who already went to a training (now in the past) changes their interview.
 
     def _sign_up_for_past_training(self):

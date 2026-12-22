@@ -221,14 +221,15 @@ class TeacherEventsModule(ProgramModuleObj):
                     existing_ids = set(existing_rows.values())
                     locked = {e.id: e for e in Event.objects.select_for_update().filter(
                         pk__in=existing_ids | chosen.keys()).order_by('pk')}
-                    # Check the chosen events as they are now, in case one was edited, moved or deleted while waiting
-                    offered = set(Event.objects.filter(
-                        pk__in=locked.keys() & chosen.keys(), program=self.program,
+                    # Check the events as they are now, in case one was edited, moved or deleted while waiting:
+                    # map those still among this program's teacher events to their current type
+                    current = dict(Event.objects.filter(
+                        pk__in=locked.keys(), program=self.program,
                         event_type__is_teacher_type=True).values_list('pk', 'event_type_id'))
                     taken, gone = [], []
                     for event_id in sorted(chosen):
                         event_type = chosen[event_id][1]
-                        if (event_id, event_type.id) not in offered:
+                        if current.get(event_id) != event_type.id:
                             gone.append(event_type)
                             continue
                         event = locked[event_id]
@@ -240,7 +241,7 @@ class TeacherEventsModule(ProgramModuleObj):
                     if not taken and not gone:
                         # Replace upcoming sign-ups; sign-ups for events that have started are kept.
                         # Sign-ups are keyed by event ID, since events compare equal by start time alone.
-                        previous = {event_id: locked[event_id] for event_id in existing_ids if event_id in locked}
+                        previous = {event_id: locked[event_id] for event_id in existing_ids if event_id in current}
                         removed = {event_id: event for event_id, event in previous.items() if event.start >= now}
                         UserAvailability.objects.filter(
                             pk__in=[pk for pk, event_id in existing_rows.items() if event_id in removed]).delete()
