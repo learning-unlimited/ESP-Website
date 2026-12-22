@@ -1081,19 +1081,15 @@ class BaseESPUser(object):
         """
         if self._isAdministrator(program):
             return True
-        if self.is_anonymous or self.id is None: return False
+        if self.is_anonymous or self.id is None or not Permission.any_role_filter_administer(): return False
         # Members of the filter on a role permission are administrators too. Filter membership can change with data
-        # the cache below doesn't track, so it's checked here, once per program for this user object.
-        memo = self.__dict__.setdefault('_role_filter_admin_memo', {})
-        key = getattr(program, 'id', None)
-        if key not in memo:
-            role_filter_perms = Permission.objects.filter(
-                            (Q(program=None) | Q(program=program)) & Permission.is_valid_qobject(),
-                            permission_type="Administer", user=None, role__in=self.groups.all(),
-                            user_filter__isnull=False,
-            ).select_related('user_filter')
-            memo[key] = any(Permission.matches_filter(self, perm.user_filter) for perm in role_filter_perms)
-        return memo[key]
+        # the cache below doesn't track, so it's checked here, on each call.
+        role_filter_perms = Permission.objects.filter(
+                        (Q(program=None) | Q(program=program)) & Permission.is_valid_qobject(),
+                        permission_type="Administer", user=None, role__in=self.groups.all(),
+                        user_filter__isnull=False,
+        ).select_related('user_filter')
+        return any(Permission.matches_filter(self, perm.user_filter) for perm in role_filter_perms)
 
     @cache_function
     def _isAdministrator(self, program=None):
@@ -2762,6 +2758,14 @@ class Permission(ExpirableModel):
         # A permission with a user filter applies only to the filter's members, so never to anonymous users
         return cls.valid_objects().filter(permission_type=permission_type,
                 program=program, user__isnull=True, user_filter__isnull=True).exists()
+
+    @cache_function
+    def any_role_filter_administer():
+        """Whether any role's Administer permission has a user filter, so most admin checks can skip looking."""
+        return Permission.objects.filter(permission_type='Administer', user=None, role__isnull=False,
+                                         user_filter__isnull=False).exists()
+    any_role_filter_administer.depend_on_model('users.Permission')
+    any_role_filter_administer = staticmethod(any_role_filter_administer)
 
     @staticmethod
     def matches_filter(user, user_filter):

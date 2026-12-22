@@ -1428,6 +1428,14 @@ class PermissionTestCase(TestCase):
         record.delete()
         self.assertFalse(ESPUser.objects.get(id=self.user.id).isAdministrator(program=self.program))
 
+    def testRevokedRoleAndFilterAdministerStopsApplying(self):
+        member = self._role_perm_for_member_only('Administer', program=self.program)
+        self.assertTrue(member.isAdministrator(program=self.program))
+        for perm in Permission.objects.filter(permission_type='Administer', program=self.program):
+            perm.delete()
+        self.assertFalse(member.isAdministrator(program=self.program))
+        self.assertFalse(Permission.user_has_perm(member, 'Administer', program=self.program))
+
     def testInvalidFilterMatchesNoOne(self):
         pqf = PersistentQueryFilter.create_from_Q('Program', Q(id=self.program.id))
         self.assertFalse(Permission.matches_filter(self.user, pqf))
