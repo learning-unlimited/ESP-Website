@@ -94,11 +94,15 @@ class StudentRegTwoPhase(ProgramModuleObj):
     def _lottery_deadlines(self, user):
         """The Student/Classes/Lottery deadlines that apply to ``user``: their
         own and their roles', as Permission.user_has_perm matches them first.
-        Deadlines for a user filter aren't counted."""
+        A role's deadline with a user filter counts only for the filter's
+        members; deadlines for a user filter alone aren't counted."""
         if user is None or not user.is_authenticated:
             return Permission.objects.none()
-        applies = Q(user=user) | Q(user=None, role__in=user.groups.all(), user_filter__isnull=True)
-        return Permission.objects.filter(applies, program=self.program, permission_type='Student/Classes/Lottery')
+        deadlines = Permission.objects.filter(program=self.program, permission_type='Student/Classes/Lottery')
+        role_filter_ids = [perm.id for perm in deadlines.filter(user=None, role__in=user.groups.all(), user_filter__isnull=False)
+                           .select_related('user_filter') if Permission.matches_filter(user, perm.user_filter)]
+        applies = Q(user=user) | Q(user=None, role__in=user.groups.all(), user_filter__isnull=True) | Q(id__in=role_filter_ids)
+        return deadlines.filter(applies)
 
     def _lottery_state(self, user=None):
         """Where the class lottery's own deadlines stand for ``user`` (by

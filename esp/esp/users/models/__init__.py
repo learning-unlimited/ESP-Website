@@ -76,6 +76,7 @@ from esp.customforms.forms import AddressWidget, NameWidget
 from esp.db.autocomplete import allow_non_staff_autocomplete
 from esp.db.fields import AjaxForeignKey
 from esp.middleware import ESPError
+from esp.middleware.esperrormiddleware import ESPError_Log, ESPError_NoLog
 from esp.middleware.threadlocalrequest import get_current_request, AutoRequestContext as Context
 from esp.tagdict.models import Tag
 from esp.utils.decorators import enable_with_setting
@@ -1069,7 +1070,6 @@ class BaseESPUser(object):
         send_mail(subject, msgtext, from_email, to_email)
 
 
-    @cache_function
     def isAdministrator(self, program=None):
         """Determine if the user is an admin for the program.
 
@@ -1079,6 +1079,25 @@ class BaseESPUser(object):
         :type program:
             `Program` or None
         """
+        if self._isAdministrator(program):
+            return True
+        if self.is_anonymous or self.id is None: return False
+        # Members of the filter on a role permission are administrators too. Filter membership can change with data
+        # the cache below doesn't track, so it's checked here, once per program for this user object.
+        memo = self.__dict__.setdefault('_role_filter_admin_memo', {})
+        key = getattr(program, 'id', None)
+        if key not in memo:
+            role_filter_perms = Permission.objects.filter(
+                            (Q(program=None) | Q(program=program)) & Permission.is_valid_qobject(),
+                            permission_type="Administer", user=None, role__in=self.groups.all(),
+                            user_filter__isnull=False,
+            ).select_related('user_filter')
+            memo[key] = any(Permission.matches_filter(self, perm.user_filter) for perm in role_filter_perms)
+        return memo[key]
+
+    @cache_function
+    def _isAdministrator(self, program=None):
+        """isAdministrator, without role permissions that have a user filter."""
         if self.is_anonymous or self.id is None: return False
         is_admin_role = self.groups.filter(name="Administrator").exists()
         if is_admin_role: return True
@@ -1087,25 +1106,17 @@ class BaseESPUser(object):
         # Unexpectedly and unfortunately, program__in=[None, program] doesn't
         # find objects with program=None.
         qprogram = Q(program=None) | Q(program=program)
-        if Permission.objects.filter(
+        return Permission.objects.filter(
                         quser & qprogram & Permission.is_valid_qobject(),
                         permission_type="Administer",
-        ).exists():
-            return True
-        # Members of the filter on a role permission are administrators too
-        role_filter_perms = Permission.objects.filter(
-                        qprogram & Permission.is_valid_qobject(),
-                        permission_type="Administer", user=None, role__in=self.groups.all(),
-                        user_filter__isnull=False,
-        ).select_related('user_filter')
-        return any(Permission.matches_filter(self, perm.user_filter) for perm in role_filter_perms)
-    isAdministrator.get_or_create_token(('self',))
-    isAdministrator.get_or_create_token(('program',))
-    isAdministrator.depend_on_row('users.ESPUser', lambda user: {'self': user})
-    isAdministrator.depend_on_m2m('users.ESPUser', 'groups', lambda user, group: {'self': user})
+        ).exists()
+    _isAdministrator.get_or_create_token(('self',))
+    _isAdministrator.get_or_create_token(('program',))
+    _isAdministrator.depend_on_row('users.ESPUser', lambda user: {'self': user})
+    _isAdministrator.depend_on_m2m('users.ESPUser', 'groups', lambda user, group: {'self': user})
     # if the permission has null user and non-null group, expire all caches,
     # otherwise expire only the one for the relevant user.
-    isAdministrator.depend_on_row('users.Permission', lambda perm:
+    _isAdministrator.depend_on_row('users.Permission', lambda perm:
                                   {'self': perm.user}
                                   if perm.user is not None
                                   or perm.role is None
@@ -2757,7 +2768,7 @@ class Permission(ExpirableModel):
         """Whether user matches user_filter; an invalid filter matches no one."""
         try:
             return user_filter.getList(ESPUser).filter(pk=user.pk).exists()
-        except ESPError:
+        except (ESPError_Log, ESPError_NoLog):
             return False
 
     @classmethod
@@ -2864,7 +2875,7 @@ class Permission(ExpirableModel):
             else:
                 try:
                     is_member = uf.getList(ESPUser).filter(pk=user.pk).exists()
-                except ESPError:
+                except (ESPError_Log, ESPError_NoLog):
                     # Ignore invalid filters when computing deadlines
                     if cache_key is not None:
                         membership_cache[cache_key] = False
@@ -2980,7 +2991,7 @@ class Permission(ExpirableModel):
 
             try:
                 is_member = uf.getList(ESPUser).filter(pk=user.pk).exists()
-            except ESPError:
+            except (ESPError_Log, ESPError_NoLog):
                 # Ignore invalid filters when checking permissions
                 membership_cache[key] = False
                 continue

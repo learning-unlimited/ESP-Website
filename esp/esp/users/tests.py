@@ -1417,6 +1417,21 @@ class PermissionTestCase(TestCase):
         self.assertIsNone(Permission.user_deadline_when(self.user, 'Student/MainPage', program=self.program))
         self.assertEqual(Permission.user_deadline_when(member, 'Student/MainPage', program=self.program), end)
 
+    def testRoleAndFilterAdministerFollowsFilterMembership(self):
+        """Joining or leaving the filter takes effect even though the filter's data isn't watched by the admin cache."""
+        attended, _ = RecordType.objects.get_or_create(name='filter_test_event', defaults={'description': 'Filter test event'})
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(record__event=attended, record__program=self.program), ESPUser)
+        self.create_role_perm('Administer', program=self.program, user_filter=pqf)
+        self.assertFalse(ESPUser.objects.get(id=self.user.id).isAdministrator(program=self.program))
+        record = Record.objects.create(user=self.user, event=attended, program=self.program)
+        self.assertTrue(ESPUser.objects.get(id=self.user.id).isAdministrator(program=self.program))
+        record.delete()
+        self.assertFalse(ESPUser.objects.get(id=self.user.id).isAdministrator(program=self.program))
+
+    def testInvalidFilterMatchesNoOne(self):
+        pqf = PersistentQueryFilter.create_from_Q('Program', Q(id=self.program.id))
+        self.assertFalse(Permission.matches_filter(self.user, pqf))
+
     def testRoleAndFilterAdministerAppliesOnlyToFilterMembers(self):
         member = self._role_perm_for_member_only('Administer', program=self.program)
         self.assertFalse(self.user.isAdministrator(program=self.program))

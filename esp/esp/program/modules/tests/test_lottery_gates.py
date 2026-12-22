@@ -192,11 +192,13 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
 
     def test_a_lottery_deadline_for_a_user_filter_isnt_the_whole_roles(self):
         """A Student deadline that also has a user filter belongs to the filter's members."""
-        pqf = PersistentQueryFilter.getFilterFromQ(Q(id=self.students[1].id), ESPUser)
+        member = self.students[1]
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(id=member.id), ESPUser)
         perm = Permission.objects.create(role=Group.objects.get(name='Student'), user_filter=pqf,
                                          permission_type='Student/Classes/Lottery', program=self.program)
         module = next(m for m in self.program.getModules() if m.module.handler == 'StudentRegTwoPhase')
         self.assertNotIn(perm, module._lottery_deadlines(self.student))
+        self.assertIn(perm, module._lottery_deadlines(member))
 
     def test_students_who_skipped_the_class_lottery_can_confirm_once_its_deadline_closes(self):
         """With the module's own schedule still open, the class lottery stops
