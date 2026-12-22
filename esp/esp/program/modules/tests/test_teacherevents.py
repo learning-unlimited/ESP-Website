@@ -536,6 +536,15 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
             self.assertTrue(subject.endswith(': Interview slot 1 Bring a laptop'), subject)
         self.assertIn('Interview slot 1\r\nBring a laptop', mail.outbox[0].body)
 
+    def test_multi_line_event_type_name_is_one_line_in_subject(self):
+        EventType.objects.filter(pk=self.training_type.pk).update(description='Teacher\nTraining')
+        mail.outbox = []
+        response = self._act(self.training_event, 'signup')
+        self.assertEqual(response.status_code, 200)
+        subjects = [m.subject for m in self._teacher_emails()]
+        self.assertEqual(len(subjects), 1, subjects)
+        self.assertIn('Signed up for Teacher Training: Training slot 1', subjects[0])
+
     def test_email_shows_end_date_of_multi_day_event(self):
         start = datetime.datetime(2030, 12, 24, 18, 0)
         Event.objects.filter(pk=self.training_event.pk).update(start=start, end=start + timedelta(days=2, hours=1))

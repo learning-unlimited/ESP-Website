@@ -48,7 +48,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 
 def one_line(text):
-    """ Join a possibly multi-line description into one line, since an email subject can't contain line breaks. """
+    """ Join possibly multi-line text into one line, since an email subject can't contain line breaks. """
     return ' '.join(text.split())
 
 
@@ -277,7 +277,7 @@ class TeacherEventsModule(ProgramModuleObj):
         if not self.program.director_email:
             return
         event_name = event.description
-        send_mail('['+self.program.niceName()+'] Teacher Interview for ' + user.first_name + ' ' + user.last_name + ': ' + one_line(event_name), \
+        send_mail(one_line('['+self.program.niceName()+'] Teacher Interview for ' + user.first_name + ' ' + user.last_name + ': ' + event_name), \
               f"""Teacher Interview Registration Notification\n--------------------------------- \n\nTeacher: {user.first_name} {user.last_name}\n\nTime: {event_name}\n\n""", \
               f'{self.program.program_type} Registration System <server@{settings.EMAIL_HOST_SENDER}>', \
               [self.program.getDirectorCCEmail()], True, extra_headers = {'Reply-To': user.get_email_sendto_address()})
@@ -285,7 +285,7 @@ class TeacherEventsModule(ProgramModuleObj):
     def email_teacher(self, user, event, signed_up):
         """ Email the teacher a confirmation of a sign-up or cancellation. """
         type_name = event.event_type.description
-        subject = '[%s] %s %s: %s' % (self.program.niceName(), 'Signed up for' if signed_up else 'Cancelled', type_name, one_line(event.description))
+        subject = one_line('[%s] %s %s: %s' % (self.program.niceName(), 'Signed up for' if signed_up else 'Cancelled', type_name, event.description))
         body = render_to_string(self.baseDir() + 'signup_email.txt', {
             'user': user, 'event': event, 'signed_up': signed_up,
             'program': self.program, 'DEFAULT_HOST': settings.DEFAULT_HOST,
