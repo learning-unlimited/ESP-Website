@@ -536,6 +536,17 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
             self.assertTrue(subject.endswith(': Interview slot 1 Bring a laptop'), subject)
         self.assertIn('Interview slot 1\r\nBring a laptop', mail.outbox[0].body)
 
+    def test_email_shows_end_date_of_multi_day_event(self):
+        start = datetime.datetime(2030, 12, 24, 18, 0)
+        Event.objects.filter(pk=self.training_event.pk).update(start=start, end=start + timedelta(days=2, hours=1))
+        Event.objects.filter(pk=self.interview_event.pk).update(start=start, end=start + timedelta(minutes=30))
+        mail.outbox = []
+        self._act(self.training_event, 'signup')
+        self._act(self.interview_event, 'signup')
+        bodies = [m.body for m in self._teacher_emails()]
+        self.assertIn('Tuesday, December 24, 2030, 6:00 PM to Thursday, December 26, 2030, 7:00 PM', bodies[0])
+        self.assertIn('Tuesday, December 24, 2030, 6:00 PM to 6:30 PM', bodies[1])
+
     def test_event_signup_form_confirms_changes_only(self):
         self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
         data = {'event_type_%d' % self.training_type.id: self.training_event.id,
