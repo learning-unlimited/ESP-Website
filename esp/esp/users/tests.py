@@ -1394,6 +1394,32 @@ class PermissionTestCase(TestCase):
             end,
         )
 
+    def _role_perm_for_member_only(self, name, **kwargs):
+        """A permission for self.role that also has a user filter matching only another member of the role."""
+        from django.db.models import Q
+        member = ESPUser.objects.create(username='role_and_filter_member')
+        member.makeRole(self.role)
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(id=member.pk), ESPUser, description='Only the member')
+        self.create_role_perm(name, user_filter=pqf, **kwargs)
+        return member
+
+    def testRoleAndFilterPermissionAppliesOnlyToFilterMembers(self):
+        member = self._role_perm_for_member_only('Student/MainPage', program=self.program)
+        self.assertFalse(self.user_has_perm_for_program('Student/MainPage'))
+        self.assertTrue(Permission.user_has_perm(member, 'Student/MainPage', program=self.program))
+        self.assertNotIn(self.program, Permission.program_by_perm(self.user, 'Student/MainPage'))
+
+    def testRoleAndFilterDeadlineAppliesOnlyToFilterMembers(self):
+        end = datetime.datetime.now() + datetime.timedelta(days=1)
+        member = self._role_perm_for_member_only('Student/MainPage', program=self.program, end_date=end)
+        self.assertIsNone(Permission.user_deadline_when(self.user, 'Student/MainPage', program=self.program))
+        self.assertEqual(Permission.user_deadline_when(member, 'Student/MainPage', program=self.program), end)
+
+    def testRoleAndFilterAdministerAppliesOnlyToFilterMembers(self):
+        self._role_perm_for_member_only('Administer', program=self.program)
+        self.assertFalse(self.user.isAdministrator(program=self.program))
+
+
 class PersistentQueryFilterHashTest(TestCase):
     """ The sha1_hash column stores a SHA-256 digest (the column name is
         historical).  These tests pin down that every code path agrees on the

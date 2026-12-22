@@ -97,7 +97,7 @@ class StudentRegTwoPhase(ProgramModuleObj):
         Deadlines for a user filter aren't counted."""
         if user is None or not user.is_authenticated:
             return Permission.objects.none()
-        applies = Q(user=user) | Q(user=None, role__in=user.groups.all())
+        applies = Q(user=user) | Q(user=None, role__in=user.groups.all(), user_filter__isnull=True)
         return Permission.objects.filter(applies, program=self.program, permission_type='Student/Classes/Lottery')
 
     def _lottery_state(self, user=None):

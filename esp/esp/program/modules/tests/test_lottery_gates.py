@@ -7,13 +7,14 @@ Tests for the lottery gates in the required-module flow: the student lottery
 from datetime import datetime, timedelta
 
 from django.contrib.auth.models import Group
+from django.db.models import Q
 
 from esp.program.models import PhaseZeroRecord, RegistrationType, StudentRegistration
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context, get_checklist_progress
 from esp.program.modules.tests.studentregtwophase import StudentRegTwoPhaseBaseTest
 from esp.tagdict.models import Tag
-from esp.users.models import Permission, Record
+from esp.users.models import ESPUser, Permission, PersistentQueryFilter, Record
 
 
 class LotteryGateTest(StudentRegTwoPhaseBaseTest):
@@ -188,6 +189,14 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         response = self.client.get(self.studentreg)
         self.assertContains(response, 'Email me an updated summary')
         self.assertNotContains(response, 'Student registration for')
+
+    def test_a_lottery_deadline_for_a_user_filter_isnt_the_whole_roles(self):
+        """A Student deadline that also has a user filter belongs to the filter's members."""
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(id=self.students[1].id), ESPUser)
+        perm = Permission.objects.create(role=Group.objects.get(name='Student'), user_filter=pqf,
+                                         permission_type='Student/Classes/Lottery', program=self.program)
+        module = next(m for m in self.program.getModules() if m.module.handler == 'StudentRegTwoPhase')
+        self.assertNotIn(perm, module._lottery_deadlines(self.student))
 
     def test_students_who_skipped_the_class_lottery_can_confirm_once_its_deadline_closes(self):
         """With the module's own schedule still open, the class lottery stops

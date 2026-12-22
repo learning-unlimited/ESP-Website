@@ -1082,7 +1082,8 @@ class BaseESPUser(object):
         if self.is_anonymous or self.id is None: return False
         is_admin_role = self.groups.filter(name="Administrator").exists()
         if is_admin_role: return True
-        quser = Q(user=self) | Q(user=None, role__in=self.groups.all())
+        # A role permission that also has a user filter applies only to the filter's members, not the whole role
+        quser = Q(user=self) | Q(user=None, role__in=self.groups.all(), user_filter__isnull=True)
         # Unexpectedly and unfortunately, program__in=[None, program] doesn't
         # find objects with program=None.
         qprogram = Q(program=None) | Q(program=program)
@@ -2817,7 +2818,7 @@ class Permission(ExpirableModel):
         :rtype:
             `datetime`
         """
-        quser = Q(user=user) | Q(user=None, role__in=user.groups.all())
+        quser = Q(user=user) | Q(user=None, role__in=user.groups.all(), user_filter__isnull=True)
         direct_qs = cls.q_permissions_on_program(
             quser, name, program, None, program_is_none_implies_all, is_valid=False
         )
@@ -2924,8 +2925,8 @@ class Permission(ExpirableModel):
         if user.isAdministrator(program=program):
             return True
 
-        # Direct user / role-based permissions
-        quser = Q(user=user) | Q(user=None, role__in=user.groups.all())
+        # Direct user / role-based permissions; a role permission with a user filter is checked with the filters below
+        quser = Q(user=user) | Q(user=None, role__in=user.groups.all(), user_filter__isnull=True)
         if cls.q_permissions_on_program(
             quser, name, program, when, program_is_none_implies_all
         ).exists():
@@ -3063,6 +3064,7 @@ class Permission(ExpirableModel):
         role = Program.objects.filter(nest_Q(Permission.is_valid_qobject(), 'permission'),
                                       permission__permission_type__in=implies,
                                       permission__user__isnull=True,
+                                      permission__user_filter__isnull=True,
                                       permission__role__in=user.groups.all())
         return direct | role
 
