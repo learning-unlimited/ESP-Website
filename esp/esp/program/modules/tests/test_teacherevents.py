@@ -754,6 +754,44 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertContains(response, 'That time is no longer offered; please select a different one.')
         self.assertFalse(UserAvailability.objects.filter(user=self.teacher).exists())
 
+    def _while_locking_events(self, change):
+        """Patch row locks so change() runs while the events are being locked."""
+        from django.db.models.query import QuerySet
+        original = QuerySet.select_for_update
+
+        def lock(qs, *args, **kwargs):
+            if qs.model is Event:
+                change()
+            return original(qs, *args, **kwargs)
+        return patch.object(QuerySet, 'select_for_update', lock)
+
+    def _move(self, event, start):
+        return lambda: Event.objects.filter(pk=event.pk).update(start=start, end=start + timedelta(hours=1))
+
+    def test_unselected_signup_moved_into_past_while_saving_is_kept_quietly(self):
+        UserAvailability.objects.create(user=self.teacher, event=self.training_event, role=self.teacher_group)
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        mail.outbox = []
+        with self._while_locking_events(self._move(self.training_event, datetime.datetime.now() - timedelta(days=1))):
+            self.client.post(self.module.get_full_path(), data={
+                'event_type_%d' % self.training_type.id: '',
+            })
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
+        self.assertFalse([m for m in self._teacher_emails() if 'Cancelled' in m.subject])
+
+    def test_unselected_signup_moved_into_future_while_saving_is_cancelled_by_email(self):
+        UserAvailability.objects.create(user=self.teacher, event=self.training_event, role=self.teacher_group)
+        Event.objects.filter(pk=self.training_event.pk).update(
+            start=datetime.datetime.now() - timedelta(days=1), end=datetime.datetime.now() - timedelta(hours=23))
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        mail.outbox = []
+        with self._while_locking_events(self._move(self.training_event, datetime.datetime.now() + timedelta(days=1))):
+            self.client.post(self.module.get_full_path(), data={
+                'event_type_%d' % self.training_type.id: '',
+            })
+        self.assertFalse(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
+        self.assertEqual(len([m for m in self._teacher_emails() if 'Cancelled' in m.subject]), 1)
+
     # A teacher who already went to a training (now in the past) changes their interview.
 
     def _sign_up_for_past_training(self):

@@ -207,20 +207,31 @@ class TeacherEventsModule(ProgramModuleObj):
                     if event:
                         chosen[event.id] = (event, event_type)
                 with transaction.atomic():
-                    # Lock the teacher, then each chosen event, and check interview slots again,
-                    # so overlapping requests can't double-book a slot or duplicate a sign-up,
-                    # and a chosen event can't be deleted before its sign-up is saved
+                    # Lock the teacher, then the chosen events and the teacher's current ones, so
+                    # overlapping requests can't double-book a slot or duplicate a sign-up, and no
+                    # event can be deleted or moved before its sign-up is saved or removed.
+                    # Events are locked in one query in ID order, so overlapping saves can't deadlock.
                     ESPUser.objects.select_for_update().get(pk=request.user.pk)
+                    existing = UserAvailability.objects.filter(
+                        user=request.user,
+                        event__event_type__in=event_types,
+                        event__program=self.program,
+                    )
+                    existing_rows = dict(existing.values_list('pk', 'event_id'))
+                    existing_ids = set(existing_rows.values())
+                    locked = {e.id: e for e in Event.objects.select_for_update().filter(
+                        pk__in=existing_ids | chosen.keys()).order_by('pk')}
+                    # Check the chosen events as they are now, in case one was edited, moved or deleted while waiting
+                    offered = set(Event.objects.filter(
+                        pk__in=locked.keys() & chosen.keys(), program=self.program,
+                        event_type__is_teacher_type=True).values_list('pk', 'event_type_id'))
                     taken, gone = [], []
                     for event_id in sorted(chosen):
                         event_type = chosen[event_id][1]
-                        # Use the current row, in case the event was edited, moved or deleted while waiting
-                        event = Event.objects.select_for_update().filter(
-                            pk=event_id, program=self.program, event_type=event_type,
-                            event_type__is_teacher_type=True).first()
-                        if event is None:
+                        if (event_id, event_type.id) not in offered:
                             gone.append(event_type)
                             continue
+                        event = locked[event_id]
                         chosen[event_id] = (event, event_type)
                         if event_type.is_interview() and UserAvailability.entriesBySlot(event).exclude(user=request.user).exists():
                             taken.append(event_type)
@@ -229,13 +240,10 @@ class TeacherEventsModule(ProgramModuleObj):
                     if not taken and not gone:
                         # Replace upcoming sign-ups; sign-ups for events that have started are kept.
                         # Sign-ups are keyed by event ID, since events compare equal by start time alone.
-                        existing = UserAvailability.objects.filter(
-                            user=request.user,
-                            event__event_type__in=event_types,
-                            event__program=self.program,
-                        ).select_related('event__event_type')
-                        previous = {ua.event_id: ua.event for ua in existing}
-                        existing.filter(event__start__gte=now).delete()
+                        previous = {event_id: locked[event_id] for event_id in existing_ids if event_id in locked}
+                        removed = {event_id: event for event_id, event in previous.items() if event.start >= now}
+                        UserAvailability.objects.filter(
+                            pk__in=[pk for pk, event_id in existing_rows.items() if event_id in removed]).delete()
                         for event, event_type in chosen.values():
                             UserAvailability.objects.get_or_create( user=request.user, event=event, role=self.availability_role())
                 for event_type in taken:
@@ -248,9 +256,8 @@ class TeacherEventsModule(ProgramModuleObj):
                         if event_type.is_interview():
                             self.notify_directors_of_interview(request.user, event)
                         self.email_teacher(request.user, event, signed_up=True)
-                    for event_id in previous.keys() - chosen.keys():
-                        if previous[event_id].start >= now:
-                            self.email_teacher(request.user, previous[event_id], signed_up=False)
+                    for event_id in removed.keys() - chosen.keys():
+                        self.email_teacher(request.user, removed[event_id], signed_up=False)
                     messages.success(request, 'Your teacher event sign-ups have been saved.')
                     return self.goToCore(tl)
         else:
