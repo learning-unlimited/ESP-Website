@@ -142,9 +142,9 @@ class PopularClassesCacheDepTest(ProgramFrameworkTest):
 
 
 class ShirtInfoAndModNumsCacheDepTest(ProgramFrameworkTest):
-    """getShirtInfo and mod_nums read prog.teachers(), which TeacherClassRegModule
-    builds from the ClassSubject.teachers m2m and section statuses, and mod_nums
-    additionally aggregates Count('meeting_times')."""
+    """getShirtInfo reads prog.teachers(), which TeacherClassRegModule builds from
+    the ClassSubject.teachers m2m and section statuses, and mod_nums aggregates
+    Count('meeting_times')."""
 
     def setUp(self):
         super().setUp(num_students=0, num_teachers=2, classes_per_teacher=1,

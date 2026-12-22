@@ -7,6 +7,10 @@ compute teacher class-fullness at most once per request.
 
 from unittest.mock import patch
 
+from django.core.cache import cache
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+
 from esp.program.class_status import ClassStatus
 from esp.program.models import ClassSection, ClassSubject
 from esp.program.modules.handlers.jsondatamodule import JSONDataModule
@@ -32,6 +36,15 @@ class TeacherNumsCatalogWalkTest(ProgramFrameworkTest):
                 sec.save()
                 if not sec.meeting_times.exists():
                     sec.meeting_times.add(self.timeslots[0])
+
+    def _expected_ids(self):
+        """(nearly_full_ids, full_ids) according to the model methods."""
+        catalog = ClassSubject.objects.catalog(self.program)
+        capacity_factor = ClassSubject.get_capacity_factor()
+        return (
+            {c.id for c in catalog if c.is_nearly_full(capacity_factor)},
+            {c.id for c in catalog if c.isFull()},
+        )
 
     def test_teacher_nums_and_mod_nums_do_not_call_catalog(self):
         """teacher_nums() and mod_nums() must not call ClassSubject.objects.catalog(),
@@ -80,13 +93,8 @@ class TeacherNumsCatalogWalkTest(ProgramFrameworkTest):
         tcr = self.program.getModule('TeacherClassRegModule')
         nearly_full_ids, full_ids = tcr._get_full_and_nearly_full_class_ids()
 
-        catalog = ClassSubject.objects.catalog(self.program, use_cache=False)
-        capacity_factor = ClassSubject.get_capacity_factor()
-        expected_nearly_full = {c.id for c in catalog if c.is_nearly_full(capacity_factor)}
-        expected_full = {c.id for c in catalog if c.isFull()}
-
-        self.assertEqual(nearly_full_ids, expected_nearly_full)
-        self.assertEqual(full_ids, expected_full)
+        cache.clear()
+        self.assertEqual((nearly_full_ids, full_ids), self._expected_ids())
         self.assertIn(self.classes[0].id, full_ids)
         self.assertIn(self.classes[0].id, nearly_full_ids)
         self.assertNotIn(self.classes[1].id, full_ids)
@@ -117,3 +125,42 @@ class TeacherNumsCatalogWalkTest(ProgramFrameworkTest):
         self.assertNotIn(self.classes[1].id, full_ids)
         self.assertNotIn(self.classes[2].id, full_ids)
         self.assertNotIn(self.classes[2].id, nearly_full_ids)
+        cache.clear()
+        self.assertEqual((nearly_full_ids, full_ids), self._expected_ids())
+
+    def test_draft_section_of_accepted_class_uses_real_capacity(self):
+        """A draft section must not be treated as having zero capacity."""
+        cls = self.classes[0]
+        draft = cls.add_section(status=ClassStatus.DRAFT)
+        draft.max_class_capacity = 4
+        draft.save()
+        draft.meeting_times.add(self.timeslots[0])
+        ClassSection.objects.filter(pk=draft.pk).update(enrolled_students=1)
+        cache.clear()
+
+        tcr = self.program.getModule('TeacherClassRegModule')
+        ids = tcr._get_full_and_nearly_full_class_ids()
+
+        self.assertNotIn(cls.id, ids[0])
+        self.assertEqual(ids, self._expected_ids())
+
+    def test_cold_cache_costs_no_more_than_catalog(self):
+        """With nothing cached, unaccepted classes must not add queries, and
+        the total must not exceed that of walking the catalog."""
+        tcr = self.program.getModule('TeacherClassRegModule')
+
+        def cold_queries(func):
+            cache.clear()
+            with CaptureQueriesContext(connection) as queries:
+                func()
+            return len(queries)
+
+        before = cold_queries(tcr._get_full_and_nearly_full_class_ids)
+        self.assertLessEqual(before, cold_queries(self._expected_ids))
+
+        self.classes[2].set_all_sections_to_status(ClassStatus.UNREVIEWED)
+        one_unreviewed = cold_queries(tcr._get_full_and_nearly_full_class_ids)
+        for _ in range(3):
+            self.classes[2].add_section()
+        self.assertEqual(
+            cold_queries(tcr._get_full_and_nearly_full_class_ids), one_unreviewed)

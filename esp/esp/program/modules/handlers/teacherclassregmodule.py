@@ -152,43 +152,42 @@ class TeacherClassRegModule(ProgramModuleObj):
     def _get_full_and_nearly_full_class_ids(self):
         """Return (nearly_full_ids, full_ids) for accepted classes in this program.
 
-        Computes fullness directly from section enrollment counts, capacities,
-        and meeting-time counts in a single pass rather than materialising the
-        full catalog twice.
+        Equivalent to ClassSubject.is_nearly_full() and ClassSubject.isFull(),
+        in a single pass over the sections and without building the catalog.
         """
         capacity_factor = ClassSubject.get_capacity_factor()
-        accepted_class_ids = set(
+        # Shared by every section below, so that computing an uncached capacity
+        # doesn't reload the program and its settings each time.
+        program = Program.objects.get(id=self.program.id)
+
+        nearly_full_ids = set()
+        # Classes are full unless a section shows otherwise.
+        full_ids = set(
             ClassSubject.objects.filter(
-                parent_program=self.program,
+                parent_program=program,
                 status=ClassStatus.ACCEPTED,
             ).values_list('id', flat=True)
         )
-        if not accepted_class_ids:
-            return set(), set()
-
-        capacities = self.program.capacity_by_section_id()
-        section_rows = (
+        # Sections of any status count, as in the model methods.
+        sections = (
             ClassSection.objects.filter(
-                parent_class__parent_program=self.program,
+                parent_class__parent_program=program,
                 parent_class__status=ClassStatus.ACCEPTED,
             )
+            .select_related('parent_class')
             .annotate(_num_meeting_times=Count('meeting_times'))
-            .values_list('id', 'parent_class_id', 'enrolled_students', '_num_meeting_times')
         )
-
-        nearly_full_ids = set()
-        not_full_ids = set()
-        for sec_id, class_id, enrolled, num_meeting_times in section_rows:
-            cap = capacities.get(sec_id, 0)
-            if enrolled > capacity_factor * cap:
-                nearly_full_ids.add(class_id)
+        for sec in sections:
+            sec.parent_class.parent_program = program
+            enrolled, capacity = sec.enrolled_students, sec.capacity
+            if enrolled > capacity_factor * capacity:
+                nearly_full_ids.add(sec.parent_class_id)
             # Matches ClassSection.isFull(ignore_changes=False, webapp=False):
             # unscheduled sections (0 meeting_times) are full; otherwise a
-            # section is not full iff enrolled < cap or enrolled == cap == 0.
-            if num_meeting_times > 0 and (enrolled < cap or (enrolled == 0 and cap == 0)):
-                not_full_ids.add(class_id)
+            # section is not full iff enrolled < capacity or enrolled == capacity == 0.
+            if sec._num_meeting_times > 0 and (enrolled < capacity or enrolled == capacity == 0):
+                full_ids.discard(sec.parent_class_id)
 
-        full_ids = accepted_class_ids - not_full_ids
         return nearly_full_ids, full_ids
 
     def teachers(self, QObject = False):
