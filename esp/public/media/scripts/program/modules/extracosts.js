@@ -21,7 +21,8 @@ $j(function () {
   updateTotalCost();
   // anytime anything in the form is changed, update the costs
   $j("input[name*='-cost']").on("change", updateTotalCost);
-  $j("input[name*='-count']").on("change", updateTotalCost);
+  // quantities update while typing, so the balance reminder doesn't appear on blur and move Save away from a click
+  $j("input[name*='-count']").on("input change", updateTotalCost);
   $j("input[name*='-option']").on("change", function () {
     updateCustomAmountEnabled();
     updateTotalCost();
@@ -99,9 +100,10 @@ function updateTotalCost() {
   amount_finaid = Math.min(finaid_covered, finaid_max_dec);
   if (amount_finaid < finaid_covered)
     amount_finaid += (finaid_covered - amount_finaid) * finaid_percent;
-  // update the financial aid total on the page (should always be negative)
-  if (amount_finaid > 0)
-    $j("#amount_finaid").html("-$" + Number(amount_finaid).toFixed(2));
+  // update the financial aid total on the page (negative when there is aid)
+  $j("#amount_finaid").html(
+    (amount_finaid > 0 ? "-$" : "$") + Number(amount_finaid).toFixed(2),
+  );
   // calculate the amount due after accounting for what has already been paid and what financial aid covers
   amount_due =
     total_extras + prog_cost + amount_donation - amount_paid - amount_finaid;

@@ -5,6 +5,19 @@ $j(function() {
         $j(this).closest("form").find("[type=submit]")
             .prop("disabled", !$j(this).prop("checked"));
     });
+    // Open student list submenus on click too, for touch screens without hover
+    $j(document).on("click", ".dropdown-item-parent", function() {
+        var submenu = $j(this).next(".dropdown-menu");
+        $j(this).closest(".multi-level").find(".dropdown-submenu > .dropdown-menu.show").not(submenu).removeClass("show");
+        submenu.addClass("show");
+    });
+    // Hovering or focusing another item closes a clicked submenu, so only one shows at a time
+    $j(document).on("mouseenter focusin", ".multi-level .dropdown-submenu", function() {
+        $j(this).siblings(".dropdown-submenu").children(".dropdown-menu.show").removeClass("show");
+    });
+    $j(document).on("hidden.bs.dropdown", "#student_links", function() {
+        $j(this).find(".dropdown-submenu > .dropdown-menu.show").removeClass("show");
+    });
 });
 </script>
 {% endblock %}
@@ -13,7 +26,7 @@ $j(function() {
 <link rel="stylesheet" href="/media/styles/class-toggle.css" type="text/css" />
 
 {% if not can_create %}
-<div class="info">
+<div class="alert alert-info">
 <b>Note:</b> Class registration is closed. 
 You are welcome to use this page to view your classes' status and upload documents related to it.
 {% if can_edit %}
@@ -26,7 +39,7 @@ If you have any questions regarding the program, <br /> please email the
 </div>
 {% else %}
 {% if not can_edit %}
-<div class="info">
+<div class="alert alert-info">
 <b>Note:</b> Class editing has been disabled.  Please contact the <a href="mailto:{{module.program.director_email }}" title="{{program.niceName }} director(s)">program directors</a> (<span class="monospace">{{module.program.director_email }}</span>) if you need to make changes.
 </div>
 {% endif %}

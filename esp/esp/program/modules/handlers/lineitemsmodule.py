@@ -75,7 +75,7 @@ class LineItemsModule(ProgramModuleObj, CoreModule):
         if request.GET.get('op') == 'edit':
             # load selected line item type in form
             try:
-                lineitem = LineItemType.objects.get(id=request.GET['id'])
+                lineitem = LineItemType.objects.get(id=request.GET['id'], program=prog)
             except (LineItemType.DoesNotExist, ValueError, KeyError):
                 raise ESPError("Invalid or missing Line Item ID.")
             context['lineitem'] = lineitem
@@ -84,7 +84,7 @@ class LineItemsModule(ProgramModuleObj, CoreModule):
         elif request.GET.get('op') == 'delete':
             # show delete confirmation page
             try:
-                context['lineitem'] = LineItemType.objects.get(id=request.GET['id'])
+                context['lineitem'] = LineItemType.objects.get(id=request.GET['id'], program=prog)
             except (LineItemType.DoesNotExist, ValueError, KeyError):
                 raise ESPError("Invalid or missing Line Item ID.")
             return render_to_response(self.baseDir()+'lineitem_delete.html', request, context)
@@ -102,7 +102,7 @@ class LineItemsModule(ProgramModuleObj, CoreModule):
             if request.POST.get('command') == 'reallyremove':
                 # deletion confirmed
                 try:
-                    lineitem = LineItemType.objects.get(id=request.POST['id'])
+                    lineitem = LineItemType.objects.get(id=request.POST['id'], program=prog)
                 except (LineItemType.DoesNotExist, ValueError, KeyError):
                     raise ESPError("Invalid or missing Line Item ID.")
                 lineitem.lineitemoptions_set.all().delete()
@@ -127,14 +127,14 @@ class LineItemsModule(ProgramModuleObj, CoreModule):
                 # addedit form submitted
                 if 'id_lineitem' in request.POST:
                     try:
-                        instance = LineItemType.objects.get(id=request.POST['id_lineitem'])
+                        instance = LineItemType.objects.get(id=request.POST['id_lineitem'], program=prog)
                         lineitem_form = LineItemForm(request.POST, instance=instance)
                         options_formset = OptionFormset(request.POST, queryset=instance.lineitemoptions_set.all(), prefix='options')
                     except (LineItemType.DoesNotExist, ValueError, KeyError):
                         raise ESPError("Invalid or missing Line Item ID.")
                 else:
                     lineitem_form = LineItemForm(request.POST)
-                    options_formset = OptionFormset(request.POST, prefix='options')
+                    options_formset = OptionFormset(request.POST, queryset=LineItemOptions.objects.none(), prefix='options')
                 if lineitem_form.is_valid() and options_formset.is_valid():
                     if LineItemType.objects.filter(text = lineitem_form.cleaned_data['text'], program = prog).exists() and 'id_lineitem' not in request.POST:
                         lineitem_form.add_error('text', 'A line item with that name already exists. Please choose another name.')

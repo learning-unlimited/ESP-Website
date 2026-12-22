@@ -14,6 +14,8 @@ from esp.tagdict import (
     is_visible,
     preserve_current_choice,
     validate_page_url,
+    DEFAULT_DIFFICULTY_CHOICES,
+    DifficultyChoicesField,
     JSONValidatedCharField,
     MonthDayWidget,
     MultilineCharField,
@@ -55,6 +57,46 @@ all_program_tags['test_bool'] = {
     'category': 'manage',
     'is_setting': True,
 }
+
+class DifficultyChoicesTest(TestCase):
+    """The teacherreg_difficulty_choices tag, its default and its validation."""
+
+    def tearDown(self):
+        # Clears the tag's cached value, which outlives the test's database rollback
+        Tag.unSetTag('teacherreg_difficulty_choices')
+
+    def test_default_choices(self):
+        choices = Tag.getDifficultyChoices()
+        self.assertEqual([rating for rating, _ in choices], ['*', '**', '***', '****'])
+        self.assertEqual(choices, [tuple(c) for c in DEFAULT_DIFFICULTY_CHOICES])
+        self.assertEqual(Tag.getDifficultyDescription('**'),
+                         'Should not be too difficult for most students.')
+
+    def test_custom_choices(self):
+        Tag.setTag('teacherreg_difficulty_choices', value='[[1, "Easy"], [2, "Hard"]]')
+        self.assertEqual(Tag.getDifficultyChoices(), [('1', 'Easy'), ('2', 'Hard')])
+        self.assertEqual(Tag.getDifficultyDescription(2), 'Hard')
+        Tag.setTag('teacherreg_difficulty_choices', value='[[1.5, "Intermediate"]]')
+        self.assertEqual(Tag.getDifficultyChoices(), [('1.5', 'Intermediate')])
+        self.assertIsNone(Tag.getDifficultyDescription('**'))
+
+    def test_invalid_tag_uses_default(self):
+        for value in ['not json', '{"*": "Easy"}', '[]', '[["*"]]', '[' * 100000 + ']' * 100000]:
+            Tag.setTag('teacherreg_difficulty_choices', value=value)
+            with self.assertLogs('esp.tagdict.models', level='WARNING'):
+                self.assertEqual(Tag.getDifficultyChoices(),
+                                 [tuple(c) for c in DEFAULT_DIFFICULTY_CHOICES], value)
+
+    def test_field_validation(self):
+        field = DifficultyChoicesField()
+        self.assertEqual(field.clean('[["*", "Easy"], [2, "Hard"]]'), '[["*", "Easy"], [2, "Hard"]]')
+        self.assertEqual(field.clean('[[1.5, "Intermediate"]]'), '[[1.5, "Intermediate"]]')
+        for value in ['not json', '{"*": "Easy"}', '[]', '[["*"]]', '[["*", "Easy", "x"]]',
+                      '[["*", 1]]', '[[true, "Easy"]]', '[["*", "Easy"], ["*", "Hard"]]',
+                      '[[NaN, "Easy"]]', '[[Infinity, "Easy"]]']:
+            with self.assertRaises(ValidationError, msg=value):
+                field.clean(value)
+
 
 class TagTest(TestCase):
     def testTagGetSet(self):
@@ -1008,6 +1050,17 @@ class TagSearchMarkupTest(ProgramFrameworkTest):
             self.assertIn('/media/scripts/utils/search_filter.js', content)
             self.assertIn('/media/scripts/tag_search.js', content)
 
+    def test_categories_are_bootstrap_accordion_items(self):
+        """tag_search.js finds each category's button and panel via its .accordion-item."""
+        for url in self._urls():
+            content = self._get_page(url)
+            self.assertIn('class="accordion mb-3"', content)
+            self.assertIn('class="accordion-item"', content)
+            self.assertIn('class="accordion-header"', content)
+            self.assertIn('class="accordion-body"', content)
+            self.assertNotIn('dsphead', content)
+            self.assertNotIn('expand_display', content)
+
     def test_rows_are_searchable_by_tag_name(self):
         """Each visible setting is a search row keyed by its raw tag name.
 
@@ -1366,6 +1419,17 @@ class ChoiceTagFieldTest(ProgramFrameworkTest):
         form = self._program_form({'catalog_sort_fields': 'category__symbol,-id'})
         self.assertTrue(form.is_valid(), form.errors)
 
+    def test_catalog_sort_fields_rejects_fields_that_do_not_exist(self):
+        for value in ('category__symbol, no_such_field', 'category__no_such_field', '--id'):
+            with self.subTest(catalog_sort_fields=value):
+                form = self._program_form({'catalog_sort_fields': value})
+                self.assertFalse(form.is_valid())
+                self.assertIn('catalog_sort_fields', form.errors)
+
+        form = self._program_form({'catalog_sort_fields':
+                                   'category, -category__symbol, timeblock, -earliest_start, _num_students, id'})
+        self.assertTrue(form.is_valid(), form.errors)
+
 
 class FormattedTagValueTest(SimpleTestCase):
     """
@@ -1465,6 +1529,17 @@ class MonthDayWidgetTest(TestCase):
         self.assertEqual((cleaned.month, cleaned.day), (7, 31))
         self.assertEqual(
             datetime.datetime.strptime(str(cleaned), '%Y-%m-%d').date(), cleaned)
+
+    def test_a_submitted_querydict_is_read(self):
+        """A real POST is a QueryDict, whose values are stored as lists."""
+        from django.http import QueryDict
+
+        field = self._field()
+        data = QueryDict(
+            'grade_increment_date_month=7&grade_increment_date_day=31')
+        cleaned = field.clean(field.widget.value_from_datadict(
+            data, {}, 'grade_increment_date'))
+        self.assertEqual((cleaned.month, cleaned.day), (7, 31))
 
     def test_a_saved_date_is_stored_the_way_its_consumer_reads_it(self):
         from esp.program.forms import TagSettingsForm
