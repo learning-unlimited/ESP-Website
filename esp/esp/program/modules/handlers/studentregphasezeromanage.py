@@ -35,12 +35,13 @@ Learning Unlimited, Inc.
 from esp.utils.web import render_to_response
 from esp.program.modules.base import ProgramModuleObj, main_call, needs_admin
 from esp.users.models import ESPUser, Permission
-from esp.program.models import PhaseZeroRecord
+from esp.program.models import PhaseZeroRecord, Program
 from esp.tagdict.models import Tag
 from esp.program.modules.handlers.bigboardmodule import BigBoardModule
 from esp.utils.ids import get_by_id_or_404
 
 from django.contrib.auth.models import Group
+from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from django.db.models.query import Q
 
@@ -130,6 +131,13 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
         if len(messages['error']) == 0:
             # All or nothing, so a failure can't leave grants behind without the tag that lets Undo remove them
             with transaction.atomic():
+                # Lock the program and read the tag from the database, not its cache, so a second run started at
+                # the same time (such as a double submit) stops here instead of granting again
+                Program.objects.select_for_update().get(id=prog.id)
+                if Tag.objects.filter(Q(value__iexact='true') | Q(value='1'), key='student_lottery_run',
+                                      content_type=ContentType.objects.get_for_model(prog), object_id=prog.id).exists():
+                    messages['error'].append("The student lottery has already been run")
+                    return messages
                 # Add users to winners group once we are sure there were no problems
                 winners.user_set.add(*students)
                 override_perm = Permission(permission_type='OverridePhaseZero', role=winners, start_date=datetime.datetime.now(), program=prog)

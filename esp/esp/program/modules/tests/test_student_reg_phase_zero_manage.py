@@ -181,6 +181,18 @@ class StudentRegPhaseZeroManageTest(ProgramFrameworkTest):
         self.assertFalse(Permission.objects.filter(program=self.program, role__name=str(self.program) + " Winner").exists())
         self.assertFalse(self.students[0].groups.filter(name=str(self.program) + " Winner").exists())
 
+    def test_lottery_doesnt_run_twice(self):
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+        role = str(self.program) + " Winner"
+        self.moduleobj.lottery(self.program, role, {'mode': 'default'})
+        perms = Permission.objects.filter(program=self.program, role__name=role).count()
+        messages = self.moduleobj.lottery(self.program, role, {'mode': 'default'})
+        self.assertIn("The student lottery has already been run", messages['error'])
+        self.assertEqual(Permission.objects.filter(program=self.program, role__name=role).count(), perms)
+
     def test_opening_all_deadlines_starts_unchecked(self):
         self.assertTrue(self.client.login(username=self.admins[0].username, password='password'))
         response = self.client.get('/manage/%s/phasezero' % self.program.getUrlBase())
