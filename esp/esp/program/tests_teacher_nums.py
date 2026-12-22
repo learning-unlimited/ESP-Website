@@ -164,3 +164,12 @@ class TeacherNumsCatalogWalkTest(ProgramFrameworkTest):
             self.classes[2].add_section()
         self.assertEqual(
             cold_queries(tcr._get_full_and_nearly_full_class_ids), one_unreviewed)
+
+    def test_teacher_nums_follows_rescheduling(self):
+        """Unscheduled sections count as full, so scheduling changes the counts."""
+        JSONDataModule.teacher_nums(self.program)
+        self.assertIsNotNone(JSONDataModule.teacher_nums(self.program, cache_only=True))
+
+        self.classes[0].sections.first().meeting_times.clear()
+
+        self.assertIsNone(JSONDataModule.teacher_nums(self.program, cache_only=True))

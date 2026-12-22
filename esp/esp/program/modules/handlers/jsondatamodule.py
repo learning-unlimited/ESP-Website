@@ -988,6 +988,8 @@ class JSONDataModule(ProgramModuleObj, CoreModule):
     teacher_nums.depend_on_row(ClassSubject, lambda cls: {'prog': cls.parent_program})
     teacher_nums.depend_on_row(ClassSection, lambda sec: {'prog': sec.parent_class.parent_program})
     teacher_nums.depend_on_m2m(ClassSubject, 'teachers', lambda cls, teacher: {'prog': cls.parent_program})
+    teacher_nums.depend_on_m2m(ClassSection, 'meeting_times',
+                               lambda sec, event: {'prog': sec.parent_class.parent_program})
     teacher_nums.depend_on_row(ResourceRequest, lambda rr: {'prog': rr.target.parent_class.parent_program})
     teacher_nums.depend_on_row(UserAvailability, lambda ua: {'prog': ua.event.program})
     teacher_nums.depend_on_row(RegistrationProfile, lambda prof: {'prog': prof.program})
