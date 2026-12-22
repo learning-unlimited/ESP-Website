@@ -36,6 +36,7 @@ import datetime
 import re
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth.models import Group
 from django.core import mail
 from django.db import connection
@@ -519,7 +520,8 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertEqual(len(subjects), 2)
         self.assertIn('Signed up for Teacher Training: Training slot 1', subjects[0])
         self.assertIn('Cancelled Teacher Training: Training slot 1', subjects[1])
-        self.assertIn('/event_signup', self._teacher_emails()[0].body)
+        self.assertIn('https://%s/teach/%s/event_signup' % (settings.DEFAULT_HOST, self.program.getUrlBase()),
+                      self._teacher_emails()[0].body)
 
     def test_multi_line_description_is_one_line_in_subjects(self):
         self.program.director_email = 'director@learningu.org'

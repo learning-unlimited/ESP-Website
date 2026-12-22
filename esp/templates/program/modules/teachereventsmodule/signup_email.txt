@@ -6,7 +6,7 @@
 {{ event.start|date:"l, F j, Y, g:i A" }} to {{ event.end|date:"g:i A" }}
 
 You can see or change your sign-ups at:
-<http://{{ DEFAULT_HOST }}/teach/{{ program.getUrlBase }}/event_signup>
+<https://{{ DEFAULT_HOST }}/teach/{{ program.getUrlBase }}/event_signup>
 {% if program.director_email %}
 If you have any questions, please contact the program directors at {{ program.director_email }}.
 {% endif %}{% endautoescape %}
