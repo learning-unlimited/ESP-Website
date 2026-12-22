@@ -87,6 +87,12 @@ class CreditCardModule_Stripe(ProgramModuleObj):
         )
 
     def apply_settings(self):
+        program_id = self.program_id
+        cached_settings = getattr(self, '_settings_cache', None)
+        if cached_settings is not None and getattr(self, '_settings_cache_program_id', None) == program_id:
+            self.settings = cached_settings
+            return self.settings
+
         #   Rather than using a model in program_settings.*, configure the module
         #   from a Tag (which can be per-program or global), combining the
         #   Tag's specifications with defaults in the code.
@@ -115,6 +121,8 @@ class CreditCardModule_Stripe(ProgramModuleObj):
 
         self.settings = DEFAULTS.copy()
         self.settings.update(tag_data)
+        self._settings_cache = self.settings
+        self._settings_cache_program_id = program_id
         return self.settings
 
     def get_setting(self, name, default=None):

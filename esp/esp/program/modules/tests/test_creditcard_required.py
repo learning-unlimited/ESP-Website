@@ -3,6 +3,8 @@ Tests for conditionally requiring the Credit Card module (#161)
 and the self-blocking fix (#3501).
 """
 from decimal import Decimal
+import json
+from unittest.mock import patch
 
 from django.contrib.auth.models import AnonymousUser, Group
 
@@ -372,3 +374,80 @@ class CreditCardStripeApplySettingsTest(TestCase):
         Tag.setTag('stripe_settings', target=self.program, value='{broken json...')
         result = self.cc_module.apply_settings()
         self.assertIsInstance(result, dict)
+
+    def test_apply_settings_caches_on_instance(self):
+        """Repeated apply_settings()/get_setting() calls on one instance hit DB and json.loads once."""
+        Tag.setTag('stripe_settings', target=self.program, value='{"offer_donation": false}')
+        with (
+            patch(
+                'esp.program.modules.handlers.creditcardmodule_stripe.Tag.getProgramTag',
+                wraps=Tag.getProgramTag,
+            ) as mock_get_tag,
+            patch(
+                'esp.program.modules.handlers.creditcardmodule_stripe.json.loads',
+                wraps=json.loads,
+            ) as mock_loads,
+        ):
+            first = self.cc_module.apply_settings()
+            second = self.cc_module.apply_settings()
+            offer_donation = self.cc_module.get_setting('offer_donation')
+            donation_text = self.cc_module.get_setting('donation_text')
+
+        self.assertEqual(mock_get_tag.call_count, 1)
+        self.assertEqual(mock_loads.call_count, 1)
+        self.assertFalse(offer_donation)
+        self.assertEqual(donation_text, first['donation_text'])
+        self.assertIs(second, first)
+        self.assertIs(self.cc_module.settings, first)
+
+    def test_apply_settings_cache_is_instance_scoped(self):
+        """Separate CreditCardModule_Stripe instances for the same program each query the DB."""
+        Tag.setTag('stripe_settings', target=self.program, value='{"offer_donation": false}')
+        other_cc_module = _get_cc_module(self.program, 'CreditCardModule_Stripe')
+        with patch(
+            'esp.program.modules.handlers.creditcardmodule_stripe.Tag.getProgramTag',
+            wraps=Tag.getProgramTag,
+        ) as mock_get_tag:
+            first = self.cc_module.apply_settings()
+            second = other_cc_module.apply_settings()
+
+        self.assertEqual(mock_get_tag.call_count, 2)
+        self.assertFalse(first['offer_donation'])
+        self.assertFalse(second['offer_donation'])
+
+    def test_apply_settings_caches_missing_and_malformed_tag(self):
+        """Missing and malformed stripe_settings tags are cached on repeated calls (#5474)."""
+        with self.subTest(case='missing'):
+            Tag.unSetTag('stripe_settings', target=self.program)
+            missing_cc = _get_cc_module(self.program, 'CreditCardModule_Stripe')
+            with patch(
+                'esp.program.modules.handlers.creditcardmodule_stripe.Tag.getProgramTag',
+                wraps=Tag.getProgramTag,
+            ) as mock_get_tag:
+                first = missing_cc.apply_settings()
+                second = missing_cc.apply_settings()
+            self.assertEqual(mock_get_tag.call_count, 1)
+            self.assertIsInstance(first, dict)
+            self.assertIs(second, first)
+            self.assertIs(missing_cc.settings, first)
+
+        with self.subTest(case='malformed'):
+            Tag.setTag('stripe_settings', target=self.program, value='{broken json...')
+            malformed_cc = _get_cc_module(self.program, 'CreditCardModule_Stripe')
+            with (
+                patch(
+                    'esp.program.modules.handlers.creditcardmodule_stripe.Tag.getProgramTag',
+                    wraps=Tag.getProgramTag,
+                ) as mock_get_tag,
+                patch(
+                    'esp.program.modules.handlers.creditcardmodule_stripe.json.loads',
+                    wraps=json.loads,
+                ) as mock_loads,
+            ):
+                first = malformed_cc.apply_settings()
+                second = malformed_cc.apply_settings()
+            self.assertEqual(mock_get_tag.call_count, 1)
+            self.assertEqual(mock_loads.call_count, 1)
+            self.assertIsInstance(first, dict)
+            self.assertIs(second, first)
+            self.assertIs(malformed_cc.settings, first)
