@@ -90,11 +90,17 @@ class LotteryAssignmentController(object):
         'assign_lunches': (True, 'Whether to enroll students in a lunch section after their classes are assigned')
     }
 
-    def __init__(self, program, **kwargs):
-        """ Set constant parameters for a lottery assignment. """
+    def __init__(self, program, require_preferences=True, **kwargs):
+        """ Set constant parameters for a lottery assignment.
+
+            Saving assignments generated earlier (import_assignments and save_assignments) doesn't need
+            current preferences, so with require_preferences=False a program whose selected students have
+            since withdrawn them all still loads, without what generating assignments needs. """
 
 
         self.program = program
+        self.options = {key: value[0] for key, value in LotteryAssignmentController.default_options.items()}
+        self.options.update(kwargs)
 
         if Tag.getProgramTag('program_size_by_grade', self.program):
             # TODO(benkraft): Consider implementing this.  Stanford's use case
@@ -127,7 +133,9 @@ class LotteryAssignmentController(object):
             selected = self.student_lottery_winners(ids)
             self.lotteried_students = sorted(i for i in ids if i in selected)
             if not self.lotteried_students:
-                raise LotteryException('None of the students the student lottery selected have class preferences.')
+                if require_preferences:
+                    raise LotteryException('None of the students the student lottery selected have class preferences.')
+                return
         self.sections = self.program.sections().filter(status__gt=0, parent_class__status__gt=0, registration_status=0, meeting_times__isnull=False).order_by('id').select_related('parent_class', 'parent_class__parent_program').prefetch_related('meeting_times').distinct()
         self.timeslots = self.program.getTimeSlots()
         self.num_timeslots = len(self.timeslots)
@@ -136,9 +144,6 @@ class LotteryAssignmentController(object):
         self.real_priority_limit = self.program.priorityLimit() # For most purposes, you probably want to use self.effective_priority_limit instead.
         self.grade_range_exceptions = self.program.useGradeRangeExceptions()
         self.effective_priority_limit = self.real_priority_limit + 1 if self.grade_range_exceptions else self.real_priority_limit
-
-        self.options = {key: value[0] for key, value in LotteryAssignmentController.default_options.items()}
-        self.options.update(kwargs)
 
         self.now = datetime.now()
         numpy.random.seed(self.now.microsecond)

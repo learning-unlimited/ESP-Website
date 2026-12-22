@@ -82,7 +82,8 @@ class LotteryFrontendModule(ProgramModuleObj):
             return {'response': [{'success': 'no', 'error': 'missing lottery_data POST field'}]};
 
         try:
-            lotteryObj = LotteryAssignmentController(prog)
+            # Saving doesn't need current preferences, only who the student lottery selected
+            lotteryObj = LotteryAssignmentController(prog, require_preferences=False)
             lotteryObj.import_assignments(request.POST['lottery_data'])
         except LotteryException as e:
             # e.g. assignments generated before the student lottery ran that give classes to students it didn't select
