@@ -1440,6 +1440,22 @@ class PermissionTestCase(TestCase):
         pqf = PersistentQueryFilter.create_from_Q('Program', Q(id=self.program.id))
         self.assertFalse(Permission.matches_filter(self.user, pqf))
 
+    def testFilterWithMissingFieldMatchesNoOne(self):
+        pqf = PersistentQueryFilter.create_from_Q(ESPUser, Q(no_such_field=1))
+        self.assertFalse(Permission.matches_filter(self.user, pqf))
+        Permission.objects.create(permission_type='Student/MainPage', program=self.program, user_filter=pqf)
+        self.assertFalse(self.user_has_perm_for_program('Student/MainPage'))
+
+    def testFilterMembershipIsRecheckedOnEachCall(self):
+        event, _ = RecordType.objects.get_or_create(name='filter_test_event', defaults={'description': 'Filter test event'})
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(record__event=event, record__program=self.program), ESPUser)
+        Permission.objects.create(permission_type='Student/MainPage', program=self.program, user_filter=pqf)
+        self.assertFalse(self.user_has_perm_for_program('Student/MainPage'))
+        record = Record.objects.create(user=self.user, event=event, program=self.program)
+        self.assertTrue(self.user_has_perm_for_program('Student/MainPage'))
+        record.delete()
+        self.assertFalse(self.user_has_perm_for_program('Student/MainPage'))
+
     def testRoleAndFilterAdministerAppliesOnlyToFilterMembers(self):
         member = self._role_perm_for_member_only('Administer', program=self.program)
         self.assertFalse(self.user.isAdministrator(program=self.program))

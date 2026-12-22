@@ -52,7 +52,7 @@ from localflavor.us.forms import USStateSelect
 
 from django.contrib.sites.models import Site
 from django.core.cache import cache
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import FieldError, PermissionDenied
 from django.db import models
 from django.db.models import signals, Min
 from django.db.models.base import ModelState
@@ -2769,10 +2769,10 @@ class Permission(ExpirableModel):
 
     @staticmethod
     def matches_filter(user, user_filter):
-        """Whether user matches user_filter; an invalid filter matches no one."""
+        """Whether user matches user_filter; an invalid filter (wrong model, or a field that no longer exists) matches no one."""
         try:
             return user_filter.getList(ESPUser).filter(pk=user.pk).exists()
-        except (ESPError_Log, ESPError_NoLog):
+        except (ESPError_Log, ESPError_NoLog, FieldError):
             return False
 
     @classmethod
@@ -2879,7 +2879,7 @@ class Permission(ExpirableModel):
             else:
                 try:
                     is_member = uf.getList(ESPUser).filter(pk=user.pk).exists()
-                except (ESPError_Log, ESPError_NoLog):
+                except (ESPError_Log, ESPError_NoLog, FieldError):
                     # Ignore invalid filters when computing deadlines
                     if cache_key is not None:
                         membership_cache[cache_key] = False
@@ -2973,13 +2973,10 @@ class Permission(ExpirableModel):
             program_is_none_implies_all,
         ).select_related('user_filter')
 
-        # Per-request cache for user filter membership checks, keyed by
-        # (user_id, user_filter_id) to avoid repeated DB queries.
-        cache_attr = '_user_filter_membership_cache'
-        membership_cache = getattr(user, cache_attr, None)
-        if membership_cache is None:
-            membership_cache = {}
-            setattr(user, cache_attr, membership_cache)
+        # Cache for user filter membership checks within this call, keyed by
+        # (user_id, user_filter_id) to avoid repeated DB queries. It isn't kept on
+        # the user object, since membership can change between calls.
+        membership_cache = {}
 
         for perm in filter_qs:
             uf = perm.user_filter
@@ -2995,7 +2992,7 @@ class Permission(ExpirableModel):
 
             try:
                 is_member = uf.getList(ESPUser).filter(pk=user.pk).exists()
-            except (ESPError_Log, ESPError_NoLog):
+            except (ESPError_Log, ESPError_NoLog, FieldError):
                 # Ignore invalid filters when checking permissions
                 membership_cache[key] = False
                 continue
