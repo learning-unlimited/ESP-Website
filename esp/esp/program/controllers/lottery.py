@@ -1017,7 +1017,8 @@ class LotteryAssignmentController(object):
             # Add all registered students into the program mailing list, even
             # if they didn't get enrolled into any classes.
             add_list_members(program_list, ESPUser.objects.filter(id__in=list(self.student_ids)).distinct())
-            for i in range(self.num_sections):
+            # The sections in the assignments being saved, which may have been imported rather than computed here
+            for i in range(len(self.section_ids)):
                 section = ClassSection.objects.get(id=self.section_ids[i])
                 list_names = [f"{section.emailcode()}-students", f"{section.parent_class.emailcode()}-students"]
                 student_ids = self.student_ids[numpy.nonzero(self.student_sections[:, i])]

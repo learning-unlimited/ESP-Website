@@ -10,8 +10,11 @@ Note: save_assignments() creates only 'Enrolled' SRs — no waitlist records.
 Refs: #3780, #794
 """
 
+from unittest.mock import patch
+
 import numpy
 from django.contrib.auth.models import Group
+from django.test import override_settings
 
 from esp.program.controllers.lottery import LotteryAssignmentController, LotteryException
 from esp.program.models import (
@@ -570,8 +573,12 @@ class LotteryStudentLotteryTest(LotteryTestBase):
             self._make_controller()
         saving = LotteryAssignmentController(self.program, require_preferences=False)
         saving.import_assignments(data)
-        saving.save_assignments(try_mailman=False)
+        with override_settings(USE_MAILMAN=True), \
+                patch('esp.program.controllers.lottery.list_contents', return_value=[]), \
+                patch('esp.program.controllers.lottery.add_list_members') as add_members:
+            saving.save_assignments()
         self.assertEqual(self._enrolled(), exported)
+        self.assertTrue(add_members.called)
 
     def test_selected_students_without_grades_dont_break_the_lottery(self):
         self._select(self.students[:2], individually=[])
