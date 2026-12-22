@@ -198,8 +198,8 @@ Module Management Timeline
 
 The module management page has been redesigned as a timeline. Student and teacher modules are shown as rows on a timeline, and clicking a module lets you set its title (the text shown in the registration checklist), its "active window" (when it opens and closes), whether it is required, and a requirement label. Modules with no dates are "Always On".
 
-- Outside its active window, students and teachers can't open a module (administrators always can). The registration checklist still lists it, marked as closed or with the date it opens.
-- Setting or changing a module's dates automatically opens the matching deadline and sets it to the same dates, so a module can no longer be reached outside its scheduled window. When a new program is created, these deadlines and module schedules start from the dates entered on the new program form.
+- Outside its active window, a module is still listed in the registration checklist, marked as closed or with the date it opens.
+- Setting or changing a module's dates automatically opens the module's matching deadline, if it has one, and sets it to the same dates, so students and teachers can't open the module outside its scheduled window (administrators always can). Modules without a deadline, such as the teacher biography and the student and teacher custom form modules, can still be opened from a direct link outside their window. When a new program is created, these deadlines and module schedules start from the dates entered on the new program form.
 - Modules can be reordered by dragging them. Modules that must stay in a particular place, such as the profile, are locked in place with a lock icon.
 - The "+ Add Module" button turns on the features your program needs; newly enabled modules appear without reloading the page, and removing a module asks for confirmation first.
 
@@ -225,7 +225,7 @@ Deadlines and permissions can now be granted to a group of users defined by a us
 Admin Testing Mode
 ==================
 
-A new Admin Testing Mode module gives each program a test student account and a test teacher account, so admins can try out student and teacher registration with exactly the permissions a real student or teacher has (which morphing doesn't guarantee). From the module's page, admins can start testing as either account (a banner shows that you are in testing mode, with a link back to your own account) and reset the accounts to wipe everything they registered. The test accounts have no email address, but they are not removed from communications panel lists or printables, so reset them when you are done testing.
+A new Admin Testing Mode module gives each program a test student account and a test teacher account, so admins can try out student and teacher registration with exactly the permissions a real student or teacher has (which morphing doesn't guarantee). From the module's page, admins can start testing as either account (a banner shows that you are in testing mode, with a link back to your own account) and reset the accounts to wipe everything they registered. The test accounts have no email address, but they are still included in communications panel lists and most printables, so reset them when you are done testing.
 
 A related page (``/manage/<program>/wipe_test_data/``, linked from the Testing Mode page as "Wipe User Data") lets admins preview and then delete all of one user's registration data for a program.
 
