@@ -745,6 +745,12 @@ registration deadlines for lottery winners" is checked, they are also given an
 open-ended ``Student/All``, which opens every step at any time, such as class
 registration while the class lottery is still open.
 
+Without ``Student/All``, winners reach the two-phase class lottery while its own
+deadline (``Student/Classes/Lottery``) is open for students, so open it (or set
+the module's window on the module management page) rather than relying on
+``Student/All``. It can be open for all students: those the lottery didn't
+select stay on the lottery page.
+
 Lottery Frontend
 --------------------------------------
 

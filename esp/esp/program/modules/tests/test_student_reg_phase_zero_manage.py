@@ -40,6 +40,7 @@ from esp.tagdict.models import Tag
 from django.contrib.auth.models import Group
 from django.db.models import Q
 from django.test import RequestFactory
+from unittest.mock import patch
 from esp.users.models import Permission
 
 
@@ -168,6 +169,17 @@ class StudentRegPhaseZeroManageTest(ProgramFrameworkTest):
         self.assertFalse(Permission.objects.filter(program=self.program, permission_type='OverridePhaseZero').exists())
         self.assertFalse(Permission.objects.filter(program=self.program, permission_type='Student/MainPage',
                                                    role__isnull=False).exclude(role__name='Student').exists())
+
+    def test_failed_lottery_leaves_nothing_behind(self):
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+        with patch('esp.program.modules.handlers.studentregphasezeromanage.Tag.setTag', side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                self.moduleobj.lottery(self.program, str(self.program) + " Winner", {'mode': 'default'})
+        self.assertFalse(Permission.objects.filter(program=self.program, role__name=str(self.program) + " Winner").exists())
+        self.assertFalse(self.students[0].groups.filter(name=str(self.program) + " Winner").exists())
 
     def test_opening_all_deadlines_starts_unchecked(self):
         self.assertTrue(self.client.login(username=self.admins[0].username, password='password'))

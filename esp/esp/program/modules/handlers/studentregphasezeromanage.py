@@ -41,6 +41,7 @@ from esp.program.modules.handlers.bigboardmodule import BigBoardModule
 from esp.utils.ids import get_by_id_or_404
 
 from django.contrib.auth.models import Group
+from django.db import transaction
 from django.db.models.query import Q
 
 import copy, datetime, re
@@ -127,19 +128,21 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
         # Post lottery, assign permissions to people in the lottery winners group
         # Assign OverridePhaseZero and Student/MainPage permissions, and Student/All if asked for
         if len(messages['error']) == 0:
-            # Add users to winners group once we are sure there were no problems
-            winners.user_set.add(*students)
-            override_perm = Permission(permission_type='OverridePhaseZero', role=winners, start_date=datetime.datetime.now(), program=prog)
-            override_perm.save()
-            # The registration main page has no deadline of its own besides Student/All, which programs with
-            # a student lottery usually close; the other steps follow their own deadlines
-            mainpage_perm = Permission(permission_type='Student/MainPage', role=winners, start_date=datetime.datetime.now(), program=prog)
-            mainpage_perm.save()
-            if 'perms' in post:
-                studentAll_perm = Permission(permission_type='Student/All', role=winners, start_date=datetime.datetime.now(), program=prog)
-                studentAll_perm.save()
-            # Add tag to indicate student lottery has been run
-            Tag.setTag('student_lottery_run', target=prog, value='True')
+            # All or nothing, so a failure can't leave grants behind without the tag that lets Undo remove them
+            with transaction.atomic():
+                # Add users to winners group once we are sure there were no problems
+                winners.user_set.add(*students)
+                override_perm = Permission(permission_type='OverridePhaseZero', role=winners, start_date=datetime.datetime.now(), program=prog)
+                override_perm.save()
+                # The registration main page has no deadline of its own besides Student/All, which programs with
+                # a student lottery usually close; the other steps follow their own deadlines
+                mainpage_perm = Permission(permission_type='Student/MainPage', role=winners, start_date=datetime.datetime.now(), program=prog)
+                mainpage_perm.save()
+                if 'perms' in post:
+                    studentAll_perm = Permission(permission_type='Student/All', role=winners, start_date=datetime.datetime.now(), program=prog)
+                    studentAll_perm.save()
+                # Add tag to indicate student lottery has been run
+                Tag.setTag('student_lottery_run', target=prog, value='True')
             messages['success'].append("The student lottery has been run successfully")
 
         return messages
