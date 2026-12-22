@@ -1087,10 +1087,18 @@ class BaseESPUser(object):
         # Unexpectedly and unfortunately, program__in=[None, program] doesn't
         # find objects with program=None.
         qprogram = Q(program=None) | Q(program=program)
-        return Permission.objects.filter(
+        if Permission.objects.filter(
                         quser & qprogram & Permission.is_valid_qobject(),
                         permission_type="Administer",
-        ).exists()
+        ).exists():
+            return True
+        # Members of the filter on a role permission are administrators too
+        role_filter_perms = Permission.objects.filter(
+                        qprogram & Permission.is_valid_qobject(),
+                        permission_type="Administer", user=None, role__in=self.groups.all(),
+                        user_filter__isnull=False,
+        ).select_related('user_filter')
+        return any(Permission.matches_filter(self, perm.user_filter) for perm in role_filter_perms)
     isAdministrator.get_or_create_token(('self',))
     isAdministrator.get_or_create_token(('program',))
     isAdministrator.depend_on_row('users.ESPUser', lambda user: {'self': user})
@@ -2740,8 +2748,17 @@ class Permission(ExpirableModel):
 
     @classmethod
     def null_user_has_perm(cls, permission_type, program):
+        # A permission with a user filter applies only to the filter's members, so never to anonymous users
         return cls.valid_objects().filter(permission_type=permission_type,
-                program=program, user__isnull=True).exists()
+                program=program, user__isnull=True, user_filter__isnull=True).exists()
+
+    @staticmethod
+    def matches_filter(user, user_filter):
+        """Whether user matches user_filter; an invalid filter matches no one."""
+        try:
+            return user_filter.getList(ESPUser).filter(pk=user.pk).exists()
+        except ESPError:
+            return False
 
     @classmethod
     def q_permissions_on_program(cls, perm_q, name, program=None, when=None, program_is_none_implies_all=False, is_valid=True):
@@ -3066,7 +3083,13 @@ class Permission(ExpirableModel):
                                       permission__user__isnull=True,
                                       permission__user_filter__isnull=True,
                                       permission__role__in=user.groups.all())
-        return direct | role
+        # Role permissions with a user filter count for the filter's members
+        role_filter_perms = Permission.objects.filter(Permission.is_valid_qobject(), permission_type__in=implies,
+                                                      user=None, role__in=user.groups.all(),
+                                                      user_filter__isnull=False).select_related('user_filter')
+        filtered = Program.objects.filter(id__in={perm.program_id for perm in role_filter_perms
+                                                  if perm.program_id and Permission.matches_filter(user, perm.user_filter)})
+        return direct | role | filtered
 
     @staticmethod
     def user_can_edit_qsd(user, url):

@@ -1408,6 +1408,8 @@ class PermissionTestCase(TestCase):
         self.assertFalse(self.user_has_perm_for_program('Student/MainPage'))
         self.assertTrue(Permission.user_has_perm(member, 'Student/MainPage', program=self.program))
         self.assertNotIn(self.program, Permission.program_by_perm(self.user, 'Student/MainPage'))
+        self.assertIn(self.program, Permission.program_by_perm(member, 'Student/MainPage'))
+        self.assertFalse(Permission.null_user_has_perm('Student/MainPage', self.program))
 
     def testRoleAndFilterDeadlineAppliesOnlyToFilterMembers(self):
         end = datetime.datetime.now() + datetime.timedelta(days=1)
@@ -1416,8 +1418,9 @@ class PermissionTestCase(TestCase):
         self.assertEqual(Permission.user_deadline_when(member, 'Student/MainPage', program=self.program), end)
 
     def testRoleAndFilterAdministerAppliesOnlyToFilterMembers(self):
-        self._role_perm_for_member_only('Administer', program=self.program)
+        member = self._role_perm_for_member_only('Administer', program=self.program)
         self.assertFalse(self.user.isAdministrator(program=self.program))
+        self.assertTrue(member.isAdministrator(program=self.program))
 
 
 class PersistentQueryFilterHashTest(TestCase):
