@@ -324,15 +324,25 @@ class TeacherEventsModule(ProgramModuleObj):
 
         signed_up, cancelled = [], []
         with transaction.atomic():
-            # Lock the teacher, then the event, so overlapping requests (a double click, or two
-            # teachers taking one interview slot) are handled one at a time
+            # Lock the teacher, then the event (and, when signing up, the events of the teacher's other
+            # sign-ups of its type, which it may replace) in ID order, so overlapping requests (a double
+            # click, or two teachers taking one interview slot) are handled one at a time and can't deadlock
             ESPUser.objects.select_for_update().get(pk=user.pk)
+            others = set()
+            if action == 'signup':
+                others = set(UserAvailability.objects.filter(
+                    user=user, event__program=prog, event__event_type_id=event.event_type_id,
+                ).exclude(event=event).values_list('event_id', flat=True))
+            locked = {e.id: e for e in Event.objects.select_for_update(of=('self',)).select_related('event_type').filter(
+                pk__in=others | {event.pk}).order_by('pk')}
             # Use the locked row, in case the event was edited (or has started) while waiting,
             # and check again that it's one of this program's teacher events
-            event = Event.objects.select_for_update().select_related('event_type').filter(
-                pk=event.pk, program=prog, event_type__is_teacher_type=True).first()
-            if event is None:
+            locked_event = locked.get(event.pk)
+            if locked_event is None or locked_event.program_id != prog.id or not locked_event.event_type.is_teacher_type:
                 return reply('That event could not be found.', 404)
+            if locked_event.event_type_id != event.event_type_id:
+                return reply('That event was just changed; please reload the page and try again.', 409)
+            event = locked_event
             # Check again after waiting for the locks, in case the event has started meanwhile
             now = timezone.now()
             if event.start < now:
@@ -348,11 +358,12 @@ class TeacherEventsModule(ProgramModuleObj):
                     return reply('You are already signed up for %s.' % event.description)
                 if event.event_type.is_interview() and UserAvailability.entriesBySlot(event).exclude(user=user).exists():
                     return reply('That %s time was just taken; please pick another.' % type_name, 409)
-                # One upcoming sign-up per event type: this replaces any other upcoming one of the same type
-                replaced = UserAvailability.objects.filter(user=user, event__program=prog, event__event_type=event.event_type,
-                                                           event__start__gte=now).select_related('event__event_type')
-                cancelled.extend(ua.event for ua in replaced)
-                replaced.delete()
+                # One upcoming sign-up per event type: this replaces any other upcoming one of the same type,
+                # chosen from the locked events so the deletion and the cancellation emails agree
+                replaced = [e for e_id, e in locked.items() if e_id in others and e.program_id == prog.id
+                            and e.event_type_id == event.event_type_id and e.start >= now]
+                UserAvailability.objects.filter(user=user, event__in=[e.id for e in replaced]).delete()
+                cancelled.extend(replaced)
                 UserAvailability.objects.create(user=user, event=event, role=self.availability_role())
                 signed_up.append(event)
 

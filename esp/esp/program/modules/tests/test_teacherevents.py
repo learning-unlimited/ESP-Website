@@ -827,6 +827,27 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
         self.assertFalse([m for m in self._teacher_emails() if 'Cancelled' in m.subject])
 
+    def test_event_action_deletes_and_emails_the_same_replaced_signups(self):
+        """If the replaced sign-up's event is moved into the past just before the deletion runs, the
+        sign-up is either deleted with a cancellation email or kept without one, never a mix."""
+        from django.db.models.query import QuerySet
+        other = self._future_event(self.training_type, 3, 'Training slot 2')
+        UserAvailability.objects.create(user=self.teacher, event=other, role=self.teacher_group)
+        original = QuerySet.delete
+        move = self._move(other, datetime.datetime.now() - timedelta(days=1))
+
+        def delete(qs, *args, **kwargs):
+            if qs.model is UserAvailability:
+                move()
+            return original(qs, *args, **kwargs)
+        mail.outbox = []
+        with patch.object(QuerySet, 'delete', delete):
+            response = self._act(self.training_event, 'signup')
+        self.assertEqual(response.status_code, 200)
+        kept = UserAvailability.objects.filter(user=self.teacher, event=other).exists()
+        emailed = bool([m for m in self._teacher_emails() if 'Cancelled' in m.subject])
+        self.assertNotEqual(kept, emailed)
+
     # A teacher who already went to a training (now in the past) changes their interview.
 
     def _sign_up_for_past_training(self):
