@@ -74,7 +74,8 @@ class DbmailCronTest(SimpleTestCase):
         self.assertEqual(logs.output[0], 'INFO:esp.dbmail_cron:dbmail_cron: starting!')
         self.assertEqual(logs.output[-1], 'INFO:esp.dbmail_cron:dbmail_cron: done.')
 
-    def test_main_unlocks_and_closes_lock_file(self):
+    def track_open(self):
+        """Patch dbmail_cron.open; return the mock and the list of files it opened."""
         opened = []
 
         def tracking_open(*args, **kwargs):
@@ -82,8 +83,15 @@ class DbmailCronTest(SimpleTestCase):
             opened.append(f)
             return f
 
-        with patch('dbmail_cron.fcntl.lockf', wraps=dbmail_cron.fcntl.lockf) as mock_lockf, \
-                patch('dbmail_cron.open', side_effect=tracking_open) as mock_open:
+        patcher = patch('dbmail_cron.open', side_effect=tracking_open)
+        mock_open = patcher.start()
+        self.addCleanup(patcher.stop)
+        return mock_open, opened
+
+    def test_main_unlocks_and_closes_lock_file(self):
+        mock_open, opened = self.track_open()
+
+        with patch('dbmail_cron.fcntl.lockf', wraps=dbmail_cron.fcntl.lockf) as mock_lockf:
             dbmail_cron.main()
 
         mock_open.assert_called_once_with(self.lock_file_path, 'w')
@@ -100,6 +108,7 @@ class DbmailCronTest(SimpleTestCase):
         )
         try:
             self.assertEqual(holder.stdout.readline().strip(), 'locked')
+            _, opened = self.track_open()
             with self.assertLogs('esp.dbmail_cron', level='INFO') as logs:
                 with self.assertRaises(SystemExit) as cm:
                     dbmail_cron.main()
@@ -109,6 +118,7 @@ class DbmailCronTest(SimpleTestCase):
             holder.stdout.close()
 
         self.assertEqual(cm.exception.code, 0)
+        self.assertTrue(opened[0].closed)
         self.calls.process_messages.assert_not_called()
         self.calls.send_email_requests.assert_not_called()
         self.assertIn(

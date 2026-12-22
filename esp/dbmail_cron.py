@@ -33,6 +33,10 @@ def setup():
 
 
 def main():
+    """Process and send queued email while holding the cron lock.
+
+    Call setup() first: esp.settings sets the per-site tempdir that holds the lock.
+    """
     from esp.dbmail.cronmail import process_messages, send_email_requests
 
     # This import must be after the evaluation of the Django settings, because
