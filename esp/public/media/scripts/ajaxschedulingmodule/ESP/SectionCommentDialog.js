@@ -23,7 +23,7 @@ function SectionCommentDialog(el, sections) {
         close: function() {
             // End this editing session so a late save response can't close a newer one
             this.sessionId++;
-            this.saving = false;
+            this.setSaving(false);
             this.el.find('form')[0].reset();
         }.bind(this),
     });
@@ -35,13 +35,27 @@ function SectionCommentDialog(el, sections) {
     this.sections = sections;
     this.sessionId = 0;
     this.saving = false;
+    this.saveButton = this.dialog.dialog("widget").find(".ui-dialog-buttonpane button").filter(function() {
+        return $j(this).text() === "Set Comment";
+    });
+
+    /**
+     * Mark whether a save is in flight, and show it on the save button.
+     */
+    this.setSaving = function(saving) {
+        this.saving = saving;
+        this.saveButton.button("option", {
+            label: saving ? "Saving\u2026" : "Set Comment",
+            disabled: saving,
+        });
+    }.bind(this);
 
     /**
      * Show the dialog for the given section.
      */
     this.show = function(section) {
         this.sessionId++;
-        this.saving = false;
+        this.setSaving(false);
         this.el.data('section', section.id);
         this.el.find('#commentDialog-comment').val(section.schedulingComment);
         if(section.schedulingLocked) {
@@ -63,7 +77,7 @@ function SectionCommentDialog(el, sections) {
         var section = this.sections.sections_data[this.el.data('section')];
         var locked = this.el.find('#commentDialog-lock').prop("checked");
         var session = this.sessionId;
-        this.saving = true;
+        this.setSaving(true);
         this.sections.setComment(section,
                                  comment,
                                  locked,
@@ -75,7 +89,7 @@ function SectionCommentDialog(el, sections) {
                                      // Keep edits typed while the save was pending
                                      if (this.el.find('#commentDialog-comment').val() !== comment ||
                                          this.el.find('#commentDialog-lock').prop("checked") !== locked) {
-                                         this.saving = false;
+                                         this.setSaving(false);
                                          return;
                                      }
                                      this.dialog.dialog("close");
@@ -83,7 +97,7 @@ function SectionCommentDialog(el, sections) {
                                  function() {
                                      // Keep the dialog open so the user's draft is preserved
                                      if (session === this.sessionId) {
-                                         this.saving = false;
+                                         this.setSaving(false);
                                      }
                                  }.bind(this));
         return true;

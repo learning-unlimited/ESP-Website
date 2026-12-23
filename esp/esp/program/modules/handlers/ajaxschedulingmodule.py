@@ -79,7 +79,7 @@ def _get_program_section(prog, raw_id):
     sec_id = _parse_pos_int32(raw_id)
     if sec_id is None:
         return None
-    return ClassSection.objects.filter(
+    return ClassSection.objects.select_related('parent_class').filter(
         id=sec_id,
         parent_class__parent_program=prog,
     ).first()
@@ -217,13 +217,6 @@ class AJAXSchedulingModule(ProgramModuleObj):
 
         classroom = classrooms[0]
 
-        if not _room_covers_timeslots(classroom, parsed_timeslot_ids):
-            return self.makeret(
-                prog,
-                ret=False,
-                msg=f"Room {classroom.name} does not exist at the times requested by {cls.emailcode()}.",
-            )
-
         cannot_schedule = False
         if not override:
             cannot_schedule = cls.cannotSchedule(times, ignore_classes=False)
@@ -235,6 +228,7 @@ class AJAXSchedulingModule(ProgramModuleObj):
             status, errors = cls.assign_room(classroom, clear_others=True)
             if not status: # If we failed any of the scheduling-constraints checks in assign_room()
                 transaction.set_rollback(True)
+        # makeret queries the DB, so it must run after the rolled-back block has exited
         if not status:
             return self.makeret(prog, ret=False, msg=" | ".join(errors))
 
@@ -295,6 +289,8 @@ class AJAXSchedulingModule(ProgramModuleObj):
 
         failed_retval = None
         with transaction.atomic():
+            # Lock the change log before touching any section, so concurrent swaps can't deadlock
+            program_settings.AJAXChangeLog.lock_for_program(prog)
             # Unschedule all of the section(s)
             for cls, _, _, _ in validated:
                 retval = self.ajax_schedule_deletereg(prog, cls, user)
@@ -352,16 +348,7 @@ class AJAXSchedulingModule(ProgramModuleObj):
         return render_to_response(self.baseDir()+'clear_cache_confirmation.html', request, context)
 
     def get_change_log(self, prog):
-        change_log = program_settings.AJAXChangeLog.objects.filter(program=prog)
-
-        if change_log.count() == 0:
-            change_log = program_settings.AJAXChangeLog()
-            change_log.update(prog)
-            change_log.save()
-        else:
-            change_log = change_log[0]
-
-        return change_log
+        return program_settings.AJAXChangeLog.for_program(prog)
 
     @aux_call
     @needs_admin

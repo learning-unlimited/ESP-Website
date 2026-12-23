@@ -33,6 +33,8 @@ Learning Unlimited, Inc.
 """
 
 from datetime import datetime, timedelta
+from django.db import connection, transaction
+from django.test.utils import CaptureQueriesContext
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.modules.tests.support import ProgramManagerTestHelper
 from esp.program.modules.program_settings import AJAXChangeLog, AJAXSectionDetail
@@ -813,3 +815,98 @@ class AJAXSchedulingModuleTest(AJAXSchedulingModuleTestBase):
             params = {} if bad_idx is None else {'last_fetched_index': bad_idx}
             r_log = self.client.get(self.changelog_url, params)
             self.assertEqual(r_log.status_code, 400)
+
+    def test_occupied_room_rolls_back_without_crashing(self):
+        """Verify an occupied-room failure returns a JSON error and restores the prior schedule."""
+        self.clearScheduleAvailability()
+        times = list(self.timeslots.order_by('start'))
+        room0 = self.rooms[0].identical_id()
+        room1 = self.rooms[1].identical_id()
+        sec = self.teachers[0].getTaughtSections(self.program)[0]
+        blocker = self.teachers[1].getTaughtSections(self.program)[0]
+
+        def assignreg(section, timeslot, room):
+            return self.client.post(
+                self.schedule_class_url,
+                {
+                    'action': 'assignreg',
+                    'cls': section.id,
+                    'block_room_assignments': f'{timeslot.id},{room}',
+                    'override': 'true',
+                },
+            )
+
+        self.assertTrue(json.loads(assignreg(sec, times[1], room1).content)['ret'])
+        self.assertTrue(json.loads(assignreg(blocker, times[0], room0).content)['ret'])
+        changelog_before = self.changelog.entries.count()
+
+        r_swap = self.client.post(
+            self.schedule_class_url,
+            {
+                'action': 'swap',
+                'assignments': json.dumps([
+                    {'section': sec.id, 'timeslots': [times[0].id], 'room_id': room0},
+                ]),
+                'override': 'true',
+            },
+        )
+        for response in (assignreg(sec, times[0], room0), r_swap):
+            self.assertEqual(response.status_code, 200)
+            self.assertFalse(json.loads(response.content)['ret'])
+            self.assertEqual(list(sec.get_meeting_times()), [times[1]])
+            self.assertEqual(
+                set(sec.classrooms().values_list('name', flat=True)),
+                {self.rooms[1].name},
+            )
+            self.assertEqual(self.changelog.entries.count(), changelog_before)
+
+    def test_swap_locks_change_log_before_section_rows(self):
+        """Verify swap locks the change log before writing sections, so concurrent swaps can't deadlock."""
+        self.clearScheduleAvailability()
+        times = list(self.timeslots.order_by('start'))
+        room = self.rooms[0].identical_id()
+        sec = self.teachers[0].getTaughtSections(self.program)[0]
+        r = self.client.post(
+            self.schedule_class_url,
+            {'action': 'assignreg', 'cls': sec.id, 'block_room_assignments': f'{times[0].id},{room}', 'override': 'true'},
+        )
+        self.assertTrue(json.loads(r.content)['ret'])
+
+        with CaptureQueriesContext(connection) as ctx:
+            r_swap = self.client.post(
+                self.schedule_class_url,
+                {
+                    'action': 'swap',
+                    'assignments': json.dumps([{'section': sec.id, 'timeslots': [times[1].id], 'room_id': room}]),
+                    'override': 'true',
+                },
+            )
+        self.assertTrue(json.loads(r_swap.content)['ret'])
+        sqls = [q['sql'] for q in ctx.captured_queries]
+        lock_at = next(i for i, q in enumerate(sqls) if 'FOR UPDATE' in q and '"modules_ajaxchangelog"' in q)
+        first_write_at = next(
+            i for i, q in enumerate(sqls)
+            if q.lstrip().startswith(('DELETE', 'INSERT', 'UPDATE'))
+            and ('resources_resourceassignment' in q or 'meeting_times' in q)
+        )
+        self.assertLess(lock_at, first_write_at)
+
+    def test_lock_for_program_creates_missing_change_log(self):
+        """Verify lock_for_program returns the existing change log, or creates one if missing."""
+        with transaction.atomic():
+            self.assertEqual(AJAXChangeLog.lock_for_program(self.program).pk, self.changelog.pk)
+        AJAXChangeLog.objects.filter(program=self.program).delete()
+        with transaction.atomic():
+            created = AJAXChangeLog.lock_for_program(self.program)
+        self.assertEqual(created.program, self.program)
+        self.assertEqual(AJAXChangeLog.objects.filter(program=self.program).count(), 1)
+
+    def test_duplicate_change_logs_lock_and_append_use_same_row(self):
+        """Verify the locked change log and the one appended to are the same row when duplicates exist."""
+        AJAXChangeLog.objects.filter(program=self.program).delete()
+        first = AJAXChangeLog.objects.create(program=self.program)
+        AJAXChangeLog.objects.create(program=self.program)
+        moduleobj = self.program.getModule('AJAXSchedulingModule')
+        with transaction.atomic():
+            self.assertEqual(AJAXChangeLog.lock_for_program(self.program).pk, first.pk)
+        self.assertEqual(moduleobj.get_change_log(self.program).pk, first.pk)
