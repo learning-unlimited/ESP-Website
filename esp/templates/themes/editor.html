@@ -433,7 +433,8 @@ var palette_list = [{% for color in palette.base %} "{{color}}", {% endfor %}{% 
                         </div>
                     {% endif %}
 
-                    {% if theme_name != "floaty" %}
+                    {# floaty and circles have no active sidebar link to colour. #}
+                    {% if theme_name != "floaty" and theme_name != "circles" %}
                         <h5>Active</h5>
                         <div class="control-group">
                             <label class="control-label" for="sidebarActive">Links:</label>
