@@ -289,6 +289,8 @@ class AJAXSchedulingModule(ProgramModuleObj):
 
         failed_retval = None
         with transaction.atomic():
+            # Lock the change log before touching any section, so concurrent swaps can't deadlock
+            program_settings.AJAXChangeLog.lock_for_program(prog)
             # Unschedule all of the section(s)
             for cls, _, _, _ in validated:
                 retval = self.ajax_schedule_deletereg(prog, cls, user)

@@ -359,6 +359,21 @@ class AJAXChangeLog(models.Model):
         self.program = program
         self.age = time.time()
 
+    @classmethod
+    def lock_for_program(cls, program):
+        """Return the program's change log, row-locked until the enclosing transaction ends.
+
+        A transaction that writes scheduling data and appends to the log must call this
+        inside its atomic block before its first write, so concurrent writers lock the
+        log first and cannot deadlock on each other's section rows.
+        """
+        change_log = cls.objects.filter(program=program).order_by('id').first()
+        if change_log is None:
+            change_log = cls()
+            change_log.update(program)
+            change_log.save()
+        return cls.objects.select_for_update().get(pk=change_log.pk)
+
     def prune(self):
         max_time = time.time() - self.max_log_age
         self.entries.filter(time__lte=max_time).delete()
