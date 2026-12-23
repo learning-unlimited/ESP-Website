@@ -2,6 +2,8 @@
 Unit tests for SurveyManagement (surveymanagement.py).
 
 """
+from django.core.files.uploadedfile import SimpleUploadedFile
+
 from esp.program.models import Program
 from esp.program.modules.tests.support import ModuleHandlerTestMixin
 from esp.program.tests import ProgramFrameworkTest
@@ -138,6 +140,26 @@ class SurveyManagementTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         content = response.content.decode('utf-8')
         self.assertIn('Rate it', content)
         self.assertIn('question_text', content)
+
+    def test_csv_import_shows_form_errors(self):
+        survey = Survey.objects.create(
+            name='Import Here', program=self.program, category='learn'
+        )
+        csv_content = b'question_text,question_type\nLiked it?,yes-no response\n'
+        self.login_as('admin')
+        for content, survey_id, error in (
+            (b'', survey.id, 'The submitted file is empty.'),
+            (csv_content, 999999999, 'Select a valid choice.'),
+        ):
+            with self.subTest(error=error):
+                response = self.client.post(self._main_url() + '/csv_import', {
+                    'csv_file': SimpleUploadedFile('questions.csv', content, content_type='text/csv'),
+                    'survey': survey_id,
+                })
+                self.assertTemplateUsed(response, 'program/modules/surveymanagement/manage.html')
+                self.assertContains(response, error)
+                # The section holding the form must be open for the error to be visible
+                self.assertContains(response, 'id="question-section" class="accordion-collapse collapse show"')
 
 
 class SurveyManagementProgramScopingTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
