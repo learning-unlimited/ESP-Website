@@ -505,9 +505,19 @@ class LotteryImportProgramScopingTest(LotteryTestBase):
         column = int(numpy.nonzero(self.ctrl.student_sections.any(axis=0))[0][0])
         section_ids = self.ctrl.section_ids.copy()
         section_ids[column] = section_id
+        return self._export(self.ctrl.student_ids, section_ids)
+
+    def _data_with_student(self, student_id):
+        """The generated data with the first assigned student swapped for student_id."""
+        row = int(numpy.nonzero(self.ctrl.student_sections.any(axis=1))[0][0])
+        student_ids = self.ctrl.student_ids.copy()
+        student_ids[row] = student_id
+        return self._export(student_ids, self.ctrl.section_ids)
+
+    def _export(self, student_ids, section_ids):
         crafted = self._make_controller()
         crafted.student_sections = self.ctrl.student_sections
-        crafted.student_ids = self.ctrl.student_ids
+        crafted.student_ids = student_ids
         crafted.section_ids = section_ids
         return crafted.export_assignments()
 
@@ -535,6 +545,23 @@ class LotteryImportProgramScopingTest(LotteryTestBase):
         ctrl = self._make_controller()
         with self.assertRaises(LotteryException):
             ctrl.import_assignments(self._data_with_section(missing_id))
+
+    def test_import_refuses_student_outside_lottery(self):
+        outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')
+        self.assertNotIn(outsider.id, self.ctrl.student_ids.tolist())
+        ctrl = self._make_controller()
+        with self.assertRaises(LotteryException):
+            ctrl.import_assignments(self._data_with_student(outsider.id))
+
+    def test_lottery_save_refuses_student_outside_lottery(self):
+        outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')
+        self.assertTrue(self.client.login(username='lotteryprogadmin', password='password'))
+        response = self.client.post(self._save_url(), {'lottery_data': self._data_with_student(outsider.id)})
+        result = json.loads(response.content)['response'][0]
+        self.assertEqual(result['success'], 'no')
+        self.assertIn("aren't in this program's lottery", result['error_msg'])
+        self.assertFalse(StudentRegistration.objects.filter(user=outsider).exists())
+        self.assertEqual(self._enrolled(self.program), 0)
 
     def test_lottery_save_refuses_other_program_section(self):
         self.ctrl.save_assignments(try_mailman=False)
