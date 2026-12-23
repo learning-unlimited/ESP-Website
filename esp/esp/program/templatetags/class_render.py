@@ -1,4 +1,7 @@
 from django import template
+from django.contrib.contenttypes.models import ContentType
+from django.db.models.signals import pre_delete, pre_save
+from django.dispatch import receiver
 from django.template.loader import render_to_string
 
 from argcache import cache_function, wildcard
@@ -57,11 +60,43 @@ _RENDER_CLASS_TAG_KEYS = frozenset({
     'friendly_times_with_date',         # class.friendly_times / sec.friendly_times
     'increment_default_grade_levels',   # class.parent_program.incrementGrade
     # Transitive via chained caches (_render_class_helper & class_catalog_webapp.html):
+    'grade_increment_date',             # cls.cannotAdd -> user.getGrade -> current_schoolyear
     'open_class_category',              # cls.parent_program.open_class_category
     'program_size_by_grade',            # cls.cannotAdd -> program.user_can_join
     'switch_time_program_attendance',   # sec.isFullWebapp / cannotAdd(webapp=True)
     'switch_lag_class_attendance',      # sec.isFullWebapp / cannotAdd(webapp=True)
 })
+
+_PREV_TAG_LOOKUP_FAILED = object()
+
+
+@receiver(pre_save, sender=Tag, dispatch_uid='class_render_capture_prev_tag')
+def _capture_prev_tag(sender, instance, using=None, **kwargs):
+    """Capture the persisted (key, content_type_id, object_id) before an update.
+
+    argcache's depend_on_row callback runs on post_save with only the updated
+    Tag instance; capturing the previous key and target lets post_save also
+    invalidate the old scope when a Tag is renamed or retargeted in admin.
+    """
+    if instance._state.adding or instance.pk is None:
+        instance._render_class_prev_tag = None
+        return
+    try:
+        qs = Tag.objects.using(using) if using is not None else Tag.objects
+        instance._render_class_prev_tag = (
+            qs.filter(pk=instance.pk)
+            .values_list('key', 'content_type_id', 'object_id')
+            .first()
+        )
+    except Exception:
+        instance._render_class_prev_tag = _PREV_TAG_LOOKUP_FAILED
+
+
+@receiver(pre_delete, sender=Tag, dispatch_uid='class_render_clear_prev_tag')
+def _clear_prev_tag_on_delete(sender, instance, **kwargs):
+    """Drop any stale pre_save snapshot before post_delete runs."""
+    if hasattr(instance, '_render_class_prev_tag'):
+        delattr(instance, '_render_class_prev_tag')
 
 
 def _program_class_key_sets(program_id):
@@ -85,20 +120,64 @@ def _modinfo_class_key_sets(modinfo):
         return {}
 
 
+def _tag_affects_render_class(tag):
+    """Return True if either the saved or previous Tag key affects class rendering."""
+    prev = getattr(tag, '_render_class_prev_tag', None)
+    if prev is _PREV_TAG_LOOKUP_FAILED:
+        return True
+    if tag.key in _RENDER_CLASS_TAG_KEYS:
+        return True
+    if prev is not None and prev[0] in _RENDER_CLASS_TAG_KEYS:
+        return True
+    if hasattr(tag, '_render_class_prev_tag'):
+        delattr(tag, '_render_class_prev_tag')
+    return False
+
+
 def _tag_class_key_sets(tag):
     """Map a Tag save/delete to the affected class key sets for render_class_core.
 
-    Global (untargeted) tags can affect every program (either directly, like
-    teacherreg_difficulty_choices, or via getProgramTag's global fallback), so
-    they evict globally ({}).  Program-targeted tags only affect that program's
-    classes.  Tags targeted at other models do not affect render_class_core.
+    Evaluates both the saved state and (on updates) the previous persisted
+    state so renaming a tag's key or retargeting it invalidates every affected
+    scope.  Global (untargeted) tags can affect every program (either directly,
+    like teacherreg_difficulty_choices or grade_increment_date, or via
+    getProgramTag's global fallback), so they evict globally ({}).
+    Program-targeted tags only affect that program's classes.  Tags targeted at
+    other models do not affect render_class_core.
     """
+    prev = getattr(tag, '_render_class_prev_tag', None)
+    if hasattr(tag, '_render_class_prev_tag'):
+        delattr(tag, '_render_class_prev_tag')
+
+    if prev is _PREV_TAG_LOOKUP_FAILED:
+        return {}
+
     try:
-        if tag.content_type_id is None:
-            return {}
-        if isinstance(tag.target, Program):
-            return _program_class_key_sets(tag.object_id)
-        return []
+        states = []
+        if tag.key in _RENDER_CLASS_TAG_KEYS:
+            states.append((tag.content_type_id, tag.object_id))
+        if prev is not None and prev[0] in _RENDER_CLASS_TAG_KEYS:
+            states.append((prev[1], prev[2]))
+
+        if not states:
+            return []
+
+        program_ct_id = ContentType.objects.get_for_model(Program).id
+        program_ids = set()
+        for ct_id, obj_id in states:
+            if ct_id is None:
+                return {}
+            if ct_id == program_ct_id:
+                if obj_id is None:
+                    return {}
+                program_ids.add(obj_id)
+
+        if not program_ids:
+            return []
+        return [
+            {'cls': c}
+            for c in ClassSubject.objects.filter(parent_program_id__in=program_ids)
+        ]
     except Exception:
         return {}
 
@@ -114,7 +193,7 @@ render_class_core.cached_function.depend_on_row(
 render_class_core.cached_function.depend_on_row(
     'tagdict.Tag',
     _tag_class_key_sets,
-    lambda tag: tag.key in _RENDER_CLASS_TAG_KEYS,
+    _tag_affects_render_class,
 )
 
 
