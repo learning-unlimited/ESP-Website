@@ -110,7 +110,8 @@ class VolunteerSignup(ProgramModuleObj, CoreModule):
 
         vrs = prog.getVolunteerRequests()
         time_options = [v.timeslot for v in vrs]
-        time_options_dict = dict(list(zip(time_options, vrs)))
+        # Keyed by event id, since events compare equal whenever they start at the same time
+        time_options_dict = {v.timeslot_id: v for v in vrs}
 
         #   Group contiguous blocks
         if not Tag.getBooleanTag('availability_group_timeslots'):
@@ -118,7 +119,7 @@ class VolunteerSignup(ProgramModuleObj, CoreModule):
         else:
             time_groups = prog.getTimeGroups(types = ["Volunteer"])
 
-        context['groups'] = [[{'slot': t, 'id': time_options_dict[t].id} for t in group] for group in time_groups]
+        context['groups'] = [[{'slot': t, 'id': time_options_dict[t.id].id} for t in group] for group in time_groups]
 
         context['isAdmin'] = isAdmin
 
