@@ -672,6 +672,8 @@ def survey_review_single(request, tl, program, instance, template = 'survey/revi
         ), log=False)
 
     if tl == 'manage' and user.isAdmin(prog):
+        if survey_response.survey.program != prog:
+            raise ESPError('Survey response not found for this program.', log=False)
         answers = survey_response.answers.order_by('content_type', 'object_id', 'question')
         classes_only = False
         other_responses = None

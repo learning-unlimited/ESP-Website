@@ -190,8 +190,7 @@ class SurveyManagementProgramScopingTest(ModuleHandlerTestMixin, ProgramFramewor
 
     def test_edit_page_does_not_load_other_program_survey(self):
         response = self.client.get(self.url, {'obj': 'survey', 'op': 'edit', 'id': self.other_survey.id})
-        self.assertEqual(response.status_code, 200)
-        self.assertIsNone(response.context['survey_form'].instance.pk)
+        self.assertContains(response, 'Survey not found for this program.', status_code=500)
 
     def test_cannot_delete_other_program_survey(self):
         response = self.client.get(self.url, {'obj': 'survey', 'op': 'delete', 'id': self.other_survey.id})
@@ -211,8 +210,7 @@ class SurveyManagementProgramScopingTest(ModuleHandlerTestMixin, ProgramFramewor
 
     def test_edit_page_does_not_load_other_program_question(self):
         response = self.client.get(self.url, {'obj': 'question', 'op': 'edit', 'id': self.other_question.id})
-        self.assertEqual(response.status_code, 200)
-        self.assertIsNone(response.context['question_form'].instance.pk)
+        self.assertContains(response, 'Question not found for this program.', status_code=500)
 
     def test_cannot_delete_other_program_question(self):
         response = self.client.get(self.url, {'obj': 'question', 'op': 'delete', 'id': self.other_question.id})
@@ -229,6 +227,48 @@ class SurveyManagementProgramScopingTest(ModuleHandlerTestMixin, ProgramFramewor
         })
         self.assertOtherSurveyUnchanged()
         self.assertFalse(Question.objects.filter(name='Moved?').exists())
+
+    def test_cannot_save_own_question_into_other_program_survey(self):
+        own_question = Question.objects.create(
+            survey=self.own_survey, name='Own question', question_type=self.qtype, per_class=False, seq=1,
+        )
+        data = {
+            'survey': str(self.other_survey.id), 'name': 'Injected?',
+            'question_type': str(self.qtype.id), 'seq': '1',
+        }
+        for extra in ({}, {'question_id': str(own_question.id)}):
+            response = self.client.post(self.url + '?obj=question', {**data, **extra})
+            self.assertIn('survey', response.context['question_form'].errors)
+        own_question.refresh_from_db()
+        self.assertEqual(own_question.survey, self.own_survey)
+        self.assertEqual(list(self.other_survey.questions.all()), [self.other_question])
+
+    def test_question_form_only_offers_own_surveys(self):
+        response = self.client.get(self.url)
+        self.assertEqual(
+            [(str(value), label) for value, label in response.context['question_form'].fields['survey'].choices],
+            [(str(self.own_survey.id), 'Own Survey (learn)')],
+        )
+
+    def test_unknown_id_is_not_saved_as_new(self):
+        for bad_id in ('999999999', 'abc'):
+            for obj in ('survey', 'question'):
+                with self.subTest(obj=obj, id=bad_id):
+                    response = self.client.post(self.url + '?obj=%s' % obj, {
+                        '%s_id' % obj: bad_id, 'name': 'Stale', 'category': 'learn',
+                        'survey': str(self.own_survey.id), 'question_type': str(self.qtype.id), 'seq': '1',
+                    })
+                    self.assertContains(response, 'not found for this program.', status_code=500)
+        self.assertFalse(Survey.objects.filter(name='Stale').exists())
+        self.assertFalse(Question.objects.filter(name='Stale').exists())
+
+    def test_cannot_review_other_program_response(self):
+        review_url = self.get_module_url('manage', 'surveys') + '/review_single?%s'
+        response = self.client.get(review_url % self.other_response.id)
+        self.assertContains(response, 'Survey response not found for this program.', status_code=500)
+
+        own_response = SurveyResponse.objects.create(survey=self.own_survey)
+        self.assertEqual(self.client.get(review_url % own_response.id).status_code, 200)
 
     def test_import_from_other_program_still_works(self):
         response = self.client.post(self.url + '?obj=survey&op=import', {
