@@ -333,8 +333,8 @@ class ChecklistProgressTest(SimpleTestCase):
     """Unit tests for get_checklist_progress, which feeds the checklist's progress bar."""
 
     @staticmethod
-    def _module(completed, required=True, step=True, schedule_state='open'):
-        return mock.Mock(hide_in_checklist=False, schedule_state=schedule_state, gate_lifts=None,
+    def _module(completed, required=True, step=True, schedule_state='open', after_gate=None):
+        return mock.Mock(hide_in_checklist=False, schedule_state=schedule_state, gate_lifts=None, after_gate=after_gate,
                          **{'isCompleted.return_value': completed,
                             'isRequired.return_value': required,
                             'isStep.return_value': step})
@@ -356,6 +356,13 @@ class ChecklistProgressTest(SimpleTestCase):
         progress = get_checklist_progress({'modules': [self._module(True)], 'records': [record]})
         self.assertIsNone(progress['next_step'])
         self.assertIs(progress['next_record'], record)
+
+    def test_steps_after_a_lottery_holding_the_user_arent_done(self):
+        """A step after a lottery still holding the user counts as not done, even if it records as done."""
+        later = self._module(True, after_gate=mock.Mock())
+        progress = get_checklist_progress({'modules': [self._module(True), later], 'records': []})
+        self.assertEqual((progress['done'], progress['total']), (1, 2))
+        self.assertIs(progress['next_step'], later)
 
     def test_records_only_without_checklist(self):
         """With the checklist off, only the other requirements are counted."""

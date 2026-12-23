@@ -11,6 +11,7 @@
     --brand-teacher-light: #f5f3ff;
     --brand-border: #e2e8f0;
     --sidebar-width: 256px;
+    --tl-row-height: 44px;
 }
 
 /* Base timeline flex layout */
@@ -229,6 +230,8 @@
 .tl-body-row {
     flex: 1;
     display: flex;
+    /* Size the sidebar and grid to their rows so they scroll together */
+    align-items: flex-start;
     overflow-y: auto;
     overflow-x: hidden;
 }
@@ -242,10 +245,12 @@
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
+    min-height: 100%;
 }
 
 .tl-row-label {
-    height: 60px;
+    height: var(--tl-row-height);
+    flex-shrink: 0;
     border-bottom: 1px solid #f1f5f9;
     display: flex;
     align-items: center;
@@ -270,7 +275,8 @@
 
 /* Drag and Drop states */
 .tl-drag-placeholder {
-    height: 60px;
+    height: var(--tl-row-height);
+    flex-shrink: 0;
     border: 2px dashed #93c5fd;
     background-color: #eff6ff;
     box-sizing: border-box;
@@ -338,6 +344,13 @@
     background-color: #fff;
     box-sizing: border-box;
     padding-bottom: 0px;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+.tl-grid-scroll-content {
+    flex: 1 0 auto;
 }
 
 .tl-grid-bg {
@@ -386,18 +399,15 @@
 }
 
 .tl-blocks {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    right: 0;
+    position: relative;
     z-index: 10;
     display: flex;
     flex-direction: column;
 }
 
 .tl-block-row {
-    height: 60px;
+    height: var(--tl-row-height);
+    flex-shrink: 0;
     border-bottom: 1px solid #f1f5f9;
     position: relative;
     display: flex;
