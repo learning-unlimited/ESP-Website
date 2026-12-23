@@ -10,8 +10,8 @@
 var currentPrograms = [
 {% for current_program in current_programs %}
     {
-        urlBase: "{{ current_program.getUrlBase }}",
-        name: "{{ current_program.niceName }}",
+        urlBase: "{{ current_program.getUrlBase|escapejs }}",
+        name: "{{ current_program.niceName|escapejs }}",
         class_search: {% if current_program|hasModule:"ClassSearchModule" %}true{% else %}false{% endif %}
     },
 {% endfor %}

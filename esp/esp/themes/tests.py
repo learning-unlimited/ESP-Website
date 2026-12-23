@@ -12,6 +12,7 @@ import unittest.mock as mock
 from django.conf import settings
 from django.core.management import call_command
 from django.core.exceptions import SuspiciousFileOperation
+from django.template.loader import render_to_string
 from django.urls import reverse
 
 from esp.users.models import ESPUser
@@ -79,6 +80,14 @@ class ThemesTest(TestCase):
         content = str(self.client.get('/').content, encoding='UTF-8')
         self.assertIn('id="adminbar"', content)
         self.assertIn('/media/scripts/admin_bar.js', content)
+
+    def test_admin_toolbar_escapes_program_names_for_javascript(self):
+        """A trailing backslash or a quote in a program name can't break the toolbar's script."""
+        program = mock.Mock(niceName='Splash "2027" \\', getUrlBase='splash/2027')
+        program.hasModule.return_value = False
+        html = render_to_string('elements/admin_toolbar.html',
+                                {'current_programs': [program], 'theme': {}})
+        self.assertIn('name: "Splash \\u00222027\\u0022 \\u005C",', html)
 
     def testSelector(self):
         """ Check that theme selector functionality is working. """
