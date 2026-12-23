@@ -18,6 +18,7 @@ from django.http import HttpResponse
 from django.test import RequestFactory
 from unittest.mock import MagicMock, patch
 
+from esp.program.class_status import ClassStatus
 from esp.program.models import ClassSection, Program
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.modules.base import ProgramModuleObj
@@ -1093,6 +1094,16 @@ class TeacherSurveyReviewAccessTest(ProgramFrameworkTest):
                      {'classsubject_id': self.my_sec.parent_class_id}]:
             with self.subTest(data=data):
                 self.assertEqual(self.get(self.me, data).status_code, 200)
+
+    def test_own_unapproved_classes_are_allowed(self):
+        cls = self.my_sec.parent_class
+        for status in [ClassStatus.DRAFT, ClassStatus.REJECTED, ClassStatus.CANCELLED]:
+            for obj in [cls, self.my_sec]:
+                obj.status = status
+                obj.save()
+            for data in [{'classsection_id': self.my_sec.id}, {'classsubject_id': cls.id}]:
+                with self.subTest(status=status, data=data):
+                    self.assertEqual(self.get(self.me, data).status_code, 200)
 
     def test_admin_can_view_any_class(self):
         response = self.get(self.admins[0], {'classsection_id': self.other_sec.id})
