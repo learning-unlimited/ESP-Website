@@ -273,8 +273,8 @@ def display_survey(user, prog, surveys, request, tl, format, template = 'survey/
     # Teachers may only see results for their own classes.
     if tl != 'manage' and not request.user.isAdmin(prog):
         if ((teacher is not None and teacher != request.user)
-                or (sec is not None and sec not in request.user.getTaughtSections(prog))
-                or (cls is not None and cls not in request.user.getTaughtClasses(prog))):
+                or (sec is not None and sec not in request.user.getTaughtSections(prog, include_rejected=True, include_drafts=True))
+                or (cls is not None and cls not in request.user.getTaughtClasses(prog, include_rejected=True, include_drafts=True))):
             raise ESPError('You can only view survey results for classes you teach.', log=False)
 
     context.update({'user': user, 'teacher': teacher, 'program': prog, 'tl': tl})
