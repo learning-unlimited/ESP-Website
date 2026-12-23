@@ -271,6 +271,8 @@ class TeacherCheckinModuleTest(ProgramFrameworkTest):
                 self.assertIsNone(response.context['previous'])
                 self.assertIsNone(response.context['next'])
                 self.assertIsNone(response.context.get('when'))
+                self.assertEqual(response.context['ignored_date'], bad_date)
+                self.assertContains(response, 'is not a date of this program')
 
     def test_missingteachers_start(self):
         """A program time slot is accepted as 'start'; any other event id is a
@@ -279,6 +281,7 @@ class TeacherCheckinModuleTest(ProgramFrameworkTest):
         response = self.missingTeachersPage(start=times[0].id)
         self.assertEqual(response.context['start_time'].id, times[0].id)
         self.assertEqual(response.context['date'], times[0].start.date())
+        self.assertIsNone(response.context['ignored_date'])
 
         #   A program event that isn't a class time slot, starting at the same
         #   time as one (Event equality only compares start times).

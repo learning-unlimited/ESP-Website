@@ -508,7 +508,8 @@ class TeacherCheckinModule(ProgramModuleObj):
           'date' (optional):  See documentation for getMissingTeachers().
                               Should be given in the format "%m/%d/%Y".
                               A malformed date, or one that is not a
-                              program date, is ignored (all days are shown).
+                              program date, is ignored (all days are shown,
+                              with a warning).
           'start' (optional): See the documentation for the 'starttime'
                               parameter for getMissingTeachers().
                               Should be given as the id number of the Event,
@@ -523,7 +524,7 @@ class TeacherCheckinModule(ProgramModuleObj):
           'default_phone' (optional): A string that should be used if there
                               is no valid phone number for a teacher.
         """
-        starttime = date = next = previous = None
+        starttime = date = next = previous = ignored_date = None
         default_phone = request.GET.get('default_phone', '(missing contact info)')
         if 'start' in request.GET:
             times = prog.getTimeSlotList()
@@ -552,7 +553,10 @@ class TeacherCheckinModule(ProgramModuleObj):
                     previous = dates[i - 1].strftime('%m/%d/%Y')
                 if i < len(dates) - 1:
                     next = dates[i + 1].strftime('%m/%d/%Y')
+            else:
+                ignored_date = request.GET['date']
         context = {}
+        context['ignored_date'] = ignored_date
         context['default_phone'] = default_phone
         context['text_configured'] = GroupTextModule.is_configured()
         form = TeacherCheckinForm(request.GET)

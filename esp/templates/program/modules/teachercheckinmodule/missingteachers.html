@@ -57,6 +57,9 @@
 </div>
 {% endif %}
 <div style="clear: both;"></div>
+{% if ignored_date %}
+<div class="alert alert-warning" role="alert">&quot;{{ ignored_date }}&quot; is not a date of this program, so all days are shown.</div>
+{% endif %}
 <br>
 
 <div style="text-align:right; float: right; width: 225px; padding-bottom: 10px;">
