@@ -2,17 +2,18 @@
 Tests for esp.program.modules.handlers.lineitemsmodule
 Source: esp/esp/program/modules/handlers/lineitemsmodule.py
 """
+from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import Group
 
 from esp.tests.util import CacheFlushTestCase as TestCase
 from esp.program.tests import ProgramFrameworkTest
-from esp.program.models import ProgramModule
+from esp.program.models import Program, ProgramModule
 from esp.program.modules.handlers.lineitemsmodule import LineItemsModule
 from esp.program.modules.admin_search import AdminSearchEntry
-from esp.accounting.models import LineItemType
-from esp.users.models import ESPUser
+from esp.accounting.models import LineItemOptions, LineItemType, Transfer
+from esp.users.models import ESPUser, Permission
 
 
 def _setup_roles():
@@ -283,3 +284,157 @@ class LineItemsModuleViewTest(ProgramFrameworkTest):
         self.assertIn('lineitem_form', response.context)
         self.assertIn('lineitem', response.context)
         self.assertEqual(response.context['lineitem'].id, lineitem.id)
+
+
+class LineItemsModuleProgramScopingTest(ProgramFrameworkTest):
+    """An admin of one program cannot view, edit or delete another program's line items (#6374)."""
+
+    def setUp(self):
+        modules = [
+            ProgramModule.objects.get(handler='LineItemsModule'),
+            ProgramModule.objects.get(handler='AdminCore'),
+        ]
+        super().setUp(modules=modules)
+
+        # Admin of self.program only, through a program-scoped permission
+        self.progAdmin, created = ESPUser.objects.get_or_create(username='lineitemsprogadmin')
+        self.progAdmin.set_password('password')
+        self.progAdmin.save()
+        Permission.objects.create(user=self.progAdmin, permission_type='Administer', program=self.program)
+
+        self.other_program = Program.objects.create(
+            url='Other/2099_Spring', name='Other Program', grade_min=7, grade_max=12,
+        )
+        self.assertTrue(self.progAdmin.isAdmin(self.program))
+        self.assertFalse(self.progAdmin.isAdmin(self.other_program))
+
+        self.other_item = LineItemType.objects.create(
+            text='Other T-shirt', amount_dec=Decimal('12.00'), program=self.other_program,
+        )
+        self.other_option = LineItemOptions.objects.create(
+            lineitem_type=self.other_item, description='Medium',
+        )
+        self.other_transfer = Transfer.objects.create(
+            user=self.students[0], line_item=self.other_item, amount_dec=Decimal('12.00'),
+        )
+
+        self.url = '/manage/' + self.program.url + '/lineitems'
+        self.assertTrue(self.client.login(username='lineitemsprogadmin', password='password'))
+
+    def _addedit_data(self, **extra):
+        data = {
+            'command': 'addedit',
+            'text': 'Other T-shirt',
+            'amount_dec': '12.00',
+            'max_quantity': '1',
+            'selection_type': 'single',
+            'options-TOTAL_FORMS': '0',
+            'options-INITIAL_FORMS': '0',
+            'options-MIN_NUM_FORMS': '0',
+            'options-MAX_NUM_FORMS': '1000',
+        }
+        data.update(extra)
+        return data
+
+    def assertOtherItemUnchanged(self):
+        self.other_item.refresh_from_db()
+        self.other_option.refresh_from_db()
+        self.assertEqual(self.other_item.program, self.other_program)
+        self.assertEqual(self.other_item.text, 'Other T-shirt')
+        self.assertEqual(self.other_option.lineitem_type, self.other_item)
+        self.assertEqual(self.other_option.description, 'Medium')
+        self.assertTrue(Transfer.objects.filter(id=self.other_transfer.id).exists())
+
+    def test_edit_other_program_lineitem_rejected(self):
+        response = self.client.get(self.url, {'op': 'edit', 'id': self.other_item.id})
+        self.assertContains(response, 'Invalid or missing Line Item ID.', status_code=500)
+        self.assertNotIn('lineitem', response.context)
+
+    def test_delete_page_other_program_lineitem_rejected(self):
+        response = self.client.get(self.url, {'op': 'delete', 'id': self.other_item.id})
+        self.assertContains(response, 'Invalid or missing Line Item ID.', status_code=500)
+        self.assertNotIn('lineitem', response.context)
+
+    def test_reallyremove_other_program_lineitem_rejected(self):
+        response = self.client.post(self.url, {'command': 'reallyremove', 'id': self.other_item.id})
+        self.assertContains(response, 'Invalid or missing Line Item ID.', status_code=500)
+        self.assertOtherItemUnchanged()
+
+    def test_addedit_other_program_lineitem_rejected(self):
+        response = self.client.post(self.url, self._addedit_data(**{
+            'id_lineitem': self.other_item.id,
+            'text': 'Moved T-shirt',
+            'options-TOTAL_FORMS': '1',
+            'options-INITIAL_FORMS': '1',
+            'options-0-id': self.other_option.id,
+            'options-0-description': 'Changed',
+        }))
+        self.assertContains(response, 'Invalid or missing Line Item ID.', status_code=500)
+        self.assertOtherItemUnchanged()
+        self.assertFalse(self.program.lineitemtype_set.filter(text='Moved T-shirt').exists())
+
+    def test_add_new_lineitem_cannot_take_other_program_option(self):
+        response = self.client.post(self.url, self._addedit_data(**{
+            'text': 'New T-shirt',
+            'options-TOTAL_FORMS': '1',
+            'options-INITIAL_FORMS': '1',
+            'options-0-id': self.other_option.id,
+            'options-0-description': 'Changed',
+        }))
+        self.assertEqual(response.status_code, 200)
+        self.assertOtherItemUnchanged()
+        # The posted id is ignored and the option is saved as a new one
+        new_item = self.program.lineitemtype_set.get(text='New T-shirt')
+        new_options = list(new_item.lineitemoptions_set.all())
+        self.assertEqual(len(new_options), 1)
+        self.assertNotEqual(new_options[0].id, self.other_option.id)
+        self.assertEqual(new_options[0].description, 'Changed')
+
+    def test_scoped_admin_can_edit_and_delete_own_program_lineitem(self):
+        own_item = LineItemType.objects.create(
+            text='Own T-shirt', amount_dec=Decimal('10.00'), program=self.program,
+        )
+        own_option = LineItemOptions.objects.create(lineitem_type=own_item, description='Small')
+
+        response = self.client.get(self.url, {'op': 'edit', 'id': own_item.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['lineitem'].id, own_item.id)
+
+        response = self.client.post(self.url, self._addedit_data(**{
+            'id_lineitem': own_item.id,
+            'text': 'Own T-shirt renamed',
+            'options-TOTAL_FORMS': '2',
+            'options-INITIAL_FORMS': '1',
+            'options-0-id': own_option.id,
+            'options-0-description': 'Small fit',
+            'options-1-description': 'Large',
+        }))
+        self.assertEqual(response.status_code, 200)
+        own_item.refresh_from_db()
+        self.assertEqual(own_item.text, 'Own T-shirt renamed')
+        self.assertEqual(own_item.program, self.program)
+        self.assertEqual(
+            sorted(own_item.lineitemoptions_set.values_list('description', flat=True)),
+            ['Large', 'Small fit'],
+        )
+
+        response = self.client.get(self.url, {'op': 'delete', 'id': own_item.id})
+        self.assertEqual(response.status_code, 200)
+        self.client.post(self.url, {'command': 'reallyremove', 'id': own_item.id})
+        self.assertFalse(LineItemType.objects.filter(id=own_item.id).exists())
+        self.assertOtherItemUnchanged()
+
+    def test_add_new_lineitem_with_options(self):
+        response = self.client.post(self.url, self._addedit_data(**{
+            'text': 'Lunch',
+            'options-TOTAL_FORMS': '2',
+            'options-0-description': 'Veg',
+            'options-1-description': 'Non-veg',
+        }))
+        self.assertEqual(response.status_code, 200)
+        lunch = self.program.lineitemtype_set.get(text='Lunch')
+        self.assertEqual(
+            sorted(lunch.lineitemoptions_set.values_list('description', flat=True)),
+            ['Non-veg', 'Veg'],
+        )
+        self.assertOtherItemUnchanged()

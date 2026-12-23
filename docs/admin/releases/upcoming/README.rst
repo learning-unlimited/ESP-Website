@@ -148,6 +148,18 @@ styling, related fields (first and last name, city/state/ZIP, home and cell
 phone) sit side by side on wider screens and stack on phones, every address
 field has its own label, and fields with errors are highlighted.
 
+Navigation Icons
+================
+
+The "bigpicture" and "droplets" themes now show navigation link icons from
+Bootstrap Icons instead of Glyphicons. When you upgrade, ``manage.py update``
+converts each saved icon to its closest Bootstrap Icon (for example "home"
+becomes "house" and "cog" becomes "gear"). A few Glyphicons have no close match
+(such as the chess pieces); those links show no icon until you choose a new one.
+On the theme setup page, the icon picker now lists Bootstrap Icons with a
+preview, and labels any unmatched icon "(not a Bootstrap Icons name)" so it is
+easy to find and replace.
+
 Collapsible Management Sections
 ===============================
 
@@ -562,6 +574,7 @@ Printables
 Communications Panel and Email
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 - The communications panel now warns before you send to 2,000 or more recipients, to a list without a grade filter, or to parent or emergency contacts, and the preview page can send a test copy to yourself and warns about links to a different program's pages
+- The communications panel now warns you when embedded (pasted) images are removed from an email
 - Added ``{{ program.date }}``, ``{{ program.date_range }}`` and ``{{ program.teacher_reg_deadline }}`` template variables, so templates can be reused across programs
 - Added new student lists for outreach, such as students who started their profile but haven't confirmed registration, students with unfinished financial aid applications, and waitlisted students
 - Username searches now match the whole username (with a new "Regex?" box for regular expressions)
@@ -640,10 +653,11 @@ Development changes
 - Replaced the Vagrant development setup with Docker
 - Switched the test runner to pytest (with pytest-django and pytest-xdist) and fixed the Selenium tests
 - Upgraded Django packages: django-debug-toolbar (1.11.1 -> 5.2.0), django-extensions (1.8.1 -> 4.1), django-filebrowser-no-grappelli (3.8.0 -> 4.0.2), django-form-utils (1.0.3 -> 1.1.0, LU fork), django-formtools (2.1 -> 2.7), django-localflavor (1.1 -> 3.1), django-recaptcha (2.0.6 -> 3.0.0), django-reversion (1.10.0 -> 5.0.2), django-sendgrid-v5 (0.9.0 -> 1.2.4), django-vanilla-views (1.0.4 -> 3.0.0), django-admin-tools (v0.9.4+esp.1) and django-argcache (v0.5.2)
-- Upgraded bleach (6.0.0 -> 6.4.0), docutils (0.12 -> 0.19), flake8 (3.9.2 -> 7.1.1), ipython (7.34.0 -> 8.12.3), Markdown (2.3.1 -> 3.8.1), numpy (1.16.6 -> 1.26.4), pillow (8.3.2 -> 13.0.0), psycopg2 (2.8.6 -> 2.9.9), pycurl (7.19.5.1 -> 7.45.4), py3dns (3.2.1 -> 4.0.2), Pygments (2.10.0 -> 2.20.0), pytz (2015.4 -> 2023.3), selenium (2.44.0 -> 4.x), setuptools (57.5.0 -> 84.1.0), stripe (2.60.0 -> 7.5.0) and werkzeug (3.1.9, now pinned)
+- Upgraded bleach (6.0.0 -> 6.4.0), docutils (0.12 -> 0.23.1), flake8 (3.9.2 -> 7.1.1), ipython (7.34.0 -> 8.12.3), Markdown (2.3.1 -> 3.8.1), numpy (1.16.6 -> 1.26.4), pillow (8.3.2 -> 13.0.0), psycopg2 (2.8.6 -> 2.9.9), pycurl (7.19.5.1 -> 7.45.4), py3dns (3.2.1 -> 4.0.2), Pygments (2.10.0 -> 2.20.0), pytz (2015.4 -> 2023.3), selenium (2.44.0 -> 4.x), setuptools (57.5.0 -> 84.1.0), stripe (2.60.0 -> 7.5.0) and werkzeug (3.1.9, now pinned)
 - Upgraded Knockout.js (2.3.0 -> 3.5.1) and Select2 (3.4.3 -> 4.1.0), and the theme editor's Node packages
 - Added django-phonenumber-field (phone numbers), Faker (seed data), openpyxl (replaces xlwt), pymemcache (replaces pylibmc), pytest, pytest-cov, pytest-django and pytest-xdist
 - Removed raven (Sentry), pyinotify, pylibmc, xlwt, the miniblog app and the unused bundled YUI and jsTree libraries
 - Renamed the ``default_images`` and ``default_styles`` media folders to ``images`` and ``styles``
 - The onsite webapp maps now use a ``GOOGLE_MAPS_EMBED_KEY`` setting in ``local_settings.py``
+- ``manage.py update`` now also flushes the cache before recompiling the theme. Data migrations save through historical models, which don't invalidate cached Tags, so the recompile could otherwise write pre-migration values back.
 - Student and teacher registration main and step templates extend ``program/modules/module_base.html`` (content goes in the ``module_content`` block; the main pages also use ``module_header``), which holds the shared registration layout. The checklist context for the main pages and module pages comes from ``esp.program.modules.checklist.get_checklist_context``, and templates get it from the ``registration_checklist`` template tag. Themes can show the checklist in their own sidebar by adding a ``sidebar_extra`` block to their ``main.html`` and a ``checklist_in_sidebar`` field to their theme settings form, as bigpicture does. The ``progress_mode`` fields of ``StudentClassRegModuleInfo`` and ``ClassRegModuleInfo`` are replaced by a ``show_checklist`` boolean (migration ``0058_show_checklist`` converts existing values), and the unused ``program/modules/progressbar.html``, ``progressbar.css`` and ``images/progress/`` GIFs are removed.
