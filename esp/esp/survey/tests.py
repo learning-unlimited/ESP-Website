@@ -346,6 +346,9 @@ class AnswerMigrationTest(TestCase):
         checkboxes, _ = QuestionType.objects.get_or_create(name='Checkboxes', defaults={'is_countable': True})
         self.checkbox_question = Question.objects.create(
             survey=survey, name='Pick', question_type=checkboxes, _param_values='Option A|Option B|Café', seq=2)
+        favorite, _ = QuestionType.objects.get_or_create(name='Favorite Class')
+        self.favorite_question = Question.objects.create(
+            survey=survey, name='Favorites', question_type=favorite, _param_values='', seq=3)
         self.response = SurveyResponse.objects.create(survey=survey)
 
     def make_answer(self, value, value_type='str', question=None):
@@ -367,10 +370,10 @@ class AnswerMigrationTest(TestCase):
         bytes_list = self.make_answer('+' + self.PY2_BYTES_LIST)
         number = self.make_answer('+I5\n.')
         self.run_migration('0005_answer_migration', 'migrate_answers')
-        self.assertAnswer(text, 'Great class', 'str')
+        self.assertAnswer(text, 'Great class', "<class 'str'>")
         self.assertAnswer(unicode_list, ['Option A', 'Café'], "<class 'list'>")
         self.assertAnswer(bytes_list, ['Option A', 'Option B'], "<class 'list'>")
-        self.assertAnswer(number, '5', 'str')
+        self.assertAnswer(number, '5', "<class 'str'>")
 
     def test_0005_leaves_other_answers_alone(self):
         # Answers saved since Python 3 have a full value_type
@@ -390,6 +393,19 @@ class AnswerMigrationTest(TestCase):
         self.run_migration('0006_repair_pickled_answers', 'repair_answers')
         self.assertAnswer(stripped, ['Option A', 'Café'], "<class 'list'>")
         self.assertAnswer(single, 'Option B', 'str')
+
+    def test_0006_repairs_favorite_class_answers(self):
+        # Favorite Class questions also use checkboxes (one per class ID)
+        stripped = self.make_answer("(lp0\nV12\np1\naV34\np2\na.", question=self.favorite_question)
+        self.run_migration('0006_repair_pickled_answers', 'repair_answers')
+        self.assertAnswer(stripped, ['12', '34'], "<class 'list'>")
+
+    def test_fresh_upgrade_keeps_checkbox_labels_that_parse_as_pickles(self):
+        # 0005 gives converted strings the modern type, so 0006 leaves them alone
+        label = self.make_answer(':(l.', question=self.checkbox_question)
+        self.run_migration('0005_answer_migration', 'migrate_answers')
+        self.run_migration('0006_repair_pickled_answers', 'repair_answers')
+        self.assertAnswer(label, '(l.', "<class 'str'>")
 
     def test_0006_leaves_free_text_that_parses_as_a_pickle(self):
         # Only checkbox questions had pickled answers; other text is never unpickled

@@ -8,8 +8,11 @@ from django.db import migrations
 from django.db.models import Q
 
 LIST_TYPE = "<class 'list'>"
+STR_TYPE = "<class 'str'>"
 # Answers saved since Python 3 have value_type "<class 'str'>" etc.; only
-# answers from before migration 0004 have the default 'str'.
+# answers from before migration 0004 have the default 'str'. Converted answers
+# get the modern type, so migration 0006 can tell them from ones an earlier
+# version of this migration left behind.
 LEGACY_TYPE = 'str'
 NOT_A_PICKLE = object()
 
@@ -48,7 +51,7 @@ def convert_legacy_pickle(answer, text):
         answer.value_type = LIST_TYPE
         answer.value = json.dumps(list(value))
     else:
-        answer.value_type = LEGACY_TYPE
+        answer.value_type = STR_TYPE
         answer.value = '' if value is None else str(value)
     return True
 
@@ -63,7 +66,8 @@ def migrate_answers(apps, schema_editor):
         val = answer.value
         if val.startswith(':'):
             answer.value = val[1:]
-            answer.save(update_fields=['value'])
+            answer.value_type = STR_TYPE
+            answer.save(update_fields=['value', 'value_type'])
         elif convert_legacy_pickle(answer, val[1:]):
             answer.save(update_fields=['value', 'value_type'])
 
