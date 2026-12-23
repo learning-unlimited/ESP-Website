@@ -4,7 +4,7 @@ Pass lock_links=True to show the steps without links, e.g. while registration
 still forces the user through its required modules in order.  Pass the
 checklist's gate and gate_status to describe the lotteries (see
 esp.program.modules.checklist); steps outside their schedule window are never
-links.
+links, and steps after a lottery still holding the user are never shown as done.
 {% endcomment %}
 
 <div class="row">
@@ -40,10 +40,10 @@ links.
 {% else %}
 <a href="#module-{{ module.id }}">
 {% endif %}
-{% if module.isCompleted %}
-    <i class="bi bi-check done-sign" aria-label="Done"></i>
-{% elif module.after_gate.gate_lifts == 'completed' %}
+{% if module.after_gate.gate_lifts == 'completed' %}
     <span class="reg-step-status">If selected</span>
+{% elif module.isCompleted and not module.after_gate %}
+    <i class="bi bi-check done-sign" aria-label="Done"></i>
 {% elif module.after_gate or module.schedule_state == 'upcoming' %}
     <span class="reg-step-status">{% if module.opens_on %}Opens {{ module.opens_on|date:"M j" }}{% else %}Later{% endif %}</span>
 {% elif gate and module.id == gate.id and gate_status == 'waiting' %}

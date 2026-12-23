@@ -55,6 +55,19 @@ from esp.utils.web import render_to_response
 from esp.utils.ids import filter_by_id
 from esp.utils.query_utils import nest_Q
 
+
+def _parse_json_id(value):
+    """Return a JSON int or digit string as an int id, or None (e.g. for 'abc', 1.5 or true)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    # int() also accepts '+12', ' 12 ' and '1_2', so check the characters first.
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        return int(value)
+    return None
+
+
 class StudentRegTwoPhase(ProgramModuleObj):
     doc = """Allows students to set preferences for the class lottery."""
 
@@ -345,13 +358,18 @@ class StudentRegTwoPhase(ProgramModuleObj):
             json_data = json.loads(request.POST['json_data'])
         except ValueError:
             return HttpResponseBadRequest('JSON data mis-formatted.')
-        if not isinstance(json_data.get('interested'), list) or \
+        if not isinstance(json_data, dict) or \
+           not isinstance(json_data.get('interested'), list) or \
            not isinstance(json_data.get('not_interested'), list):
+            return HttpResponseBadRequest('JSON data mis-formatted.')
+        interested = [_parse_json_id(x) for x in json_data['interested']]
+        not_interested = [_parse_json_id(x) for x in json_data['not_interested']]
+        if None in interested or None in not_interested:
             return HttpResponseBadRequest('JSON data mis-formatted.')
 
         # Determine which of the given class ids are valid
         valid_classes = ClassSubject.objects.filter(
-            pk__in=json_data['interested'],
+            pk__in=interested,
             parent_program=prog,
             status__gte=0,
             grade_min__lte=request.user.getGrade(prog),
@@ -375,7 +393,7 @@ class StudentRegTwoPhase(ProgramModuleObj):
         # Expire any matching SSIs that are in 'not_interested'
         to_expire = StudentSubjectInterest.objects.filter(
             user=request.user,
-            subject__pk__in=json_data['not_interested'])
+            subject__pk__in=not_interested)
         to_expire.update(end_date=datetime.datetime.now())
 
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
@@ -429,6 +447,8 @@ class StudentRegTwoPhase(ProgramModuleObj):
             json_data = json.loads(request.POST['json_data'])
         except ValueError:
             return HttpResponseBadRequest('JSON data mis-formatted.')
+        if not isinstance(json_data, dict):
+            return HttpResponseBadRequest('JSON data mis-formatted.')
         try:
             [timeslot_id] = list(json_data.keys())
         except ValueError:
@@ -440,21 +460,25 @@ class StudentRegTwoPhase(ProgramModuleObj):
             Event.objects.all(), timeslot_id, program=prog).first()
         if timeslot is None:
             return HttpResponseBadRequest('JSON data mis-formatted.')
-        # Check every class id before saving anything, so a bad one
+        # Check every rank and class id before saving anything, so a bad one
         # doesn't leave the earlier ranks half-saved.
-        for cls_id in json_data[timeslot_id].values():
-            if cls_id == '':
-                continue
-            try:
-                int(cls_id)
-            except (TypeError, ValueError, OverflowError):
+        valid_ranks = {str(i) for i in range(1, prog.priorityLimit() + 1)}
+        choices = []
+        for rel_index, cls_id in json_data[timeslot_id].items():
+            if rel_index not in valid_ranks:
                 return HttpResponseBadRequest('JSON data mis-formatted.')
+            try:
+                rel = RegistrationType.objects.get(
+                    name='Priority/%s' % rel_index, category='student')
+            except RegistrationType.DoesNotExist:
+                return HttpResponseBadRequest('JSON data mis-formatted.')
+            if cls_id != '':
+                cls_id = _parse_json_id(cls_id)
+                if cls_id is None:
+                    return HttpResponseBadRequest('JSON data mis-formatted.')
+            choices.append((rel, cls_id))
 
-        priorities = json_data[timeslot_id]
-        for rel_index, cls_id in priorities.items():
-            rel_name = 'Priority/%s' % rel_index
-            rel = RegistrationType.objects.get(name=rel_name, category='student')
-
+        for rel, cls_id in choices:
             # Pull up any registrations that exist (including expired ones)
             srs = StudentRegistration.objects.annotate(
                 Min('section__meeting_times__start'))
@@ -470,7 +494,6 @@ class StudentRegTwoPhase(ProgramModuleObj):
                     sr.expire()
                 continue
 
-            cls_id = int(cls_id)
             # Parallel sections: prefer an approved one, then the lowest id.
             sec = ClassSection.objects.annotate(Min('meeting_times__start'))
             sec = sec.filter(parent_class=cls_id,

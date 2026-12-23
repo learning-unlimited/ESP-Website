@@ -52,7 +52,8 @@ class TeacherPreviewModule(ProgramModuleObj):
             "link_title": "Preview Other Classes",
             "module_type": "teach",
             "inline_template": "preview.html",
-            "seq": -10,
+            # After TeacherClassRegModule, so "Manage Your Classes" shows first on the main page
+            "seq": 20,
             "choosable": 1,
             }
 
