@@ -10,7 +10,9 @@ import tempfile
 import unittest.mock as mock
 
 from django.conf import settings
+from django.core.management import call_command
 from django.core.exceptions import SuspiciousFileOperation
+from django.template.loader import render_to_string
 from django.urls import reverse
 
 from esp.users.models import ESPUser
@@ -70,6 +72,22 @@ class ThemesTest(TestCase):
             self.assertEqual(response.status_code, 200)
 
         self.client.logout()
+
+    def test_no_theme_page_has_admin_toolbar(self):
+        """With no theme loaded, pages still include the admin toolbar."""
+        Tag.unSetTag('current_theme_name')
+        self.client.login(username=self.admin.username, password='password')
+        content = str(self.client.get('/').content, encoding='UTF-8')
+        self.assertIn('id="adminbar"', content)
+        self.assertIn('/media/scripts/admin_bar.js', content)
+
+    def test_admin_toolbar_escapes_program_names_for_javascript(self):
+        """A trailing backslash or a quote in a program name can't break the toolbar's script."""
+        program = mock.Mock(niceName='Splash "2027" \\', getUrlBase='splash/2027')
+        program.hasModule.return_value = False
+        html = render_to_string('elements/admin_toolbar.html',
+                                {'current_programs': [program], 'theme': {}})
+        self.assertIn('name: "Splash \\u00222027\\u0022 \\u005C",', html)
 
     def testSelector(self):
         """ Check that theme selector functionality is working. """
@@ -508,6 +526,91 @@ class ScssPipelineTest(TestCase):
         self.assertIn('.card', css, 'Missing .card — BS5 not compiling')
         self.assertIn('.bi', css, 'Missing .bi — Bootstrap Icons not included')
         self.assertNotIn('.glyphicon', css, '.glyphicon present — BS3 leaked into BS5 output')
+
+    def _read_compiled_css(self):
+        with open(self.css_filename) as f:
+            return f.read()
+
+    def test_compile_default_css_produces_bs5_markers(self):
+        """compile_default_css() builds stock Bootstrap 5 without any theme."""
+        self.tc.compile_default_css()
+        css = self._read_compiled_css()
+        self.assertIn('.navbar-toggler', css, 'Missing .navbar-toggler — BS5 not compiling')
+        self.assertIn('.card', css, 'Missing .card — BS5 not compiling')
+        self.assertIn('.bi', css, 'Missing .bi — Bootstrap Icons not included')
+
+    def test_clear_theme_leaves_default_stylesheet(self):
+        """clear_theme() replaces the compiled CSS with stock Bootstrap rather than deleting it."""
+        #   A scratch MEDIA_ROOT, so clear_theme() can't delete real theme media
+        #   or race other test workers.
+        tmp_media = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp_media, 'styles'))
+        self.addCleanup(shutil.rmtree, tmp_media, ignore_errors=True)
+        self.addCleanup(setattr, settings, 'MEDIA_ROOT', settings.MEDIA_ROOT)
+        settings.MEDIA_ROOT = tmp_media
+        tc = ThemeController()
+        tc.clear_theme()
+        with open(tc.css_filename) as f:
+            self.assertIn('.card', f.read())
+        #   getTag() falls back to a default, so check that a version was stored
+        self.assertTrue(Tag.objects.filter(key='current_theme_version').exists())
+
+    def test_recompile_theme_without_theme_compiles_default_stylesheet(self):
+        """recompile_theme() on a site with no theme compiles stock Bootstrap instead of failing."""
+        Tag.unSetTag('current_theme_name')
+        self.tc.recompile_theme()
+        self.assertIn('.card', self._read_compiled_css())
+
+    def _scratch_css_filename(self):
+        """Point MEDIA_ROOT at a temporary directory and return its stylesheet path."""
+        tmp_media = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp_media, 'styles'))
+        self.addCleanup(shutil.rmtree, tmp_media, ignore_errors=True)
+        self.addCleanup(setattr, settings, 'MEDIA_ROOT', settings.MEDIA_ROOT)
+        settings.MEDIA_ROOT = tmp_media
+        return ThemeController().css_filename
+
+    def test_clear_theme_keeps_backup_info_when_default_compile_fails(self):
+        """A failed stock compile still returns the kept files, so a theme switch can restore them."""
+        css_filename = self._scratch_css_filename()
+        kept = os.path.join(settings.MEDIA_ROOT, 'images', 'theme', 'header.png')
+        os.makedirs(os.path.dirname(kept))
+        with open(kept, 'w') as f:
+            f.write('header')
+        with open(css_filename, 'w') as f:
+            f.write('/* old theme */')
+        with mock.patch.object(ThemeController, 'compile_default_css', side_effect=RuntimeError('sass failed')), \
+                self.assertLogs('esp.themes.controllers', 'ERROR'):
+            backup_info = ThemeController().clear_theme(keep_files=['images/theme/header.png'])
+        self.assertEqual([name for name, _ in backup_info], ['images/theme/header.png'])
+        self.addCleanup(lambda: [os.remove(path) for _, path in backup_info if os.path.exists(path)])
+        self.assertFalse(os.path.exists(css_filename))
+
+    def test_ensure_theme_css_creates_default_stylesheet_without_theme(self):
+        css_filename = self._scratch_css_filename()
+        Tag.unSetTag('current_theme_name')
+        call_command('ensure_theme_css')
+        with open(css_filename) as f:
+            self.assertIn('.card', f.read())
+
+    def test_ensure_theme_css_does_not_reload_selected_theme(self):
+        """A missing stylesheet for a selected theme is reported, not rebuilt."""
+        css_filename = self._scratch_css_filename()
+        Tag.setTag('current_theme_name', value='barebones')
+        self.addCleanup(Tag.unSetTag, 'current_theme_name')
+        with mock.patch.object(ThemeController, 'clear_theme') as clear_theme, \
+                self.assertLogs('esp.themes.management.commands.ensure_theme_css', 'WARNING'):
+            call_command('ensure_theme_css')
+        clear_theme.assert_not_called()
+        self.assertFalse(os.path.exists(css_filename))
+
+    def test_ensure_theme_css_leaves_existing_stylesheet(self):
+        css_filename = self._scratch_css_filename()
+        with open(css_filename, 'w') as f:
+            f.write('/* existing */')
+        call_command('ensure_theme_css')
+        with open(css_filename) as f:
+            self.assertEqual(f.read(), '/* existing */')
 
     def test_get_variable_defaults_roundtrip(self):
         """get_variable_defaults() compiles and returns a non-empty dict for every theme."""
