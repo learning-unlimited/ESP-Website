@@ -325,13 +325,14 @@ class TeacherEventsModule(ProgramModuleObj):
         signed_up, cancelled = [], []
         with transaction.atomic():
             # Lock the teacher, then the event (and, when signing up, the events of the teacher's other
-            # sign-ups of its type, which it may replace) in ID order, so overlapping requests (a double
-            # click, or two teachers taking one interview slot) are handled one at a time and can't deadlock
+            # sign-ups in this program, any of which it may replace once its type is checked under the lock)
+            # in ID order, so overlapping requests (a double click, or two teachers taking one interview slot)
+            # are handled one at a time and can't deadlock
             ESPUser.objects.select_for_update().get(pk=user.pk)
             others = set()
             if action == 'signup':
                 others = set(UserAvailability.objects.filter(
-                    user=user, event__program=prog, event__event_type_id=event.event_type_id,
+                    user=user, event__program=prog,
                 ).exclude(event=event).values_list('event_id', flat=True))
             locked = {e.id: e for e in Event.objects.select_for_update(of=('self',)).select_related('event_type').filter(
                 pk__in=others | {event.pk}).order_by('pk')}

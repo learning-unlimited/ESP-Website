@@ -848,6 +848,18 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         emailed = bool([m for m in self._teacher_emails() if 'Cancelled' in m.subject])
         self.assertNotEqual(kept, emailed)
 
+    def test_event_action_replaces_signup_moved_into_its_type_while_waiting(self):
+        """A sign-up whose event an admin changes to the new event's type while the request waits is replaced too."""
+        other = self._future_event(self.interview_type, 4, 'Interview slot 9')
+        UserAvailability.objects.create(user=self.teacher, event=other, role=self.teacher_group)
+        mail.outbox = []
+        retype = lambda: Event.objects.filter(pk=other.pk).update(event_type=self.training_type)
+        with self._while_locking_events(retype):
+            response = self._act(self.training_event, 'signup')
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(UserAvailability.objects.filter(user=self.teacher, event=other).exists())
+        self.assertEqual(len([m for m in self._teacher_emails() if 'Cancelled' in m.subject]), 1)
+
     # A teacher who already went to a training (now in the past) changes their interview.
 
     def _sign_up_for_past_training(self):
