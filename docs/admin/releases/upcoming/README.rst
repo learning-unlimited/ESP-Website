@@ -456,6 +456,7 @@ Teacher Registration
 - Fixed the application review pages for teachers and admins, which crashed in some cases, and students who are both enrolled and accepted are no longer listed twice on the admin page
 - The "Not a Teacher!" page now puts a space between the organization name and "teacher"
 - Fixed the missing bottom border on the application question creation page
+- On the admissions dashboard, teachers can now only see and update approved applications for their own classes, and program administrators can no longer open or update another program's applications there. Saving also now finishes properly, and shows an error if some changes weren't saved
 
 Volunteers
 ~~~~~~~~~~
