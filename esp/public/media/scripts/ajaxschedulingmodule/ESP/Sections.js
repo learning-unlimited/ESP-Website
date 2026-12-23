@@ -963,8 +963,6 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         }
 
         var override = this.matrix.sectionInfoPanel.override;
-        var changelogFetcher = this.matrix.scheduler.changelogFetcher;
-        var changelogIndexBeforeSwap = changelogFetcher.last_applied_index;
         // Make local changes (asynchronously)
         this.swapSectionsLocal(new_assignments1, new_assignments2);
         
@@ -979,12 +977,8 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             // If there's an error, locally reschedule the sections in their old locations
             function(msg) {
                 this.swapSectionsLocal(old_assignments1, old_assignments2);
-                // Another admin's change may have been committed while this swap
-                // was pending (and may already have been applied, then undone by
-                // the restore above), so replay the changelog from before the swap.
-                changelogFetcher.last_applied_index = Math.min(
-                    changelogFetcher.last_applied_index, changelogIndexBeforeSwap);
-                changelogFetcher.getChanges();
+                // Fetch any change another admin committed while this swap was pending
+                this.matrix.scheduler.changelogFetcher.getChanges();
                 this.matrix.messagePanel.addMessage("Error: " + msg, "error");
                 console.log(msg);
             }.bind(this)
