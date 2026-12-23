@@ -222,7 +222,7 @@ Class flags have several new options:
 
 - **Teacher-visible flags.** On the class categories and flags page, each flag type has new "show to teacher" and "notify teacher by email" options. Flags of a visible type appear on the teacher's class status page and in the class's details in their class list, and if email notification is on, the class's teachers are emailed when such a flag is added.
 - **Resolving flags.** Flags can now be marked as resolved instead of being deleted. Resolved flags stay on the class (with who resolved them and when) but are shown dimmed to admins, are left out of flag counts and the AJAX scheduler, and can be included or excluded in class searches. Resolved flags can be unresolved later. (Teachers still see resolved flags of a visible type.)
-- **Auto-flag rules.** After running a class search, the new "Create Auto-Flag Rule" button saves the search as a rule that adds a chosen flag to any class that matches it whenever a class is created or edited. A checkbox also applies the flag right away to existing classes that match. Existing rules can be viewed or deleted in the Django admin.
+- **Adding flags in bulk.** After running a class search, the new "Add Flag to All" button opens a popup. It lets you add a flag to all of the classes currently matching your search, create an auto-flag rule that adds the flag to any class matching your search whenever it is saved in the future, or both. Classes that already have the flag are skipped, and a message after saving reports how many classes were flagged. If the flag type is set to email teachers and an email can't be sent, a warning lists those classes so you can let their teachers know yourself. Existing auto-flag rules can be viewed or deleted in the Django admin.
 
 Batch Class Registration
 ========================
@@ -304,6 +304,7 @@ Themes
 
 - Navigation bar entries with no text no longer show up as empty bullet points
 - The admin toolbar box now starts below the barebones theme's navigation bar instead of covering it
+- Sites with no theme selected now show administrators the Admin Toolbar (user search and admin links), as themed sites do
 
 Scheduling
 ~~~~~~~~~~
@@ -515,6 +516,8 @@ Surveys
 - Survey questions are now checked more carefully when building a survey
 - On the survey management page, buttons that need surveys are greyed out when the program has none, and the question preview works again
 - Fixed errors on the survey results pages for answers saved before the upgrade to Python 3
+- The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing
+- Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL
 
 Accounting and Payments
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -660,4 +663,6 @@ Development changes
 - Renamed the ``default_images`` and ``default_styles`` media folders to ``images`` and ``styles``
 - The onsite webapp maps now use a ``GOOGLE_MAPS_EMBED_KEY`` setting in ``local_settings.py``
 - ``manage.py update`` now also flushes the cache before recompiling the theme. Data migrations save through historical models, which don't invalidate cached Tags, so the recompile could otherwise write pre-migration values back.
+- When no theme is loaded, ``theme_compiled.css`` now holds stock Bootstrap 5 instead of being missing. ``manage.py recompile_theme`` compiles it with the new ``compile_default_css()``; ``manage.py update`` runs that command, the Docker entrypoint runs the new ``manage.py ensure_theme_css`` (which creates the file only for a site with no theme, and logs a warning instead of reloading a selected theme whose stylesheet is missing), and ``ThemeController.clear_theme()`` now writes the file instead of deleting it. Sites with no theme that are not run with Docker must run ``manage.py update`` (or ``manage.py recompile_theme``) once after upgrading; until then their pages are unstyled. ``recompile_theme`` and ``ensure_theme_css`` (and so ``manage.py update`` and the Docker entrypoint) and the theme pages skip sites with ``LOCAL_THEME = True``, which manage their own stylesheet; only a direct call to ``clear_theme()`` would still overwrite their ``theme_compiled.css``. Such a site that has no theme, uses the default templates and has no ``theme_compiled.css`` can create the file by running ``from esp.themes.controllers import ThemeController; ThemeController().compile_default_css()`` in ``manage.py shell``. That command overwrites an existing ``theme_compiled.css``, so do not run it on a site that maintains its own.
+- Removed the leftover Bootstrap 2 files from ``esp/public/media/theme_editor/`` (``bootstrap_initial.css``, the BS2 ``js/`` plugins and tests, glyphicon sprites in ``img/``, and the BS2 ``Makefile``, ``README.md``, ``LICENSE`` and ``.travis.yml``).
 - Student and teacher registration main and step templates extend ``program/modules/module_base.html`` (content goes in the ``module_content`` block; the main pages also use ``module_header``), which holds the shared registration layout. The checklist context for the main pages and module pages comes from ``esp.program.modules.checklist.get_checklist_context``, and templates get it from the ``registration_checklist`` template tag. Themes can show the checklist in their own sidebar by adding a ``sidebar_extra`` block to their ``main.html`` and a ``checklist_in_sidebar`` field to their theme settings form, as bigpicture does. The ``progress_mode`` fields of ``StudentClassRegModuleInfo`` and ``ClassRegModuleInfo`` are replaced by a ``show_checklist`` boolean (migration ``0058_show_checklist`` converts existing values), and the unused ``program/modules/progressbar.html``, ``progressbar.css`` and ``images/progress/`` GIFs are removed.
