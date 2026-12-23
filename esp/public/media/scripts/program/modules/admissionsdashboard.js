@@ -361,7 +361,7 @@ function save_changes() {
         data.updated.forEach(function (app_id) {
             delete pending_changes[app_id];
         });
-        if ($a.isEmptyObject(pending_changes)) {
+        if ($j.isEmptyObject(pending_changes)) {
             $j('#save-button').prop('disabled', true).text('Saved');
         }
         else {

@@ -219,7 +219,7 @@ Bug Fixes
 - The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing.
 - Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL.
 - The comm panel now warns you when embedded (pasted) images are removed from an email.
-- On the admissions dashboard, teachers can now only see and update approved applications for their own classes. Previously they could reach unapproved ones through the ``/manage/`` page or a direct link. Program administrators can also no longer open or update another program's applications there.
+- On the admissions dashboard, teachers can now only see and update approved applications for their own classes. Previously they could reach unapproved ones through the ``/manage/`` page or a direct link. Program administrators can also no longer open or update another program's applications there. Saving also now finishes properly, and shows an error if some changes weren't saved.
 
 Developer Notes
 ===============
