@@ -69,6 +69,13 @@ class ThemeEditorContrastWarningTest(SeleniumTestCase):
             "return $j('#contrast-summary').prop('hidden') ? '' : $j('#contrast-summary').text();"
         )
         self.assertIn('Text on Content Background', summary)
+        #   Each summary item opens the field's section.
+        section = self.selenium.execute_script(
+            "return $j('#theme_editor_accordion input.color[name=textColor]').closest('.collapse')[0];"
+        )
+        self.assertNotIn('show', section.get_attribute('class'))
+        self.selenium.find_element(By.CSS_SELECTOR, '#contrast-summary li a').click()
+        WebDriverWait(self.selenium, 10).until(lambda d: 'show' in section.get_attribute('class'))
         self.selenium.execute_script(
             "$j('#theme_editor_accordion input.color[name=textColor]').siblings('.reset-color').click();"
         )

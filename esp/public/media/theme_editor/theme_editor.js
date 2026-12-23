@@ -265,9 +265,24 @@ function updateContrastWarnings() {
             : (a.field.compareDocumentPosition(b.field) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
     });
     $j.each(failures, function (i, failure) {
-        $j('<li></li>').text(failure.text).appendTo($summaryList);
+        $j('<a></a>').attr('href', '#' + failure.field.id).text(failure.text)
+            .appendTo($j('<li></li>').appendTo($summaryList));
     });
     $j('#contrast-summary').prop('hidden', failures.length === 0);
+}
+
+//  Opens the editor section holding a field and scrolls the field into view.
+function showContrastField(field) {
+    var section = $j(field).closest('.collapse')[0];
+    var scroll = function () {
+        $j(field).closest('.control-group')[0].scrollIntoView({block: 'center'});
+    };
+    if (!section || section.classList.contains('show')) {
+        scroll();
+        return;
+    }
+    section.addEventListener('shown.bs.collapse', scroll, {once: true});
+    bootstrap.Collapse.getOrCreateInstance(section, {toggle: false}).show();
 }
 
 $j(document).ready(function(){
@@ -278,6 +293,10 @@ $j(document).ready(function(){
     updateContrastWarnings();
     $j(document).on('move.spectrum change hide.spectrum', '#theme_editor_accordion input.color',
                     updateContrastWarnings);
+    $j('#contrast-summary').on('click', 'a', function (e) {
+        e.preventDefault();
+        showContrastField(document.getElementById(this.hash.slice(1)));
+    });
     $j(".length, .text").each(function(){
         var el = $j(this)
         var default_val = el.data("default");
