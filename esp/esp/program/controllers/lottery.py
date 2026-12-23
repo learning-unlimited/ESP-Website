@@ -1037,6 +1037,11 @@ class LotteryAssignmentController(object):
             self.student_sections = self.student_sections[keep]
             self.student_ids = self.student_ids[keep]
 
+        # The data comes back from the page, so refuse sections of other programs before anything is saved
+        program_sections = set(ClassSection.objects.filter(parent_class__parent_program=self.program).values_list('id', flat=True))
+        if not set(self.section_ids.tolist()) <= program_sections:
+            raise LotteryException("These schedules include class sections that aren't in this program, so they weren't saved.")
+
     def clear_mailman_list(self, list_name):
         contents = list_contents(list_name)
         for address in contents:
