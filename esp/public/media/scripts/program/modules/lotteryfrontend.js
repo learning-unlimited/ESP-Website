@@ -101,9 +101,14 @@ $j(document).ready(function() {
 			url: "/manage/" + program_url_base + "/lottery_save",
 			type: "post",
 			data: post_data,
-			success: function() {
+			success: function(data) {
 				clearInterval(lottery_progress_interval);
-				$j('#lotteryStats').html("The student schedules have been saved successfully!");
+				var result = data['response'][0];
+				if (result['success'] === 'yes') {
+					$j('#lotteryStats').html("The student schedules have been saved successfully!");
+				} else {
+					$j('#lotteryStats').text("The student schedules were not saved: " + (result['error_msg'] || result['error']));
+				}
 			},
 			error: lotteryErrorHandler,
 			dataType: 'json'
