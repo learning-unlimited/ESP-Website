@@ -123,6 +123,9 @@ def temp_user(username, role, first='Release', last='Check'):
     try:
         yield user
     finally:
+        from esp.accounting.models import Transfer
+        # A fee's paid_in link protects the payment it points to, which would stop the user's delete
+        Transfer.objects.filter(user=user).update(paid_in=None)
         ESPUser.objects.filter(id=user.id).delete()
         flush_cache()
 
