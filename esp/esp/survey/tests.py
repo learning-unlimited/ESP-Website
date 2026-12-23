@@ -343,10 +343,13 @@ class AnswerMigrationTest(TestCase):
         question_type = QuestionType.objects.create(name='Free', _param_names='')
         self.question = Question.objects.create(
             survey=survey, name='Q', question_type=question_type, _param_values='', seq=1)
+        checkboxes, _ = QuestionType.objects.get_or_create(name='Checkboxes', defaults={'is_countable': True})
+        self.checkbox_question = Question.objects.create(
+            survey=survey, name='Pick', question_type=checkboxes, _param_values='Option A|Option B|Café', seq=2)
         self.response = SurveyResponse.objects.create(survey=survey)
 
-    def make_answer(self, value, value_type='str'):
-        return Answer.objects.create(survey_response=self.response, question=self.question,
+    def make_answer(self, value, value_type='str', question=None):
+        return Answer.objects.create(survey_response=self.response, question=question or self.question,
                                      value=value, value_type=value_type)
 
     def run_migration(self, name, function):
@@ -382,10 +385,20 @@ class AnswerMigrationTest(TestCase):
         self.assertAnswer(no_code, "+cos\nsystem\n(S'true'\ntR.", 'str')
 
     def test_0006_repairs_answers_the_old_0005_left_as_pickles(self):
-        stripped = self.make_answer(self.PY2_UNICODE_LIST)
-        text = self.make_answer('Fine.\nThanks.')
+        stripped = self.make_answer(self.PY2_UNICODE_LIST, question=self.checkbox_question)
+        single = self.make_answer('Option B', question=self.checkbox_question)
         self.run_migration('0006_repair_pickled_answers', 'repair_answers')
         self.assertAnswer(stripped, ['Option A', 'Café'], "<class 'list'>")
+        self.assertAnswer(single, 'Option B', 'str')
+
+    def test_0006_leaves_free_text_that_parses_as_a_pickle(self):
+        # Only checkbox questions had pickled answers; other text is never unpickled
+        number = self.make_answer('I5\n.')
+        list_like = self.make_answer(self.PY2_UNICODE_LIST)
+        text = self.make_answer('Fine.\nThanks.')
+        self.run_migration('0006_repair_pickled_answers', 'repair_answers')
+        self.assertAnswer(number, 'I5\n.', 'str')
+        self.assertAnswer(list_like, self.PY2_UNICODE_LIST, 'str')
         self.assertAnswer(text, 'Fine.\nThanks.', 'str')
 
 
