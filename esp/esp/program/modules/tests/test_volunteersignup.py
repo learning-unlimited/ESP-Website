@@ -327,12 +327,33 @@ class VolunteerSignupTestCase(TestCase):
             timeslot=same_start,
             num_volunteers=2,
         )
+        self.assertEqual(self._grid_cells(), {
+            self.event.id: self.volunteer_request.id,
+            same_start.id: same_start_request.id,
+        })
+        Tag.setTag('availability_group_timeslots', value='True')
+        self.assertEqual(self._grid_cells(), {
+            self.event.id: self.volunteer_request.id,
+            same_start.id: same_start_request.id,
+        })
+
+    def test_grouped_grid_leaves_out_shifts_whose_request_was_deleted(self):
+        same_start = Event.objects.create(
+            program=self.program,
+            start=self.event.start,
+            end=self.event.start + timedelta(hours=1),
+            event_type=self.volunteer_event_type,
+            short_description='Check-in',
+            description='Check-in desk',
+        )
+        VolunteerRequest.objects.create(program=self.program, timeslot=same_start, num_volunteers=2).delete()
+        Tag.setTag('availability_group_timeslots', value='True')
+        self.assertEqual(self._grid_cells(), {self.event.id: self.volunteer_request.id})
+
+    def _grid_cells(self):
+        """The signup grid's cells, as {event id: volunteer request id}."""
         request = RequestFactory().get('/volunteer/VolunteerTest/Main/signup')
         request.user = AnonymousUser()
         with patch('esp.program.modules.handlers.volunteersignup.render_to_response') as render:
             VolunteerSignup.signupForm(request, 'volunteer', 'VolunteerTest', 'Main', self.program, None)
-        cells = {cell['slot'].id: cell['id'] for group in render.call_args[0][2]['groups'] for cell in group}
-        self.assertEqual(cells, {
-            self.event.id: self.volunteer_request.id,
-            same_start.id: same_start_request.id,
-        })
+        return {cell['slot'].id: cell['id'] for group in render.call_args[0][2]['groups'] for cell in group}

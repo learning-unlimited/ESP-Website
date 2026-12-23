@@ -117,7 +117,9 @@ class VolunteerSignup(ProgramModuleObj, CoreModule):
         if not Tag.getBooleanTag('availability_group_timeslots'):
             time_groups = [list(time_options)]
         else:
-            time_groups = prog.getTimeGroups(types = ["Volunteer"])
+            # Deleting a request leaves its event, so keep only the shifts that still have one
+            time_groups = [[t for t in group if t.id in time_options_dict] for group in prog.getTimeGroups(types = ["Volunteer"])]
+            time_groups = [group for group in time_groups if group]
 
         context['groups'] = [[{'slot': t, 'id': time_options_dict[t.id].id} for t in group] for group in time_groups]
 
