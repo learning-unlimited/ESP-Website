@@ -1,12 +1,14 @@
 import datetime
 import urllib.parse
 
+from django.template import Context, Template
 from django.template.loader import render_to_string
 from django.test import override_settings
 
 from esp.cal.models import Event, EventType
 from esp.program.class_status import ClassStatus
 from esp.program.models import ClassSection
+from esp.program.templatetags.class_render_row import render_class_teacher_list_row
 from esp.program.tests import ProgramFrameworkTest
 from esp.resources.models import Resource
 
@@ -259,3 +261,43 @@ class GoogleCalendarUrlTest(ProgramFrameworkTest):
         self.assertIn(f'Section {self.section.index()} Attendance', html)
         self.assertNotIn('Add to Google Calendar', html)
         self.assertNotIn('www.google.com/calendar/event', html)
+
+    @override_settings(TIME_ZONE='America/New_York')
+    def test_render_class_teacher_list_row_invalidates_on_meeting_times_m2m(self):
+        cf = render_class_teacher_list_row.cached_function
+        kwargs = {
+            'cls': self.subject,
+            'can_req_cancel': False,
+            'survey_results': False,
+            'user': self.teachers[0],
+            'can_view_schedule': True,
+        }
+        tpl = Template(
+            '{% load class_render_row %}'
+            '{% render_class_teacher_list_row cls False False user True %}'
+        )
+        ctx = Context({'cls': self.subject, 'user': self.teachers[0]})
+
+        initial_html = tpl.render(ctx)
+        self.assertNotIn('Add to Google Calendar', initial_html)
+        self.assertIsNotNone(cf(**kwargs, cache_only=True))
+
+        event1 = self._make_event(
+            datetime.datetime(2026, 7, 11, 10, 0),
+            datetime.datetime(2026, 7, 11, 11, 0),
+        )
+        self.section.meeting_times.add(event1)
+        self.assertIsNone(cf(**kwargs, cache_only=True))
+        html1 = tpl.render(ctx)
+        self.assertIn('dates=20260711T140000Z%2F20260711T150000Z', html1)
+
+        event2 = self._make_event(
+            datetime.datetime(2026, 7, 18, 13, 0),
+            datetime.datetime(2026, 7, 18, 14, 30),
+        )
+        self.section.meeting_times.clear()
+        self.section.meeting_times.add(event2)
+        self.assertIsNone(cf(**kwargs, cache_only=True))
+        html2 = tpl.render(ctx)
+        self.assertIn('dates=20260718T170000Z%2F20260718T183000Z', html2)
+        self.assertNotIn('dates=20260711T140000Z%2F20260711T150000Z', html2)
