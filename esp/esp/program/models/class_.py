@@ -35,6 +35,8 @@ Learning Unlimited, Inc.
 import datetime
 from datetime import timedelta
 import time
+import urllib.parse
+import zoneinfo
 from collections import defaultdict
 import logging
 logger = logging.getLogger(__name__)
@@ -1387,6 +1389,43 @@ class ClassSection(models.Model):
 
     def time_blocks(self):
         return self.friendly_times(raw=True)
+
+    def google_calendar_urls(self):
+        """Return (event_block, url) pairs for each collapsed meeting block."""
+        blocks = self.time_blocks()
+        if not blocks:
+            return []
+
+        local_tz = zoneinfo.ZoneInfo(settings.TIME_ZONE)
+
+        def _format_utc(dt):
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=local_tz)
+            return dt.astimezone(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+
+        params = {
+            'action': 'TEMPLATE',
+            'text': f'{self.parent_program.niceName()}: {self.parent_class.title}',
+        }
+        rooms = self.prettyrooms()
+        if rooms:
+            params['location'] = ', '.join(rooms)
+        details = (self.parent_class.class_info or '').strip()
+        if details:
+            if len(details) > 1000:
+                details = details[:997] + '...'
+            params['details'] = details
+
+        return [
+            (
+                block,
+                'https://www.google.com/calendar/event?'
+                + urllib.parse.urlencode(
+                    dict(params, dates=f'{_format_utc(block.start)}/{_format_utc(block.end)}')
+                ),
+            )
+            for block in blocks
+        ]
 
     @cache_function
     def friendly_times(self, raw=False, include_date=False):
