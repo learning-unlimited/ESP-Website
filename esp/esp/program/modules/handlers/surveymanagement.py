@@ -89,7 +89,11 @@ class SurveyManagement(ProgramModuleObj):
                 context['open_section'] = 'survey'
                 survey = None
                 surveys = Survey.objects.filter(id = id)
-                if request.POST and not op:
+                if op != "import":
+                    # Importing copies a survey from any program; everything else acts on this program's surveys
+                    surveys = surveys.filter(program = prog)
+                # An id from another program matches nothing here and is ignored, not saved as a new survey
+                if request.POST and not op and (len(surveys) == 1 or not id):
                     if len(surveys) == 1:
                         # submitted question form to edit an existing question
                         form = SurveyForm(request.POST, instance = surveys[0])
@@ -141,8 +145,9 @@ class SurveyManagement(ProgramModuleObj):
             elif obj == "question":
                 context['open_section'] = 'question'
                 question = None
-                questions = Question.objects.filter(id = id)
-                if request.POST and not op:
+                questions = Question.objects.filter(id = id, survey__program = prog)
+                # An id from another program matches nothing here and is ignored, not saved as a new question
+                if request.POST and not op and (len(questions) == 1 or not id):
                     if len(questions) == 1:
                         # submitted question form to edit an existing question
                         form = QuestionForm(request.POST, instance = questions[0], cur_prog = prog)
