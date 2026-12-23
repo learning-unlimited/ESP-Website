@@ -1392,9 +1392,22 @@ class ClassSection(models.Model):
 
     def google_calendar_urls(self):
         """Return (event_block, url) pairs for each collapsed meeting block."""
-        blocks = self.time_blocks()
-        if not blocks:
+        events = sorted(self.get_meeting_times(), key=lambda e: (e.start, e.end))
+        if not events:
             return []
+
+        tol = datetime.timedelta(minutes=15)
+        merged = []
+        for event in events:
+            if merged and merged[-1][1] + tol >= event.start:
+                merged[-1][1] = max(merged[-1][1], event.end)
+                merged[-1][2].append(event.id)
+            else:
+                merged.append([event.start, event.end, [event.id]])
+
+        rooms_by_event = defaultdict(list)
+        for assignment in self.classroomassignments().select_related('resource').order_by('resource__id'):
+            rooms_by_event[assignment.resource.event_id].append(assignment.resource.name)
 
         local_tz = zoneinfo.ZoneInfo(settings.TIME_ZONE)
 
@@ -1403,29 +1416,34 @@ class ClassSection(models.Model):
                 dt = dt.replace(tzinfo=local_tz)
             return dt.astimezone(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
 
-        params = {
+        base_params = {
             'action': 'TEMPLATE',
             'text': f'{self.parent_program.niceName()}: {self.parent_class.title}',
         }
-        rooms = self.prettyrooms()
-        if rooms:
-            params['location'] = ', '.join(rooms)
         details = (self.parent_class.class_info or '').strip()
         if details:
             if len(details) > 1000:
                 details = details[:997] + '...'
-            params['details'] = details
+            base_params['details'] = details
 
-        return [
-            (
-                block,
-                'https://www.google.com/calendar/event?'
-                + urllib.parse.urlencode(
-                    dict(params, dates=f'{_format_utc(block.start)}/{_format_utc(block.end)}')
-                ),
+        results = []
+        for start, end, event_ids in merged:
+            block_params = dict(
+                base_params,
+                dates=f'{_format_utc(start)}/{_format_utc(end)}',
             )
-            for block in blocks
-        ]
+            rooms = list(dict.fromkeys(
+                name
+                for event_id in event_ids
+                for name in rooms_by_event.get(event_id, ())
+            ))
+            if rooms:
+                block_params['location'] = ', '.join(rooms)
+            results.append((
+                Event(start=start, end=end),
+                'https://www.google.com/calendar/event?' + urllib.parse.urlencode(block_params),
+            ))
+        return results
 
     @cache_function
     def friendly_times(self, raw=False, include_date=False):

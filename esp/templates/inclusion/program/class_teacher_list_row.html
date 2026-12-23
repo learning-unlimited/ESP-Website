@@ -96,17 +96,19 @@
                         {% if sec.meeting_times.count > 0 and can_view_schedule %}
                             <li><a class="dropdown-item" href="/teach/{{ program.getUrlBase }}/section_attendance/{{ sec.id }}"
                             title="Take attendance for section {{ sec.index }}" target="_blank">Section {{ sec.index }} Attendance</a></li>
-                            {% with gcal_urls=sec.google_calendar_urls %}
-                                {% if gcal_urls|length == 1 %}
-                                    <li><a class="dropdown-item" href="{{ gcal_urls.0.1 }}"
-                                    title="Add section {{ sec.index }} to Google Calendar" target="_blank" rel="noopener noreferrer">Add to Google Calendar</a></li>
-                                {% else %}
-                                    {% for block, gcal_url in gcal_urls %}
-                                        <li><a class="dropdown-item" href="{{ gcal_url }}"
-                                        title="Add {{ block.pretty_time_with_date }} to Google Calendar" target="_blank" rel="noopener noreferrer">Add to Google Calendar ({{ block.pretty_time_with_date }})</a></li>
-                                    {% endfor %}
-                                {% endif %}
-                            {% endwith %}
+                            {% if not sec.isCancelled %}
+                                {% with gcal_urls=sec.google_calendar_urls %}
+                                    {% if gcal_urls|length == 1 %}
+                                        <li><a class="dropdown-item" href="{{ gcal_urls.0.1 }}"
+                                        title="Add section {{ sec.index }} to Google Calendar" target="_blank" rel="noopener noreferrer">Add to Google Calendar</a></li>
+                                    {% else %}
+                                        {% for block, gcal_url in gcal_urls %}
+                                            <li><a class="dropdown-item" href="{{ gcal_url }}"
+                                            title="Add {{ block.pretty_time_with_date }} to Google Calendar" target="_blank" rel="noopener noreferrer">Add to Google Calendar ({{ block.pretty_time_with_date }})</a></li>
+                                        {% endfor %}
+                                    {% endif %}
+                                {% endwith %}
+                            {% endif %}
                         {% endif %}
                     </ul>
                 </li>

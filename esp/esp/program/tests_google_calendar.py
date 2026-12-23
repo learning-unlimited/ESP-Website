@@ -5,6 +5,7 @@ from django.template.loader import render_to_string
 from django.test import override_settings
 
 from esp.cal.models import Event, EventType
+from esp.program.class_status import ClassStatus
 from esp.program.models import ClassSection
 from esp.program.tests import ProgramFrameworkTest
 from esp.resources.models import Resource
@@ -184,3 +185,77 @@ class GoogleCalendarUrlTest(ProgramFrameworkTest):
         hidden_html = self._render_row(can_view_schedule=False)
         self.assertNotIn('Add to Google Calendar', hidden_html)
         self.assertNotIn('www.google.com/calendar/event', hidden_html)
+
+    @override_settings(TIME_ZONE='America/New_York')
+    def test_nested_overlapping_intervals_preserve_max_end(self):
+        outer = self._make_event(
+            datetime.datetime(2026, 7, 11, 10, 0),
+            datetime.datetime(2026, 7, 11, 12, 0),
+        )
+        inner = self._make_event(
+            datetime.datetime(2026, 7, 11, 11, 0),
+            datetime.datetime(2026, 7, 11, 11, 30),
+        )
+        self.section.assign_meeting_times([outer, inner])
+
+        results = self.section.google_calendar_urls()
+        self.assertEqual(len(results), 1)
+        self.assertEqual(
+            self._parse_url(results[0][1])['dates'],
+            ['20260711T140000Z/20260711T160000Z'],
+        )
+
+    @override_settings(TIME_ZONE='America/New_York')
+    def test_per_block_classrooms_and_deduplication(self):
+        classroom_type = Resource.objects.filter(event=self.timeslots[0]).first().res_type
+        week1_a = self._make_event(
+            datetime.datetime(2026, 7, 11, 10, 0),
+            datetime.datetime(2026, 7, 11, 11, 0),
+        )
+        week1_b = self._make_event(
+            datetime.datetime(2026, 7, 11, 11, 0),
+            datetime.datetime(2026, 7, 11, 12, 0),
+        )
+        week2 = self._make_event(
+            datetime.datetime(2026, 7, 18, 10, 0),
+            datetime.datetime(2026, 7, 18, 12, 0),
+        )
+        week3 = self._make_event(
+            datetime.datetime(2026, 7, 25, 10, 0),
+            datetime.datetime(2026, 7, 25, 12, 0),
+        )
+        self.section.assign_meeting_times([week1_a, week1_b, week2, week3])
+
+        self.assertTrue(self.section.assignClassRoom(
+            Resource.objects.create(name='Room 10-250', event=week1_a, res_type=classroom_type)
+        ))
+        self.assertTrue(self.section.assignClassRoom(
+            Resource.objects.create(name='Room 10-250', event=week1_b, res_type=classroom_type)
+        ))
+        self.assertTrue(self.section.assignClassRoom(
+            Resource.objects.create(name='Room 32-123', event=week2, res_type=classroom_type)
+        ))
+
+        results = self.section.google_calendar_urls()
+        self.assertEqual(len(results), 3)
+        self.assertEqual(self._parse_url(results[0][1])['location'], ['Room 10-250'])
+        self.assertEqual(self._parse_url(results[1][1])['location'], ['Room 32-123'])
+        self.assertNotIn('location', self._parse_url(results[2][1]))
+
+    @override_settings(TIME_ZONE='America/New_York')
+    def test_cancelled_section_hides_google_calendar_link(self):
+        event = self._make_event(
+            datetime.datetime(2026, 7, 11, 10, 0),
+            datetime.datetime(2026, 7, 11, 11, 0),
+        )
+        self.section.assign_meeting_times([event])
+        self.section.status = ClassStatus.CANCELLED
+        self.section.save()
+        # Keep parent class accepted so the dropdown menu itself is still rendered.
+        self.subject.status = ClassStatus.ACCEPTED
+        self.subject.save()
+
+        html = self._render_row(can_view_schedule=True)
+        self.assertIn(f'Section {self.section.index()} Attendance', html)
+        self.assertNotIn('Add to Google Calendar', html)
+        self.assertNotIn('www.google.com/calendar/event', html)
