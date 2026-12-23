@@ -248,6 +248,7 @@ Bug Fixes
 - On the survey management pages, program administrators can no longer view, edit, move or delete another program's surveys and questions, add questions to another program's survey, or view its individual survey responses. Importing a survey from another program still works. Saving a survey or question that no longer exists now shows an error instead of creating a new one.
 - Survey results charts now show answer labels that contain parentheses, backslashes, apostrophes, quotation marks, "&" or "+" correctly.
 - On the Teacher Training and Interviews management page, program administrators can no longer view, edit, move or delete another program's events, or this program's class time blocks and other events that aren't teacher training or interviews, by posting their ID. Deleting another program's interview or training session no longer removes its teacher sign-ups, and deleting a class time block no longer removes its classrooms.
+- Saving lottery schedules on the Lottery Frontend page now refuses schedules that name class sections outside the program, so a program administrator can no longer change enrollments or class mailing lists in another program with a hand-made request.
 
 Developer Notes
 ===============
