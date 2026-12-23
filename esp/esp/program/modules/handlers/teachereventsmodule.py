@@ -199,7 +199,11 @@ class TeacherEventsModule(ProgramModuleObj):
                 data = form.cleaned_data
                 # Remove old bits
                 event_types = EventType.objects.filter(is_teacher_type=True)
-                UserAvailability.objects.filter(user=request.user, event__event_type__in=event_types).delete()
+                UserAvailability.objects.filter(
+                    user=request.user,
+                    event__event_type__in=event_types,
+                    event__program=self.program,
+                ).delete()
                 for event_type in event_types:
                     field_name = f'event_type_{event_type.id}'
                     event = data.get(field_name)

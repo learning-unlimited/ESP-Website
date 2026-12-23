@@ -13,3 +13,78 @@
 #sidebar .nav {
   margin-top: 15px;
 }
+
+/*  Navbar customizer fields, each applied only once the admin changes it (see
+    $esp-overridden), so the light navbar keeps Bootstrap's or the Bootswatch
+    theme's look until then. */
+.navbar.bg-light {
+  @if index($esp-overridden, 'navbarBackground') or index($esp-overridden, 'navbarBackgroundHighlight') {
+    /*  The background fades into the highlight; an unchanged highlight follows it,
+        and under Bootswatch an unchanged background stays the theme's $light.
+        !important beats .bg-light's own. */
+    @if index($esp-overridden, 'navbarBackgroundHighlight') {
+      @if $bootswatch-active and not index($esp-overridden, 'navbarBackground') {
+        background: linear-gradient($light, $navbarBackgroundHighlight) !important;
+      } @else {
+        background: linear-gradient($navbarBackground, $navbarBackgroundHighlight) !important;
+      }
+    } @else {
+      background: $navbarBackground !important;
+    }
+  }
+  @if index($esp-overridden, 'navbarText') {
+    color: $navbarText;
+    --bs-navbar-brand-color: #{$navbarText};
+    --bs-navbar-brand-hover-color: #{$navbarText};
+    --bs-navbar-active-color: #{$navbarText};
+  }
+  @if index($esp-overridden, 'navbarLinkColor') {
+    --bs-navbar-color: #{$navbarLinkColor};
+  }
+  @if index($esp-overridden, 'navbarLinkColorHover') {
+    --bs-navbar-hover-color: #{$navbarLinkColorHover};
+  }
+}
+
+/*  Sidebar customizer fields, each applied only once the admin changes it.
+    nav.js marks the item linking to the current page active. */
+.sidebar {
+  @if index($esp-overridden, 'sidebarBackground') {
+    background: $sidebarBackground;
+  }
+  @if index($esp-overridden, 'sidebarHeader') {
+    .dropdown-header { color: $sidebarHeader; }
+  }
+  li:not(.dropdown-header) {
+    @if index($esp-overridden, 'sidebarLink') {
+      > a { color: $sidebarLink; }
+    }
+    &:hover, &:focus-within {
+      @if index($esp-overridden, 'sidebarHover') {
+        background-color: $sidebarHover;
+      }
+      @if index($esp-overridden, 'sidebarLinkHover') {
+        > a { color: $sidebarLinkHover; }
+      }
+    }
+    &.active {
+      @if index($esp-overridden, 'sidebarActiveBackground') {
+        background-color: $sidebarActiveBackground;
+      }
+      @if index($esp-overridden, 'sidebarActive') {
+        > a { color: $sidebarActive; }
+      }
+    }
+  }
+}
+
+/*  Hero Unit Background, once the admin changes it: the homepage .jumbotron
+    becomes a padded panel in that colour. */
+@if index($esp-overridden, 'heroUnitBackground') {
+  .jumbotron {
+    background-color: $heroUnitBackground;
+    padding: 2rem;
+    margin-bottom: 1.5rem;
+    border-radius: var(--bs-border-radius-lg);
+  }
+}

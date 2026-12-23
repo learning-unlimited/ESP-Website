@@ -1,8 +1,11 @@
 import ast
+import importlib
+import json
 import os
 import re
 
 from django import forms
+from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.test import TestCase, SimpleTestCase
 from django.contrib.auth.models import User
@@ -14,11 +17,14 @@ from esp.tagdict import (
     is_visible,
     preserve_current_choice,
     validate_page_url,
+    DEFAULT_DIFFICULTY_CHOICES,
+    DifficultyChoicesField,
     JSONValidatedCharField,
     MonthDayWidget,
     MultilineCharField,
 )
 from esp.tagdict.models import Tag
+from esp.utils.widgets import bootstrap_icons
 from esp.tagdict.validators import (
     ALL_HIDE_FIELDS_TAG_KEYS,
     get_valid_field_names_for_tag,
@@ -55,6 +61,46 @@ all_program_tags['test_bool'] = {
     'category': 'manage',
     'is_setting': True,
 }
+
+class DifficultyChoicesTest(TestCase):
+    """The teacherreg_difficulty_choices tag, its default and its validation."""
+
+    def tearDown(self):
+        # Clears the tag's cached value, which outlives the test's database rollback
+        Tag.unSetTag('teacherreg_difficulty_choices')
+
+    def test_default_choices(self):
+        choices = Tag.getDifficultyChoices()
+        self.assertEqual([rating for rating, _ in choices], ['*', '**', '***', '****'])
+        self.assertEqual(choices, [tuple(c) for c in DEFAULT_DIFFICULTY_CHOICES])
+        self.assertEqual(Tag.getDifficultyDescription('**'),
+                         'Should not be too difficult for most students.')
+
+    def test_custom_choices(self):
+        Tag.setTag('teacherreg_difficulty_choices', value='[[1, "Easy"], [2, "Hard"]]')
+        self.assertEqual(Tag.getDifficultyChoices(), [('1', 'Easy'), ('2', 'Hard')])
+        self.assertEqual(Tag.getDifficultyDescription(2), 'Hard')
+        Tag.setTag('teacherreg_difficulty_choices', value='[[1.5, "Intermediate"]]')
+        self.assertEqual(Tag.getDifficultyChoices(), [('1.5', 'Intermediate')])
+        self.assertIsNone(Tag.getDifficultyDescription('**'))
+
+    def test_invalid_tag_uses_default(self):
+        for value in ['not json', '{"*": "Easy"}', '[]', '[["*"]]', '[' * 100000 + ']' * 100000]:
+            Tag.setTag('teacherreg_difficulty_choices', value=value)
+            with self.assertLogs('esp.tagdict.models', level='WARNING'):
+                self.assertEqual(Tag.getDifficultyChoices(),
+                                 [tuple(c) for c in DEFAULT_DIFFICULTY_CHOICES], value)
+
+    def test_field_validation(self):
+        field = DifficultyChoicesField()
+        self.assertEqual(field.clean('[["*", "Easy"], [2, "Hard"]]'), '[["*", "Easy"], [2, "Hard"]]')
+        self.assertEqual(field.clean('[[1.5, "Intermediate"]]'), '[[1.5, "Intermediate"]]')
+        for value in ['not json', '{"*": "Easy"}', '[]', '[["*"]]', '[["*", "Easy", "x"]]',
+                      '[["*", 1]]', '[[true, "Easy"]]', '[["*", "Easy"], ["*", "Hard"]]',
+                      '[[NaN, "Easy"]]', '[[Infinity, "Easy"]]']:
+            with self.assertRaises(ValidationError, msg=value):
+                field.clean(value)
+
 
 class TagTest(TestCase):
     def testTagGetSet(self):
@@ -1377,6 +1423,17 @@ class ChoiceTagFieldTest(ProgramFrameworkTest):
         form = self._program_form({'catalog_sort_fields': 'category__symbol,-id'})
         self.assertTrue(form.is_valid(), form.errors)
 
+    def test_catalog_sort_fields_rejects_fields_that_do_not_exist(self):
+        for value in ('category__symbol, no_such_field', 'category__no_such_field', '--id'):
+            with self.subTest(catalog_sort_fields=value):
+                form = self._program_form({'catalog_sort_fields': value})
+                self.assertFalse(form.is_valid())
+                self.assertIn('catalog_sort_fields', form.errors)
+
+        form = self._program_form({'catalog_sort_fields':
+                                   'category, -category__symbol, timeblock, -earliest_start, _num_students, id'})
+        self.assertTrue(form.is_valid(), form.errors)
+
 
 class FormattedTagValueTest(SimpleTestCase):
     """
@@ -1659,3 +1716,49 @@ class VisibleIfTest(TestCase):
                                     'whatever'))
         self.assertTrue(is_visible({'visible_if': lambda key, program: True},
                                    'whatever'))
+
+
+class NavIconsToBootstrapIconsMigrationTest(TestCase):
+    """The data migration that converts saved Glyphicon nav icons."""
+
+    def setUp(self):
+        self.migration = importlib.import_module(
+            'esp.tagdict.migrations.0002_nav_icons_to_bootstrap_icons')
+
+    def _convert(self, value):
+        Tag.objects.filter(key='theme_template_control').delete()
+        Tag.objects.create(key='theme_template_control', value=value)
+        self.migration.convert_nav_icons(apps, None)
+        return Tag.objects.get(key='theme_template_control').value
+
+    def test_converts_glyphicons_and_keeps_the_rest(self):
+        links = [{'text': t, 'link': '/', 'icon': icon} for t, icon in [
+            ('renamed', 'home'), ('pair', 'star'), ('pair', 'star-empty'),
+            ('same name', 'menu-down'), ('shared', 'envelope'), ('unmatched', 'king'),
+            ('none', '')]]
+        data = {'full_group_name': 'Splash', 'nav_structure': [
+            {'header': 'Learn', 'header_link': '/learn', 'links': links}]}
+        result = json.loads(self._convert(json.dumps(data)))
+        self.assertEqual(result['full_group_name'], 'Splash')
+        self.assertEqual([link['icon'] for link in result['nav_structure'][0]['links']],
+                         ['house', 'star-fill', 'star', 'chevron-down', 'envelope', 'king', ''])
+
+    def test_leaves_unexpected_values_alone(self):
+        for value in ['not json', '{}', '{"nav_structure": "oops"}',
+                      '{"nav_structure": [{"header": "x"}]}']:
+            self.assertEqual(self._convert(value), value)
+
+    def test_skips_non_string_icons(self):
+        links = [{'text': 'list', 'link': '/', 'icon': []},
+                 {'text': 'dict', 'link': '/', 'icon': {}},
+                 {'text': 'renamed', 'link': '/', 'icon': 'home'}]
+        result = json.loads(self._convert(json.dumps({'nav_structure': [
+            {'header': 'Learn', 'header_link': '/learn', 'links': links}]})))
+        self.assertEqual([link['icon'] for link in result['nav_structure'][0]['links']],
+                         [[], {}, 'house'])
+
+    def test_every_target_is_a_bootstrap_icon(self):
+        icons = bootstrap_icons()
+        self.assertTrue(icons, 'bootstrap-icons npm package is not installed')
+        missing = sorted(set(self.migration.GLYPHICON_TO_BOOTSTRAP_ICON.values()) - set(icons))
+        self.assertEqual(missing, [])

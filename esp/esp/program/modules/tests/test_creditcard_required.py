@@ -372,3 +372,14 @@ class CreditCardStripeApplySettingsTest(TestCase):
         Tag.setTag('stripe_settings', target=self.program, value='{broken json...')
         result = self.cc_module.apply_settings()
         self.assertIsInstance(result, dict)
+
+    def test_apply_settings_tag_non_dict_json(self):
+        """apply_settings() should fall back to defaults when stripe_settings is valid JSON but not a dictionary."""
+        Tag.unSetTag('stripe_settings', target=self.program)
+        defaults = self.cc_module.apply_settings()
+        for value in ('null', '5', '"abc"', '[1, 2]', '[["offer_donation", false]]'):
+            with self.subTest(value=value):
+                Tag.setTag('stripe_settings', target=self.program, value=value)
+                with self.assertLogs('esp.program.modules.handlers.creditcardmodule_stripe', level='WARNING'):
+                    result = self.cc_module.apply_settings()
+                self.assertEqual(result, defaults)

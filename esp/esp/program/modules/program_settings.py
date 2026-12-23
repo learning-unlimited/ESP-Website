@@ -37,7 +37,7 @@ from datetime import timedelta
 import time
 
 from django.core.validators import RegexValidator, validate_comma_separated_integer_list
-from django.db import models
+from django.db import models, transaction
 
 from esp.db.fields import AjaxForeignKey
 from esp.program.models import Program, RegistrationType, ClassSection
@@ -104,9 +104,8 @@ class StudentClassRegModuleInfo(models.Model):
     #   - Set to true to make the cancel button remove the student from classes they have registered for
     cancel_button_dereg = models.BooleanField(default=False, help_text='Check this box to remove a student from all of their classes when they cancel their registration.')
 
-    #   Choose which appears on student reg for the modules: checkbox list, progress bar, or nothing
-    #   ((0, 'None'),(1, 'Checkboxes'), (2, 'Progress Bar'))
-    progress_mode = models.IntegerField(default=1, help_text='Select which to use on student reg: 1=checklist with a progress bar (2 does the same), 0=neither.')
+    #   Choose whether student reg shows the registration checklist
+    show_checklist = models.BooleanField(default=True, help_text='Check this box to show the registration checklist (the registration steps, with a progress bar) on the student registration pages.')
 
     #   Choose whether an email is sent the first time a student confirms registration.
     send_confirmation = models.BooleanField(default=True, help_text='Check this box to send each student an email each time they confirm their registration. You can customize the text of the email using the "Confirmemail" registration receipt below.')
@@ -194,9 +193,8 @@ class ClassRegModuleInfo(models.Model):
     open_class_registration = models.BooleanField(blank=True, default=False,
          help_text = 'If true, teachers will be presented with an option to register for an "open class".')
 
-    #   Choose which appears on teacher reg for the modules: checkbox list, progress bar, or nothing
-    #   ((0, 'None'),(1, 'Checkboxes'), (2, 'Progress Bar'))
-    progress_mode = models.IntegerField(default=1, help_text='Select which to use on teacher reg: 1=checklist with a progress bar (2 does the same), 0=neither.')
+    #   Choose whether teacher reg shows the registration checklist
+    show_checklist = models.BooleanField(default=True, help_text='Check this box to show the registration checklist (the registration steps, with a progress bar) on the teacher registration pages.')
 
     @property
     def module(self):
@@ -359,20 +357,39 @@ class AJAXChangeLog(models.Model):
         self.program = program
         self.age = time.time()
 
+    @classmethod
+    def for_program(cls, program):
+        """Return the program's change log, creating it if needed.
+        Picks the lowest id so every caller uses the same row if duplicates exist."""
+        change_log = cls.objects.filter(program=program).order_by('id').first()
+        if change_log is None:
+            change_log = cls()
+            change_log.update(program)
+            change_log.save()
+        return change_log
+
+    @classmethod
+    def lock_for_program(cls, program):
+        """Return the program's change log, row-locked until the transaction ends.
+        Call before a transaction's first section write so concurrent writers can't deadlock."""
+        return cls.objects.select_for_update().get(pk=cls.for_program(program).pk)
+
     def prune(self):
         max_time = time.time() - self.max_log_age
         self.entries.filter(time__lte=max_time).delete()
         self.save()
 
     def append(self, entry, user=None):
-        entry.index = self.get_latest_index() + 1
-        if user:
-            entry.user = user
+        with transaction.atomic():
+            AJAXChangeLog.objects.select_for_update().filter(pk=self.pk).exists()
+            entry.index = self.get_latest_index() + 1
+            if user:
+                entry.user = user
 
-        entry.save()
-        self.save()
-        self.entries.add(entry)
-        self.save()
+            entry.save()
+            self.save()
+            self.entries.add(entry)
+            self.save()
 
     def appendScheduling(self, timeslots, room_name, cls_id, user=None):
         entry = AJAXChangeLogEntry()
