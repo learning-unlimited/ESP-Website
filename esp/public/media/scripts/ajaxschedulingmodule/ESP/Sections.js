@@ -1081,6 +1081,8 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
                     section.schedulingComment = old_comment;
                     section.schedulingLocked = old_locked;
                 }
+                // a kept changelog value may not be drawn yet
+                updateCells();
                 this.matrix.messagePanel.addMessage("Error: " + msg, "error");
                 console.log(msg);
                 this.unselectSection();
