@@ -963,6 +963,18 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         }
 
         var override = this.matrix.sectionInfoPanel.override;
+        var swappedTo = {};
+        var touchedCells = [];
+        for(var asmt of new_assignments1.concat(new_assignments2, old_assignments1, old_assignments2)){
+            if(asmt.room_id !== null){
+                for(var timeslot of asmt.timeslots){
+                    touchedCells.push({room_id: asmt.room_id, timeslot: timeslot});
+                }
+            }
+        }
+        for(var asmt of new_assignments1.concat(new_assignments2)){
+            swappedTo[asmt.section] = asmt;
+        }
         // Make local changes (asynchronously)
         this.swapSectionsLocal(new_assignments1, new_assignments2);
         
@@ -976,7 +988,19 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             }.bind(this),
             // If there's an error, locally reschedule the sections in their old locations
             function(msg) {
-                this.swapSectionsLocal(old_assignments1, old_assignments2);
+                // A changelog update may have moved some of these sections while the
+                // swap was pending; that is the server's state, so only put back the
+                // sections that are still where this swap put them.
+                var stillSwapped = function(asmt) {
+                    var swapped = swappedTo[asmt.section];
+                    var current = this.scheduleAssignments[asmt.section];
+                    return swapped && current.room_id == swapped.room_id &&
+                        JSON.stringify(current.timeslots) == JSON.stringify(swapped.timeslots);
+                }.bind(this);
+                this.swapSectionsLocal(old_assignments1.filter(stillSwapped), old_assignments2.filter(stillSwapped));
+                // Clearing a section's old cells also clears any section a changelog
+                // update moved into them, so redraw those cells from the assignments.
+                this.redrawCells(touchedCells);
                 // Fetch any change another admin committed while this swap was pending
                 this.matrix.scheduler.changelogFetcher.getChanges();
                 this.matrix.messagePanel.addMessage("Error: " + msg, "error");
@@ -986,6 +1010,31 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
 
         // Reset the availability override
         this.matrix.sectionInfoPanel.override = false;
+    };
+
+    /**
+     * Make the given cells show exactly the sections scheduleAssignments puts in them.
+     *
+     * @param cells: a list of {room_id, timeslot} objects
+     */
+    this.redrawCells = function(cells){
+        var wanted = {};
+        for(var cell of cells){
+            wanted[cell.room_id + "," + cell.timeslot] = true;
+            this.matrix.getCell(cell.room_id, cell.timeslot).removeSection();
+        }
+        $j.each(this.scheduleAssignments, function(section_id, assignment){
+            var section = this.getById(section_id);
+            if(!section || !assignment || !assignment.room_id){
+                return;
+            }
+            for(var timeslot of assignment.timeslots){
+                if(wanted[assignment.room_id + "," + timeslot]){
+                    this.matrix.getCell(assignment.room_id, timeslot).addSection(section);
+                }
+            }
+        }.bind(this));
+        this.matrix.updateCells();
     };
 
     /**
