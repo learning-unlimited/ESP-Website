@@ -67,10 +67,10 @@ Quick Start
    On subsequent runs, migrations and static file collection are skipped for
    faster startup. To force them to run again (e.g., after pulling new code):
 
-   a) Delete the `.docker-setup-done` file.
+   a) Delete the ``.docker-setup-done`` file.
    b) Run the following command::
 
-      docker compose up
+         docker compose up
 
 4. Once you see ``Starting development server at http://0.0.0.0:8000/``,
    open your browser and navigate to http://localhost:8000.

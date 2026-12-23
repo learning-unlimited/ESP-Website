@@ -59,7 +59,7 @@ student profile and grade change requests, where the calculated grade
 is only used for display purposes.
 
 Tags to disable shirt types question in profile
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The newly added ``studentinfo_shirt_type_selection`` Tag allows you to disable
 the student profile question that asks about shirt types (straight cut vs

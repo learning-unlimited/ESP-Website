@@ -369,7 +369,8 @@ class StudentRegTest(ProgramFrameworkTest):
         self.assertEqual(response.status_code, 200)
         # Should still render the page without error
         content = response.content.decode('UTF-8')
-        self.assertNotIn('class_', content,
+        #   class_<id> marks a listed class; class_search in the admin toolbar doesn't count
+        self.assertNotRegex(content, r'class_\d+',
             "No classes should appear for an invalid category id")
 
     def test_separate_catalog_nonexistent_category_id(self):
@@ -381,7 +382,8 @@ class StudentRegTest(ProgramFrameworkTest):
         response = self.client.get('/learn/%s/catalog/999999' % self.program.getUrlBase())
         self.assertEqual(response.status_code, 200)
         content = response.content.decode('UTF-8')
-        self.assertNotIn('class_', content,
+        #   class_<id> marks a listed class; class_search in the admin toolbar doesn't count
+        self.assertNotRegex(content, r'class_\d+',
             "No classes should appear for a non-existent category id")
 
     def test_separate_catalog_back_link(self):

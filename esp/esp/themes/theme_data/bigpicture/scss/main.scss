@@ -1,21 +1,29 @@
 
 // $accent1/$accent2 are bigpicture's fixed brand colours (orange/navy).  They
-// only make sense on bigpicture's own light background, so gate every accent
-// colour, heading colour, link colour and accent border behind
-// `@if not $bootswatch-active`.  When a Bootswatch theme is active these are
-// omitted and Bootstrap's palette ($headings-color, $link-color, contrast-aware
+// only make sense on bigpicture's own light background, so when a Bootswatch
+// theme is active every accent colour, heading colour, link colour and accent
+// border is omitted unless the admin edited that accent (accent-applies()).
+// Bootstrap's palette ($headings-color, $link-color, contrast-aware
 // buttons/inputs) drives the page instead — fixing navy links on dark boxes and
 // link-coloured text on themed buttons.
+@function accent-applies($name) {
+    @return not $bootswatch-active or index($esp-overridden, $name);
+}
+// accent2 colours #main's headings and links, but under Bootswatch an edited
+// Headings, Links or Link Hover colour takes priority over an edited accent2.
+@function accent2-colours($field) {
+    @return accent-applies('accent2') and not ($bootswatch-active and index($esp-overridden, $field));
+}
 #main {
     h1 {
-        @if not $bootswatch-active { color: $accent2; }
+        @if accent2-colours('headingsColor') { color: $accent2; }
         font-size: $h1FontSize;
         font-weight: normal;
         margin-bottom: 0.5em;
     }
     // Accordion headers must stay margin-free to sit flush with their panel.
     h2:where(:not(.accordion-header)) {
-        @if not $bootswatch-active { color: $accent2; }
+        @if accent2-colours('headingsColor') { color: $accent2; }
         font-size: $h2FontSize;
         font-weight: normal;
         margin-bottom: 0.3em;
@@ -23,22 +31,25 @@
     /*  Anchors rendered as buttons keep their button colours; :where()
         means the exclusions add no specificity. */
     a:where(:not(.btn, .module_link_large, .link_button)) {
-        @if not $bootswatch-active { color: $accent2; }
+        @if accent2-colours('linkColor') { color: $accent2; }
+        @if accent2-colours('linkColor') and $bootswatch-active and index($esp-overridden, 'linkColorHover') {
+            &:hover, &:focus { color: $linkColorHover; }
+        }
         text-decoration: underline;
     }
     .btn {
         background-image: none;
-        @if not $bootswatch-active {
-            border: 1px solid $accent2;
+        @if accent-applies('accent2') { border: 1px solid $accent2; }
+        @if accent-applies('accent1') {
             &:active, &:focus {
                 border-color: $accent1;
             }
         }
     }
     .module_link_large {
-        @if not $bootswatch-active {
-            border: 1px solid $accent2;
-            background: $btnBackground;
+        @if accent-applies('accent2') { border: 1px solid $accent2; }
+        @if not $bootswatch-active { background: $btnBackground; }
+        @if accent-applies('accent1') {
             &:active, &:focus {
                 border-color: $accent1;
             }
@@ -68,11 +79,11 @@
             color: black;
             background-color: #fdfdfd;
         }
-        @if not $bootswatch-active {
+        @if accent-applies('accent2') {
             border: 1px solid $accent2;
         }
         &:focus {
-            @if not $bootswatch-active { border-color: $accent1; }
+            @if accent-applies('accent1') { border-color: $accent1; }
             -webkit-box-shadow: none;
                -moz-box-shadow: none;
                     box-shadow: none;

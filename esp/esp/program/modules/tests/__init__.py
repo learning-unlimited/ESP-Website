@@ -84,6 +84,7 @@ from esp.program.modules.tests.test_accountingmodule import AccountingModuleTest
 from esp.program.modules.tests.lotteryfrontendmodule import LotteryFrontendModuleTest
 from esp.program.modules.tests.test_student_reg_phase_zero import StudentRegPhaseZeroTestCase
 from esp.program.modules.tests.test_teacher_review_apps import TeacherReviewAppsTest
+from esp.program.modules.tests.test_admissionsdashboard_access import AdmissionsDashboardAccessTest
 from esp.program.modules.tests.schedulingcheckmodule import SchedulingCheckModuleTest
 from esp.program.modules.tests.test_scheduling_check import (
     SchedulingCheckHelpersTest,
@@ -113,3 +114,4 @@ from esp.program.modules.tests.test_donationmodule import DonationFormTest, Dona
 from esp.program.modules.tests.test_draft_creation import MakeAClassDraftTest
 from esp.program.modules.tests.test_customform_assets import CustomFormAssetsTest
 from esp.program.modules.tests.test_customform_reopen import CustomFormReopenTest
+from esp.program.modules.tests.test_admissionsdashboard import AdmissionsDashboardTest

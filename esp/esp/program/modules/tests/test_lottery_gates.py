@@ -8,9 +8,9 @@ from datetime import datetime, timedelta
 
 from django.contrib.auth.models import Group
 
-from esp.program.models import PhaseZeroRecord
+from esp.program.models import PhaseZeroRecord, RegistrationType, StudentRegistration
 from esp.program.modules.base import ProgramModuleObj
-from esp.program.modules.checklist import get_checklist_context
+from esp.program.modules.checklist import get_checklist_context, get_checklist_progress
 from esp.program.modules.tests.studentregtwophase import StudentRegTwoPhaseBaseTest
 from esp.tagdict.models import Tag
 from esp.users.models import Permission, Record
@@ -89,6 +89,27 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         self.assertContains(response, 'Star all classes you are interested in taking')
         self.assertContains(response, "You're all set until the class lottery")
         self.assertContains(response, 'Email me an updated summary')
+
+    def test_class_preferences_dont_mark_later_steps_done(self):
+        """Two-phase preferences count as signing up for classes, but class registration comes after the class
+        lottery, so the checklist doesn't show it done, or count it, while the class lottery holds the student."""
+        classreg = self._module('StudentClassRegModule')
+        classreg.required = True
+        classreg.save()
+        self._select_student()
+        sec = next(s for s in self.program.sections() if s.get_meeting_times().exists())
+        StudentRegistration.objects.create(user=self.student, section=sec,
+                                           relationship=RegistrationType.objects.get(name='Priority/1'))
+        self.client.post('/learn/%s/confirm_registration' % self.program.getUrlBase())
+        checklist = get_checklist_context(self.student, self.program, 'learn')
+        signup = next(m for m in checklist['modules'] if m.module.handler == 'StudentClassRegModule')
+        self.assertTrue(signup.isCompleted())
+        self.assertEqual(signup.after_gate.module.handler, 'StudentRegTwoPhase')
+        progress = get_checklist_progress(checklist)
+        self.assertLess(progress['done'], progress['total'])
+        response = self.client.get(self.studentreg)
+        self.assertContains(response, "You're all set until the class lottery")
+        self.assertNotContains(response, '%d of %d registration requirements done' % (progress['total'], progress['total']))
 
     def test_class_lottery_holds_students_before_it_opens(self):
         self._select_student()
