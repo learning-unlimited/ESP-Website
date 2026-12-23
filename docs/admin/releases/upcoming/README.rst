@@ -34,6 +34,79 @@ A new ``Teacher/Classes/Schedule`` deadline controls whether teachers and modera
 
 The deadline is created default-open for new programs, and is backfilled default-open for existing programs, so nothing changes until an administrator closes it. Close it while scheduling is in progress to keep teachers from seeing assignments that may still change, and re-open it when the schedule is final. Note that ``Teacher/All`` and ``Teacher/Classes/All`` imply this permission, so they must not be open at the same time for it to have any effect.
 
+Declining Financial Aid
+=======================
+
+The financial aid application now has an "I don't need financial aid" button at the top. Students who click it complete the financial aid step without submitting an application, and no financial aid email is sent for them. This means the Financial Aid Application module can now be made a required step without every student having to apply. Students who change their mind can still apply later.
+
+Registration Layout
+===================
+
+The student and teacher registration main pages and the pages of their registration steps (for students: profile, custom form, acknowledgement, extra costs, lunch selection, applications, medical forms, donations, payment, surveys and the two-phase lottery page; for teachers: profile, biography, availability, acknowledgement, moderator signup, teacher events, custom forms and quizzes, and surveys) have a new layout. When the checklist is enabled, it (along with any other registration requirements) is shown in a column beside the page content when the theme's content area is wide enough, or above the content otherwise (for example on phones and in the fruitsalad theme), so students and teachers can see their progress from any step. In the bigpicture theme, the list is instead shown in the theme's left sidebar, below the navigation links; this can be turned off with the new "Registration checklist in sidebar" theme setting, in which case the list is shown above the page content. The checklist starts with a progress bar counting the required steps and other registration requirements that are done, and a link to the next one. While "Force show required modules" is on and a student or teacher still has required modules to finish, the steps in the checklist are not links, so the required modules are completed in order rather than skipped. Wherever the checklist is shown above the page content, the list of steps starts collapsed behind a "Show all steps" button, so the page content stays near the top. The steps are listed in the order students and teachers go through them: while "Force show required modules" is on, the required steps come first, then the optional ones; otherwise all steps are listed in their module order. Finished steps are no longer moved to the top. Registration no longer has the old image-based progress bar. The student and teacher "Progress mode" settings are replaced by a "Show checklist" checkbox in the student and teacher registration settings; programs that had progress mode 1 (checkboxes) or 2 (progress bar) have it checked, and programs that had 0 have it unchecked.
+
+Apart from the changes under Lotteries and Module Schedules below, nothing about how the modules work has changed.
+
+.. figure:: ../../images/teacherreg/checklist_beside_content.png
+
+   Figure 1: Checklist beside the page content (droplets theme)
+
+.. figure:: ../../images/teacherreg/checklist_bigpicture_sidebar.png
+
+   Figure 2: Checklist in the bigpicture theme's sidebar
+
+.. figure:: ../../images/teacherreg/checklist_collapsed_phone.png
+
+   Figure 3: Checklist collapsed above the page content on a phone
+
+.. figure:: ../../images/studentreg/checklist_student_mainpage.png
+
+   Figure 4: Checklist on the student registration main page (droplets theme)
+
+Lotteries and Module Schedules
+==============================
+
+While "Force show required modules" is on:
+
+- **Class lottery (two-phase registration):** students are held at the class lottery from before the module opens (seeing when it opens) until it closes on the module schedule, including after they submit their preferences, so the module no longer needs to be disabled once the class lottery is over. Its open and close times also set the ``Student/Classes/Lottery`` deadline, and closing that deadline on the deadlines page also ends the class lottery. The "Send Me a Confirmation Email" button is now "Submit my preferences".
+- **Student lottery (phase zero):** students stay on the lottery page until they are selected, even after the module closes. It is now listed in the registration checklist.
+- **Registration checklist:** it tells students when they are waiting on a lottery, lists the steps that open after each lottery, and hides the later steps (and the other registration requirements) from students who weren't selected in the student lottery.
+- **Closed modules:** required modules outside their time window on the module schedule are no longer forced on students. The checklist lists modules outside their window as "(closed)", or with the date they open.
+
+.. figure:: ../../images/studentreg/lottery_steps_after_lotteries.png
+
+   Figure 5: The student lottery page, with the steps that open after each lottery
+
+.. figure:: ../../images/studentreg/lottery_all_set.png
+
+   Figure 6: After submitting class preferences, while the class lottery is open
+
+.. figure:: ../../images/studentreg/lottery_not_selected.png
+
+   Figure 7: A student who wasn't selected in the student lottery
+
+Scheduling Check Legends
+========================
+
+The "Checks" tab of the AJAX scheduler now shows a legend below the list of scheduling checks that describes the selected check and explains what each cell color means (including the category colors for "Color by Class Category" and the orange corners on classes flagged as having special scheduling needs). Hovering over a check's name also shows its description.
+
+Lunch Constraints: Warn or Enforce
+==================================
+
+Schedule constraints (e.g., lunch constraints generated from the "Lunch Constraints" management page) can now either warn students or block them when they try to add a class that **newly** violates a constraint. Previously existing overrides (e.g., an enrollment by an admin) no longer block a student from making new changes.
+
+The "Lunch Constraints" page has a new "enforce" checkbox:
+
+- **Unchecked (warn).** Students see a note at the top of their schedule listing what it is missing (e.g., "You need to choose a lunch period on Saturday"), on the main student registration page and in the onsite webapp. The note updates as soon as they add or remove a class. Nothing is ever blocked.
+- **Checked (enforce).** The same note appears, and in addition a student is refused any schedule change that would *newly* break a constraint (e.g., dropping their only lunch period while they still have classes before and after it). A student whose schedule already violates a constraint is never blocked, so they can always work their way back to a valid schedule instead of being stuck.
+
+Old programs will continue to enforce existing constraints. New programs will default to warnings unless configured otherwise.
+
+The onsite class changes grid now reports the same notifications but can be overridden using the "Override size limits and schedule constraints" checkbox.
+
+The "autocorrect" checkbox on that page works again. When a student would otherwise be warned or blocked, they are enrolled in a lunch period in a block they still have free. If they have no free lunch block they are warned or blocked as usual.
+
+In terms of blocking, adding a class is refused only when it would use up their last opportunity to comply (e.g., filling their final free lunch block) and giving up a class is refused only when it breaks a requirement they were already meeting.
+
 Form Field Selectors
 ====================
 
@@ -46,17 +119,95 @@ the teacher class registration form (``teacher_profile_hide_fields``,
 hidden from the form. The settings themselves are unchanged, so any values you
 have set already carry over and keep working.
 
+Profile Page Sections
+=====================
+
+Each section of the profile editor (contact information, role-specific
+information, parent/guardian contact and emergency contact) is now shown in its
+own card, so the parts of the form are easier to tell apart. The cards use the
+site theme's colors.
+
+For student and teacher profiles, the fields now use the site theme's input
+styling, related fields (first and last name, city/state/ZIP, home and cell
+phone) sit side by side on wider screens and stack on phones, every address
+field has its own label, and fields with errors are highlighted.
+
+Collapsible Management Sections
+===============================
+
+The collapsible sections on the program settings, tag settings, deadlines,
+module management, resources, survey management, onsite attendance, lottery
+management, class categories and flags, and redirects pages now use the site's
+theme's accordion styling.
+
+Site Media Manager
+==================
+
+A new Site Media Manager page (``/manage/site_media/``) lets admins upload,
+rename and delete site-wide files that aren't tied to a program, such as team
+photos, campus maps and policy documents. Each file is listed by a title you
+choose.
+
+The admin toolbar's "Manage media files" link now opens this page instead of the
+file browser. The file browser (``/admin/filebrowser/browse/``) still manages all
+of the site's media files, including folders such as ``images``, and is linked
+from the Site Media Manager page.
+
+Droplets Content Background
+===========================
+
+The "Scaffolding" section of the theme editor (``/themes/customize``) now has a "Content Background (main content)" colour for the droplets theme, separate from its page "Background". When the two colours differ, the main content area is drawn as a panel in the content colour. With a Bootswatch theme, the content background stays the Bootswatch theme's background until it is changed.
+
+Droplets sites that had already changed the page Background will show their main content on a white panel the next time the theme is compiled. To keep the old look, set Content Background to the same colour as Background.
+
 Bug Fixes
 =========
 
 - The teacher custom form, teacher quiz and student custom form module pages now check required fields and field formats in the browser before submitting, as standalone custom forms do. The date check on all custom forms now also accepts the format the site re-displays saved dates in (such as "2026-11-14"). Phone numbers are no longer checked in the browser, which rejected international numbers the site accepts; the server still checks them.
 - The "First Step" and "Prev Step" buttons on custom forms no longer require the current page to be filled in correctly, so users can go back without completing it first.
+- Custom form questions linked to contact info (name, email, phone, address or text message request) now show and save the user's own contact info.
 - Pressing Enter on a later page of a custom form (standalone, or a teacher or student registration step) now goes to the next page instead of back a page.
+- Teachers can no longer load or modify a custom form they did not create through the form builder's metadata and modify endpoints (we will be adding more direction for teachers to make and use their own custom forms in the future).
+- Logged-in users who can't use the custom form builder (such as students and volunteers) now see an "Access Denied" page on the ``/customforms/`` pages. Previously they were sent to the login page, which sent them straight back, in an endless redirect loop.
 - Director email addresses and outgoing "From" addresses now accept ``learningu.org`` at any subdomain depth. The rule previously allowed at most one subdomain label, so an address like ``info@a.b.learningu.org`` was rejected even though the director email help text has always described any valid subdomain as acceptable. This applies to the program creation and program settings forms, the ``director_email`` model validator, and the "From" address checks used by the comm panel and automated mail.
+- On the student profile, the "Use my parents as my emergency contact" button is now shown only when the parent/guardian section is on the page, and it copies only the parent/guardian and home address fields that are shown. Previously, with the parent/guardian section turned off (``student_profile_show_guardian_info``) or some of its fields hidden (``student_profile_hide_fields``), clicking the button cleared the matching emergency contact fields.
+- The PDF course catalog (``/learn/<program>/catalog_pdf``) now works for students and logged-out visitors while the catalog is open. It previously sent everyone except administrators to the login page or an "access denied" page, because it was generated through the admin-only course catalog printable.
+- The ``catalog_sort_fields`` tag no longer breaks the catalog when it names a field that doesn't exist (such as ``timeblock`` or a typo): the web catalog falls back to sorting classes by ID, and the PDF course catalog to sorting them by category. ``timeblock`` now means ``earliest_start`` everywhere, and the tag setting rejects fields that don't exist.
+- Sorting the PDF course catalog by ``earliest_start`` after another field now orders classes by their sections' start times.
+- The catalog's category headings now follow a first field of ``category`` (by category ID) or a descending category field (such as ``-category__symbol``), instead of crashing on ``category`` and leaving out the headings for a descending field.
+- Changing a student's grade, and approving or rejecting a grade change request, on the admin user view page now requires a POST request.
 - Teachers can now edit their class website pages inline. Inline editing controls and the "Edit this page" button were previously only shown to administrators, even though teachers of a class have permission to edit its pages. Logged-in non-admins now see the editing controls for any page or inline text block they have permission to edit, and nothing else.
+- Several AJAX endpoints (QSD preview, the AJAX scheduler's change log, and class details on teacher check-in) and the theme overwrite confirmation page now answer a request with missing or invalid input with an error response or a redirect, instead of crashing. The unused ``set_donation_amount`` JSON endpoint, which changed a student's donation even on a plain page visit, has been removed.
+- Creating a survey question type in the admin panel now fails with a validation error if there is no matching question template, instead of creating a question type that crashes any survey that uses it.
+- The class management pages (manage class, add section, class availability, and approve, reject or propose class) now show a "No class was specified" error when opened without a class ID, instead of crashing.
+- Charts (such as on the big board, onsite attendance, statistics, accounting and map pages) now load Highcharts' accessibility module, which adds keyboard navigation and screen reader descriptions and removes a Highcharts warning from the browser console.
+- Opening a later step of a multi-step admin tool directly (for example from a bookmark or the browser's back button) now takes you back to the tool's first step instead of showing an error. This covers batch class registration, filter permissions, group texts, user groups, user records, mass deactivation and the communications panel. Errors from incomplete or out-of-date submissions of these tools, and from links to missing printable jobs, are no longer reported to the web team as server errors.
+- The onsite scrolling class list now crosses out classes that fill up (or are cancelled) while it scrolls, checking at the configured refresh interval, instead of showing them as open until the end of the scroll cycle.
+- Creating a program from a template program (``/manage/newprogram``) once again copies the template's module order and required settings, class registration settings, student class registration settings and program tags.
+- The catalog's difficulty filter now lists the difficulty ratings when the ``teacherreg_difficulty_choices`` tag isn't set, instead of "This Shouldn't Appear!" placeholders. The tag now has a default, the four ratings ``*`` to ``****`` that the class creation form already offered, so the catalog's filter and class listings show each rating's description, such as "** – Should not be too difficult for most students.". On the class creation form, teachers see these descriptions without the stars in front.
+- The ``teacherreg_difficulty_choices`` tag setting now only accepts a list of [rating, description] pairs, each with a different rating. If the tag already holds a value that isn't, the class creation form, class search and catalog use the default ratings instead of showing an error or no ratings.
+- Applying colours in the theme editor (``/themes/customize``) no longer saves unchanged colours as overrides. The colour pickers turn short defaults such as ``#333`` into ``#333333``, which counted as a change.
+- The "Headings" colour in the theme editor (``/themes/customize``) now takes effect when no Bootswatch theme is selected. Headings previously took the text colour instead.
+- In the droplets theme, saving the theme editor (``/themes/customize``) no longer turns the navigation bar's group name black. "Group Name Color" now defaults to ``#999``, same as the default link colour. Sites whose group name already turned black can set it back with "Reset Color" (or pick a colour) and save.
+- Contact links and navigation tabs in theme setup (``/themes/setup``) keep text with an apostrophe (for example "Parents' night") when the page is reopened, instead of cutting it off at the apostrophe.
+- After morphing into a user, the welcome box on the page you land on names the user you morphed into, instead of still naming you until you opened another page. Switching back works the same way.
+- Error messages on custom forms filled in during registration (for example "Enter a valid phone number") are white on their red box again, instead of red text on red.
+- The financial aid approval page now checks the dollar amount and percent discount before approving anyone. An invalid, blank or out-of-range value (such as a negative amount or a discount over 100%) previously crashed the page or was saved as is; now no requests are approved and the page explains what to fix. Either value can now be left blank as long as the other is nonzero.
+- The charts on the multi-program statistics page (``/manage/statistics/``) now show a point for each program, so visualizing statistics for a single program now works.
+- The "commonly used searches" for teachers and volunteers on the communications panel and list generator no longer include grade filters.
+- The "Not a Teacher!" page now puts a space between the organization name and "teacher" (for example "Splash teacher", not "Splashteacher").
+- On the lunch period page during student registration, a lunch choice that can't be saved now shows its reason with that day's choices, instead of in a list of messages for every day above the form.
+- On the custom form builder, "Create from previous form" keeps the form being built if the copy fails, and shows an error message. A copy now also clears "Anonymous Form" when the copied form isn't anonymous.
+- On the nametag options page, a title edited under "Other" is kept when switching to "Blank".
+- In the AJAX scheduler, pressing Delete while typing in a text box (such as a class filter) no longer unschedules the selected class, and typing "/" there no longer jumps to the class search box. Pressing Delete with no class selected no longer causes a JavaScript error.
+- On the statistics page (``/manage/statistics``), the "Enrollment and Attendance by # of Timeblocks" chart for the class hours query is drawn again, with each series' average in the legend. It had been blank since the site's charting library was updated to Highcharts 12. A series with no data, such as attendance before the program, is now listed without an average instead of "NaN".
+- On the big board, Shift-dragging a "popular classes" chart pans it again, up to the top of the tallest stacked column. Panning had stopped working, with a JavaScript error on every mouse move, since the site's charting library was updated to Highcharts 12.
+- In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
+- While the class lottery holds a student, the registration checklist no longer shows the steps after it (such as "Sign up for Classes") as done, or counts them in its progress bar. Submitting class lottery preferences counted as signing up for classes, so students waiting on the class lottery saw a tick there and "4 of 4 registration requirements done".
 
 Developer Notes
 ===============
 
 - Upgraded Django from 4.2.30 to 5.2.14 (LTS).
 - Updated dependencies for Django 5.2 compatibility: ``django-debug-toolbar`` 5.1.0 → 5.2.0.
+- Student and teacher registration main and step templates extend ``program/modules/module_base.html`` (content goes in the ``module_content`` block; the main pages also use ``module_header``), which holds the shared registration layout. The checklist context for the main pages and module pages comes from ``esp.program.modules.checklist.get_checklist_context``, and templates get it from the ``registration_checklist`` template tag. Themes can show the checklist in their own sidebar by adding a ``sidebar_extra`` block to their ``main.html`` and a ``checklist_in_sidebar`` field to their theme settings form, as bigpicture does. The ``progress_mode`` fields of ``StudentClassRegModuleInfo`` and ``ClassRegModuleInfo`` are replaced by a ``show_checklist`` boolean (migration ``0058_show_checklist`` converts existing values), and the unused ``program/modules/progressbar.html``, ``progressbar.css`` and ``images/progress/`` GIFs are removed.
