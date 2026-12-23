@@ -30,4 +30,8 @@
     </div>
   {% endblock main %}
 
+  {% include "elements/admin_toolbar.html" %}
+  {#  Top right: at its default top left it covers this page's login box  #}
+  <style>#adminbar { left: auto; right: 20px; }</style>
+
 {% endblock body %}

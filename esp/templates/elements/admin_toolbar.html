@@ -1,0 +1,23 @@
+{% comment %} Floating admin toolbar (includes user search), as in the barebones and bigpicture themes; hidden from non-admins by user_visibility.css. {% endcomment %}
+{% load modules %}
+<link rel="stylesheet" type="text/css" href="/media/styles/admin_bar.css">
+<div id="adminbar" class="admin" style="position: fixed !important">
+  <div class="title" onclick="ESP.toggleDisplay('adminbar_content');">Admin Toolbar</div>
+  <div id="adminbar_content"></div>
+</div>
+{{ theme.toolbar_links|json_script:"toolbar-links-data" }}
+<script type="text/javascript">
+var currentPrograms = [
+{% for current_program in current_programs %}
+    {
+        urlBase: "{{ current_program.getUrlBase }}",
+        name: "{{ current_program.niceName }}",
+        class_search: {% if current_program|hasModule:"ClassSearchModule" %}true{% else %}false{% endif %}
+    },
+{% endfor %}
+];
+var debug = {{ settings.DEBUG|yesno:"true,false" }};
+var rawToolbarLinks = JSON.parse(document.getElementById('toolbar-links-data').textContent);
+var toolbarLinks = Array.isArray(rawToolbarLinks) ? rawToolbarLinks : [];
+</script>
+<script type="text/javascript" src="/media/scripts/admin_bar.js"> </script>

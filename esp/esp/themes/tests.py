@@ -72,6 +72,14 @@ class ThemesTest(TestCase):
 
         self.client.logout()
 
+    def test_no_theme_page_has_admin_toolbar(self):
+        """With no theme loaded, pages still include the admin toolbar."""
+        Tag.unSetTag('current_theme_name')
+        self.client.login(username=self.admin.username, password='password')
+        content = str(self.client.get('/').content, encoding='UTF-8')
+        self.assertIn('id="adminbar"', content)
+        self.assertIn('/media/scripts/admin_bar.js', content)
+
     def testSelector(self):
         """ Check that theme selector functionality is working. """
 
