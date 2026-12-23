@@ -956,6 +956,7 @@ class LotteryAssignmentController(object):
         # ndmin is for corner cases where one of the array dimensions is 1.  If you don't include the ndmin parameter,
         # then "mono-dimensional axes will be squeezed" (see the numpy documentation), and the resulting array
         # would not have the right shape.
+        lottery_student_ids = set(self.student_ids.tolist())    # this program's lottery students, before the data replaces them
         self.student_sections = numpy.loadtxt(BytesIO(data_parts[0]), ndmin=2)
         self.student_ids = numpy.loadtxt(BytesIO(data_parts[1]), ndmin=1)
         self.section_ids = numpy.loadtxt(BytesIO(data_parts[2]), ndmin=1)
@@ -964,6 +965,8 @@ class LotteryAssignmentController(object):
         program_sections = set(ClassSection.objects.filter(parent_class__parent_program=self.program).values_list('id', flat=True))
         if not set(self.section_ids.tolist()) <= program_sections:
             raise LotteryException("These schedules include class sections that aren't in this program, so they weren't saved.")
+        if not set(self.student_ids.tolist()) <= lottery_student_ids:
+            raise LotteryException("These schedules include students who aren't in this program's lottery, so they weren't saved.")
 
     def clear_mailman_list(self, list_name):
         contents = list_contents(list_name)
