@@ -177,6 +177,11 @@ Theme Editor Contrast Warnings
 
 The theme editor (``/themes/customize``) now warns when a text colour is hard to read against the background it is shown on. A warning appears under the text colour, and a list at the top of the page names every such pair (click one to open its section of the editor), whenever their contrast is below 4.5:1, the WCAG AA minimum for text. The checks cover the page text, headings and links, both kinds of button, the barebones, droplets and bigpicture navigation bars (including hovered and dropdown items), the sidebars of barebones, bigpicture, circles and floaty (plus the active and hover sidebar links wherever those colours exist), and floaty's page titles. The warnings update as colours are picked and include the colours a Bootswatch theme supplies; they never stop a theme from being saved. The site's default link and button colours are themselves below this minimum, so most sites will see a few warnings before changing anything.
 
+Bulk and Automatic Class Flagging
+=================================
+
+The class search page has a new "Add Flag to All" button. Its popup lets you add a flag to all of the classes currently matching your search, create an auto-flag rule that adds the flag to any class matching your search whenever it is saved in the future, or both. Classes that already have the flag are skipped, and a message after saving reports how many classes were flagged. If the flag type is set to email teachers and an email can't be sent, a warning lists those classes so you can let their teachers know yourself.
+
 Bug Fixes
 =========
 
@@ -221,6 +226,8 @@ Bug Fixes
 - On the big board, Shift-dragging a "popular classes" chart pans it again, up to the top of the tallest stacked column. Panning had stopped working, with a JavaScript error on every mouse move, since the site's charting library was updated to Highcharts 12.
 - In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
 - While the class lottery holds a student, the registration checklist no longer shows the steps after it (such as "Sign up for Classes") as done, or counts them in its progress bar. Submitting class lottery preferences counted as signing up for classes, so students waiting on the class lottery saw a tick there and "4 of 4 registration requirements done".
+- The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing.
+- Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL.
 - The comm panel now warns you when embedded (pasted) images are removed from an email.
 
 Developer Notes
