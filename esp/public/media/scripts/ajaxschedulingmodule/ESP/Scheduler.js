@@ -119,10 +119,16 @@ function Scheduler(
         );
 
         // Set up keyboard shortcuts
+        // Delete and '/' edit text, so they aren't shortcuts while typing in a form field
+        var isTyping = function(evt) {
+            return $j(evt.target).is("input, textarea, select, [contenteditable]");
+        };
         $j("body").on("keydown", function(evt) {
             // console.log(evt);
             if(evt.key === 'Delete') { // delete is pressed: unschedule the selected section
-                this.sections.unscheduleSection(this.sections.selectedSection);
+                if(!isTyping(evt) && this.sections.selectedSection) {
+                    this.sections.unscheduleSection(this.sections.selectedSection);
+                }
             } else if(evt.key === 'Escape') { // escape is pressed: unselect the currently selected section and/or moderator
                 this.sections.unselectSection()
                 if(has_moderator_module === "True") this.moderatorDirectory.unselectModerator()
@@ -142,7 +148,7 @@ function Scheduler(
         }.bind(this));
 
         $j('body').on("keyup", function(evt) {
-            if(evt.key === '/') { // '/' is pressed: open the class directory and focus on the search box
+            if(evt.key === '/' && !isTyping(evt)) { // '/' is pressed: open the class directory and focus on the search box
                 $j("#side-panel").tabs({active: 0});
                 $j("#class-search-text").trigger("focus");
             }

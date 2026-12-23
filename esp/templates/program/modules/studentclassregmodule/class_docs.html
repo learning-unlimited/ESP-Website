@@ -1,8 +1,8 @@
-{% extends "program/modules/module_base.html" %}
+{% extends "main.html" %}
 
 {% block title %}Class Related Documents for {{cls.title }}{% endblock %}
 
-{% block module_content %}
+{% block content %}
 
 <link rel="stylesheet" href="/media/styles/battlescreen.css" type="text/css" />
 <style type="text/css">
@@ -23,7 +23,7 @@ td.instructions {
 The teachers of this class have provided the following materials for you.  We hope you find them useful, whether you are a student in the class or just someone interested in the subject!
 </p>
 
-<table cellpadding="4" cellspacing="0" align="center" width="550">
+<table cellpadding="4" cellspacing="0" align="center" width="550" style="max-width: 100%; overflow-wrap: anywhere;">
 	<tr>
 		<th style="text-align: center;">
 		Documents for {{ cls.emailcode }}&mdash;{{ cls.title }}

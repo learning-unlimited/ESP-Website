@@ -18,6 +18,7 @@
 <script type="text/javascript">
     var program_base_url = "/onsite/{{ program.getUrlBase }}/";
     var open_class_category = {{ open_class_category }};
+    var refresh_interval_ms = {{ refresh_interval_ms }};
     {% if initial_student %}
     set_current_student({{ initial_student }});
     {% endif %}
@@ -50,7 +51,7 @@
     <div id="settings_controls">
     <!-- make sure to update onsite/ajax_status.js when changing this -->
     <div><input type="checkbox" id="hide_full_control" checked/>Show full classes</div>
-    <div><input type="checkbox" id="override_control"/>Override size limits</div>
+    <div><input type="checkbox" id="override_control"/>Override size limits and schedule constraints</div>
     <div><input type="checkbox" id="grade_limits_control"/>Show classes outside student's grade range</div>
     <div><input type="checkbox" id="show_class_titles"/>Display class titles</div>
     <div><input type="checkbox" id="show_class_teachers"/>Display class teachers</div>
@@ -108,6 +109,7 @@
 <input id="schedule_pdf" class="control_button" type="button" value="Download schedule PDF" disabled="disabled"/>
 <input id="status_switch" class="control_button" type="button" value="Return to status view"/>
 <input id="reload_button" class="control_button" type="button" value="Refresh data" onclick="refresh_counts();"/>
+<span id="last_refresh"></span>
 <br />Select a printer:
 <select id="printer_selector" class="control_button">
     <option value="">Default printer</option>
