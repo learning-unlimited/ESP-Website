@@ -28,6 +28,8 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
     // relying on a global DOM selector).
     this.renderedRecurringTimeslots = [];
     this.renderedRecurringRoomId = null;
+    // Section IDs with a local comment save still waiting on the server
+    this.pendingCommentSaves = {};
 
     // Set up filtering
     this.filter = {
@@ -1021,8 +1023,8 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
      * @param locked: true if this class should be locked from scheduling
      * @param remote: true if this setComment request comes from the server and not local user
      */
-    this.setComment = function(section, comment, locked, remote){
-        updateCells = function() {
+    this.setComment = function(section, comment, locked, remote, onSuccess, onError){
+        var updateCells = function() {
             var assignment = this.scheduleAssignments[section.id];
             if(assignment.room_id) {
                 $j.each(assignment.timeslots, function(index, timeslot) {
@@ -1031,7 +1033,27 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             }
         }.bind(this);
 
+        // While a local save is in flight the section holds optimistic values,
+        // so don't treat a matching resubmit as already saved.
+        if(!remote && this.pendingCommentSaves[section.id]) {
+            var pendingMsg = "A comment save for this section is still in progress.";
+            this.matrix.messagePanel.addMessage("Error: " + pendingMsg, "error");
+            if (onError) {
+                onError(pendingMsg);
+            }
+            return;
+        }
+
+        // A changelog update that lands during a local save is the server's
+        // value, so the local save must not roll back over it if it fails.
+        if(remote && this.pendingCommentSaves[section.id]) {
+            this.pendingCommentSaves[section.id].remoteApplied = true;
+        }
+
         if(section.schedulingComment == comment && section.schedulingLocked == locked) {
+            if (onSuccess) {
+                onSuccess();
+            }
             return;
         }
 
@@ -1042,22 +1064,37 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         section.schedulingLocked = locked;
 
         if(!remote) {
+            var pending = {remoteApplied: false};
+            this.pendingCommentSaves[section.id] = pending;
             this.apiClient.set_comment(section.id, comment, locked, function(){
+                delete this.pendingCommentSaves[section.id];
                 // if successful, update the appearance of the cells
                 updateCells();
                 this.unselectSection();
+                if (onSuccess) {
+                    onSuccess();
+                }
             }.bind(this), function(msg){
+                delete this.pendingCommentSaves[section.id];
                 // if unsuccessful, revert the comment locked status and show an error
-                section.schedulingComment = old_comment;
-                section.schedulingLocked = old_locked;
+                if (!pending.remoteApplied) {
+                    section.schedulingComment = old_comment;
+                    section.schedulingLocked = old_locked;
+                }
                 this.matrix.messagePanel.addMessage("Error: " + msg, "error");
                 console.log(msg);
                 this.unselectSection();
+                if (onError) {
+                    onError(msg);
+                }
             }.bind(this));
         } else {
             // if this is from the changelog, just update the appearance of the cells
             updateCells();
             this.unselectSection();
+            if (onSuccess) {
+                onSuccess();
+            }
         }
     }
 

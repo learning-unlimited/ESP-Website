@@ -287,21 +287,27 @@ class AJAXSchedulingModule(ProgramModuleObj):
                     msg=f"Room {base_room.name} does not exist at the times requested by {cls.emailcode()}.",
                 )
 
+        failed_retval = None
         with transaction.atomic():
             # Unschedule all of the section(s)
             for cls, _, _, _ in validated:
                 retval = self.ajax_schedule_deletereg(prog, cls, user)
                 if not json.loads(retval.content)['ret']:
                     transaction.set_rollback(True)
-                    return retval
+                    failed_retval = retval
+                    break
 
             # Reschedule all of the section(s)
-            for cls, room_id, _, timeslots in validated:
-                if room_id is not None:
-                    retval = self.ajax_schedule_assignreg(prog, cls, timeslots, [room_id], user, override)
-                    if not json.loads(retval.content)['ret']:
-                        transaction.set_rollback(True)
-                        return retval
+            if failed_retval is None:
+                for cls, room_id, _, timeslots in validated:
+                    if room_id is not None:
+                        retval = self.ajax_schedule_assignreg(prog, cls, timeslots, [room_id], user, override)
+                        if not json.loads(retval.content)['ret']:
+                            transaction.set_rollback(True)
+                            failed_retval = retval
+                            break
+        if failed_retval is not None:
+            return failed_retval
 
         return self.makeret(prog, ret=True, msg="Class sections successfully swapped")
 

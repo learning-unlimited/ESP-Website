@@ -14,31 +14,34 @@ function SectionCommentDialog(el, sections) {
         modal: true,
         buttons: {
             "Set Comment": function() {
-                if (this.doSetComment()) {
-                    this.dialog.dialog("close");
-                }
+                this.doSetComment();
             }.bind(this),
             Cancel: function() {
                 this.dialog.dialog("close");
             }.bind(this),
         },
         close: function() {
+            // End this editing session so a late save response can't close a newer one
+            this.sessionId++;
+            this.saving = false;
             this.el.find('form')[0].reset();
         }.bind(this),
     });
     //  Enter in the comment field submits the form; save instead of reloading.
     el.find('form').on("submit", function(evt) {
         evt.preventDefault();
-        if (this.doSetComment()) {
-            this.dialog.dialog("close");
-        }
+        this.doSetComment();
     }.bind(this));
     this.sections = sections;
+    this.sessionId = 0;
+    this.saving = false;
 
     /**
      * Show the dialog for the given section.
      */
     this.show = function(section) {
+        this.sessionId++;
+        this.saving = false;
         this.el.data('section', section.id);
         this.el.find('#commentDialog-comment').val(section.schedulingComment);
         if(section.schedulingLocked) {
@@ -48,15 +51,41 @@ function SectionCommentDialog(el, sections) {
     }.bind(this);
 
     this.doSetComment = function() {
+        if (this.saving) {
+            return false;
+        }
         var comment = this.el.find('#commentDialog-comment').val();
-        if (comment.length > 256) {
-            alert("Comment must be 256 characters or fewer (currently " + comment.length + ").");
+        var commentLen = Array.from(comment).length;
+        if (commentLen > 256) {
+            alert("Comment must be 256 characters or fewer (currently " + commentLen + ").");
             return false;
         }
         var section = this.sections.sections_data[this.el.data('section')];
+        var locked = this.el.find('#commentDialog-lock').prop("checked");
+        var session = this.sessionId;
+        this.saving = true;
         this.sections.setComment(section,
                                  comment,
-                                 this.el.find('#commentDialog-lock').prop("checked"));
+                                 locked,
+                                 false,
+                                 function() {
+                                     if (session !== this.sessionId) {
+                                         return;
+                                     }
+                                     // Keep edits typed while the save was pending
+                                     if (this.el.find('#commentDialog-comment').val() !== comment ||
+                                         this.el.find('#commentDialog-lock').prop("checked") !== locked) {
+                                         this.saving = false;
+                                         return;
+                                     }
+                                     this.dialog.dialog("close");
+                                 }.bind(this),
+                                 function() {
+                                     // Keep the dialog open so the user's draft is preserved
+                                     if (session === this.sessionId) {
+                                         this.saving = false;
+                                     }
+                                 }.bind(this));
         return true;
     }.bind(this);
 }
