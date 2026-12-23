@@ -151,6 +151,8 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
                     studentAll_perm.save()
                 # Add tag to indicate student lottery has been run
                 Tag.setTag('student_lottery_run', target=prog, value='True')
+                # setTag clears the cached tag before this commits, so a request in between could cache the old value
+                transaction.on_commit(lambda: Tag._getTag.delete_key_set({'key': 'student_lottery_run', 'target': prog}))
             messages['success'].append("The student lottery has been run successfully")
 
         return messages

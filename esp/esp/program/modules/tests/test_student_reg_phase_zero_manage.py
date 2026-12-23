@@ -193,6 +193,24 @@ class StudentRegPhaseZeroManageTest(ProgramFrameworkTest):
         self.assertIn("The student lottery has already been run", messages['error'])
         self.assertEqual(Permission.objects.filter(program=self.program, role__name=role).count(), perms)
 
+    def test_lottery_run_tag_isnt_left_stale_in_the_cache(self):
+        """A request that reads the tag while the lottery's transaction is still open caches "not run"; committing
+        clears that, so the page offers Undo."""
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+        run_tag = Tag.objects.filter(key='student_lottery_run', object_id=self.program.id)
+        with self.captureOnCommitCallbacks() as callbacks:
+            self.moduleobj.lottery(self.program, str(self.program) + " Winner", {'mode': 'default'})
+            # update() skips the save signals, so this caches the value another request would have seen before commit
+            run_tag.update(value='False')
+            self.assertFalse(Tag.getBooleanTag('student_lottery_run', self.program))
+            run_tag.update(value='True')
+        for callback in callbacks:
+            callback()
+        self.assertTrue(Tag.getBooleanTag('student_lottery_run', self.program))
+
     def test_opening_all_deadlines_starts_unchecked(self):
         self.assertTrue(self.client.login(username=self.admins[0].username, password='password'))
         response = self.client.get('/manage/%s/phasezero' % self.program.getUrlBase())
