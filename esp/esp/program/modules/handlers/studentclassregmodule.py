@@ -52,6 +52,7 @@ from esp.program.modules.admin_search import AdminSearchEntry, SEARCH_CATEGORY_C
 
 from esp.program.controllers.studentclassregmodule import RegistrationTypeController as RTC
 from esp.program.models  import ClassSubject, ClassSection, ClassCategories, RegistrationProfile, Program, StudentRegistration, StudentSubjectInterest, autocorrect_schedule, schedule_change_blockers, unmet_requirements
+from esp.program.models.class_ import CATALOG_UNSORTABLE_FIELDS, parse_catalog_sort_fields, unresolvable_catalog_sort_fields
 from esp.utils.web import render_to_response
 from esp.middleware      import ESPError, ESPError_NoLog
 from django.contrib import messages
@@ -652,20 +653,31 @@ class StudentClassRegModule(ProgramModuleObj):
         # Is the catalog sorted by category? If so, by which aspect of category?
         # Default is to sort by category symbol
         catalog_sort = 'category__symbol'
-        program_sort_fields = Tag.getProgramTag('catalog_sort_fields', prog)
-        if program_sort_fields:
-            catalog_sort = program_sort_fields.split(',')[0]
+        # Follow the order the catalog actually uses (see ClassManager.catalog_cached)
+        order_args = [f for f in parse_catalog_sort_fields(Tag.getProgramTag('catalog_sort_fields', prog))
+                      if f.lstrip('-') not in CATALOG_UNSORTABLE_FIELDS]
+        if order_args and unresolvable_catalog_sort_fields(order_args):
+            catalog_sort = 'id'
+        elif order_args:
+            catalog_sort = order_args[0]
 
-        catalog_sort_split = catalog_sort.split('__')
-        if catalog_sort_split[0] == 'category' and catalog_sort_split[1] in ['id', 'category', 'symbol']:
-            sort_field = catalog_sort_split[1]
+        # A leading '-' sorts the categories in descending order, as it does the classes
+        descending = catalog_sort.startswith('-')
+        if descending:
+            catalog_sort = catalog_sort[1:]
+        # A bare 'category' sorts classes by category ID
+        if catalog_sort == 'category':
+            catalog_sort = 'category__id'
+        if catalog_sort in ['category__id', 'category__category', 'category__symbol']:
+            sort_field = catalog_sort.split('__')[1]
         elif force_sort:
             # Separate catalog pages always need a category list, even when class sorting
             # is not category-based.
             sort_field = 'symbol'
+            descending = False
         else:
             return None
-        return sorted(list(categories.values()), key = lambda cat: cat[sort_field])
+        return sorted(list(categories.values()), key = lambda cat: cat[sort_field], reverse=descending)
 
     @aux_call
     @needs_student_in_grade
@@ -770,16 +782,19 @@ class StudentClassRegModule(ProgramModuleObj):
         </p>
 """
 
-        class_category_id = None
+        prev_category_id = None
         for cls in classes:
-            if cls.category.id != class_category_id and categories_sort:
-                class_category_id = cls.category.id
-                if (class_category_id != None):
+            if categories_sort and cls.category.id != prev_category_id:
+                if prev_category_id is not None:
                     class_blobs.append('</div>')
-                class_blobs.append(category_header_str.format(cat_id=class_category_id, cat_name=cls.category.category, category_list_href=category_list_href))
+                prev_category_id = cls.category.id
+                class_blobs.append(category_header_str.format(cat_id=prev_category_id, cat_name=cls.category.category, category_list_href=category_list_href))
             class_blobs.append(render_class_direct(cls))
             class_blobs.append('<br />')
+        if prev_category_id is not None:
+            class_blobs.append('</div>')
         context['class_descs'] = ''.join(class_blobs)
+        context['difficulty_choices'] = Tag.getDifficultyChoices()
         #   Include the program explicitly; this is a cached page, without RequestContext
         context['program'] = self.program
 
@@ -876,7 +891,7 @@ class StudentClassRegModule(ProgramModuleObj):
         for module in prog.getModules():
             if isinstance(module, ProgramPrintables):
                 #   Use it to generate a PDF catalog with the default settings
-                response = module.coursecatalog(request, tl, one, two, module, extra, prog)
+                response = module.render_course_catalog(public=True)
                 response['Cache-Control'] = self._catalog_cache_control(closed)
                 return response
         raise ESPError('Unable to generate a PDF catalog because the ProgramPrintables module is not installed for this program.', log=False)

@@ -39,10 +39,10 @@ from unittest.mock import patch
 
 import psycopg2
 from django.db import connection, transaction
-from django.db.utils import OperationalError
+from django.db.utils import IntegrityError, OperationalError
 from django.test import RequestFactory, TransactionTestCase, override_settings
 
-from esp.customforms.models import Form, Field, Page, Section
+from esp.customforms.models import Form, Field, Page, Section, Attribute
 from esp.customforms.DynamicModel import (
     DynamicModelHandler, PG_LOCK_NOT_AVAILABLE, lock_timeout, schema_lock)
 from esp.customforms.DynamicForm import FormHandler
@@ -234,6 +234,93 @@ class CustomFormsTest(TestCase):
             if entry[0] in ['user_id', 'user_display', 'user_email', 'username']:
                 continue
             self.assertTrue(entry[0] in responses_corrected)
+    def test_comboform_done_transaction_rollback(self):
+        """ Test that a linked model creation failure rolls back the entire transaction. """
+        from unittest.mock import patch
+        from django.apps import apps
+        from esp.users.models import ContactInfo
+        import json
+
+        self.client.login(username=self.admin.username, password='password')
+
+        form_data = {
+            'title': 'Test Rollback Form',
+            'perms': '',
+            'link_id': -1,
+            'success_url': '/formsuccess.html',
+            'success_message': 'Thank you!',
+            'anonymous': False,
+            'pages': [{
+                'parent_id': -1,
+                'sections': [{
+                    'fields': [
+                        {'data': {'field_type': 'ContactInfo_e_mail', 'question_text': 'Your Email', 'seq': 0, 'required': True, 'parent_id': -1, 'attrs':{}, 'help_text': ''}},
+                        {'data': {'field_type': 'TeacherInfo_bio', 'question_text': 'Your Bio', 'seq': 1, 'required': True, 'parent_id': -1, 'attrs':{}, 'help_text': ''}},
+                    ],
+                'data': {'help_text': '', 'question_text': '', 'seq': 0}
+                }],
+                'seq': 0
+            }],
+            'link_type': '-1',
+            'desc': 'Test'
+        }
+
+        response = self.client.post("/customforms/submit/", json.dumps(form_data), content_type='application/json', HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(response.status_code, 200)
+
+        forms = Form.objects.filter(title='Test Rollback Form')
+        self.assertTrue(forms.exists())
+        form = forms[0]
+        fields = form.field_set.all()
+        email_field = fields.get(label='Your Email')
+        bio_field = fields.get(label='Your Bio')
+
+        # Pre-create contact info for student so cf_link_instance finds it
+        contact = ContactInfo.objects.create(
+            user=self.student,
+            first_name='Test',
+            last_name='Student',
+            e_mail='original@example.com'
+        )
+
+        fh = FormHandler(form=form, request=None)
+        form_class = fh._getFormList()[0]
+        bound_form = form_class(data={
+            f'question_{email_field.id}': 'updated@example.com',
+            f'question_{bio_field.id}': 'Some bio'
+        })
+        self.assertTrue(bound_form.is_valid())
+
+        from django.test import RequestFactory
+        from esp.customforms.DynamicForm import ComboForm
+        rf = RequestFactory()
+        request = rf.post(f"/customforms/view/{form.id}/")
+        request.user = self.student
+
+        wizard = ComboForm()
+        wizard.form = form
+        wizard.curr_request = request
+        wizard.form_handler = FormHandler(form=form, request=request, user=self.student)
+
+        from esp.customforms.linkfields import cf_cache
+        AppsTeacherInfo = apps.get_model('users', 'TeacherInfo')
+        TeacherInfo = cf_cache.modelForLinkField('TeacherInfo_bio') or AppsTeacherInfo
+        TeacherInfo.objects.filter(user=self.student).delete()
+        AppsTeacherInfo.objects.filter(user=self.student).delete()
+
+        with patch.object(TeacherInfo.objects, 'create', side_effect=Exception("Simulated DB failure")), \
+             patch.object(AppsTeacherInfo.objects, 'create', side_effect=Exception("Simulated DB failure")), \
+             patch.object(TeacherInfo, 'save', side_effect=Exception("Simulated DB failure")), \
+             patch.object(AppsTeacherInfo, 'save', side_effect=Exception("Simulated DB failure")):
+            with self.assertRaises(Exception) as cm:
+                wizard.done([bound_form])
+            self.assertEqual(str(cm.exception), "Simulated DB failure")
+
+        # Verify that ContactInfo was rolled back and not updated
+        contact.refresh_from_db()
+        self.assertEqual(contact.e_mail, 'original@example.com', "ContactInfo change was not rolled back!")
+        self.assertEqual(ContactInfo.objects.filter(user=self.student).count(), 1)
+
 
 
 class LandingViewTest(TestCase):
@@ -741,7 +828,7 @@ class EmptyFormTitleValidationTest(TestCase):
 
 
 class FormOwnershipAccessTest(TestCase):
-    """Tests that only the form creator, admins, or morphed users can access form response data."""
+    """Tests that only the form creator, admins, or morphed users can access or modify a form and its response data."""
 
     def setUp(self):
         self.admin, _ = ESPUser.objects.get_or_create(username='owner_admin')
@@ -881,6 +968,128 @@ class FormOwnershipAccessTest(TestCase):
             {'form_id': 999999, 'question_name': self.question_name},
         )
         self.assertEqual(response.status_code, 404)
+
+    def test_owner_can_get_metadata(self):
+        self.client.login(username='owner_teacher', password='password')
+        response = self.client.get(
+            '/customforms/metadata/',
+            {'form_id': self.form.id},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest'
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['title'], 'Ownership Test Form')
+
+    def test_nonowner_teacher_cannot_get_metadata(self):
+        """The form builder's 'create from existing form' dropdown only lists
+        forms you created, but the endpoint behind it used to serve any form
+        to any teacher who asked for it by id."""
+        self.client.login(username='other_teacher', password='password')
+        response = self.client.get(
+            '/customforms/metadata/',
+            {'form_id': self.form.id},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest'
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn('message', response.json())
+
+    def test_admin_can_get_any_metadata(self):
+        self.client.login(username='owner_admin', password='password')
+        response = self.client.get(
+            '/customforms/metadata/',
+            {'form_id': self.form.id},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest'
+        )
+        self.assertEqual(response.status_code, 200)
+
+    def test_metadata_nonexistent_form_returns_404(self):
+        """Unknown id is a 404 like the other form_id endpoints, but with a
+        JSON body, since the form builder reads .message off the failure."""
+        self.client.login(username='owner_teacher', password='password')
+        response = self.client.get(
+            '/customforms/metadata/',
+            {'form_id': 999999},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest'
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertIn('message', response.json())
+
+    def test_metadata_missing_form_id_returns_400(self):
+        self.client.login(username='owner_teacher', password='password')
+        response = self.client.get(
+            '/customforms/metadata/',
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest'
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('message', response.json())
+
+    def _post_modify(self, title):
+        modify_data = {
+            'form_id': self.form.id,
+            'title': title,
+            'desc': 'Test',
+            'perms': '',
+            'success_message': 'OK',
+            'success_url': '/',
+            'link_type': '-1',
+            'link_id': -1,
+            'pages': []
+        }
+        return self.client.post('/customforms/modify/', json.dumps(modify_data),
+                                content_type='application/json',
+                                HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+
+    def test_owner_can_modify_form(self):
+        self.client.login(username='owner_teacher', password='password')
+        response = self._post_modify('Renamed by owner')
+        self.assertEqual(response.status_code, 200)
+        self.form.refresh_from_db()
+        self.assertEqual(self.form.title, 'Renamed by owner')
+
+    def test_nonowner_teacher_cannot_modify_form(self):
+        self.client.login(username='other_teacher', password='password')
+        response = self._post_modify('Renamed by someone else')
+        self.assertEqual(response.status_code, 403)
+        self.assertIn('message', response.json())
+        self.form.refresh_from_db()
+        self.assertEqual(self.form.title, 'Ownership Test Form')
+        self.assertTrue(Field.objects.filter(id=self.field.id).exists())
+
+    def test_admin_can_modify_any_form(self):
+        self.client.login(username='owner_admin', password='password')
+        response = self._post_modify('Renamed by admin')
+        self.assertEqual(response.status_code, 200)
+        self.form.refresh_from_db()
+        self.assertEqual(self.form.title, 'Renamed by admin')
+
+
+class SetAttributeUpdateOrCreateTest(TestCase):
+    def setUp(self):
+        user, _ = ESPUser.objects.get_or_create(username='attr_owner')
+        form = Form.objects.create(title='Attr Form', created_by=user)
+        page = Page.objects.create(form=form, seq=0)
+        section = Section.objects.create(page=page, title='S', seq=0)
+        self.field = Field.objects.create(
+            form=form, section=section, field_type='textField',
+            seq=0, label='Q',
+        )
+
+    def test_set_attribute_creates_and_updates(self):
+        attr = self.field.set_attribute('charlimits', '0,100')
+        self.assertEqual(Attribute.objects.filter(field=self.field, attr_type='charlimits').count(), 1)
+        self.assertEqual(attr.value, '0,100')
+
+        updated = self.field.set_attribute('charlimits', '0,200')
+        self.assertEqual(Attribute.objects.filter(field=self.field, attr_type='charlimits').count(), 1)
+        self.assertEqual(updated.id, attr.id)
+        updated.refresh_from_db()
+        self.assertEqual(updated.value, '0,200')
+
+    def test_duplicate_attribute_blocked_at_database_level(self):
+        Attribute.objects.create(field=self.field, attr_type='charlimits', value='0,100')
+        # Atomic block keeps the expected IntegrityError from breaking the test transaction.
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Attribute.objects.create(field=self.field, attr_type='charlimits', value='0,200')
 
 
 class CustomFormModelOrderingTest(TestCase):

@@ -78,7 +78,9 @@ users to whom you are sending this email.
 <p>
 <strong>Email body:</strong>
 <br />
-<iframe srcdoc="{{ rendered_text|join:""|escape }}" style="width: 100%; max-height: 800px;"></iframe>
+{# Sized in its own onload attribute, which is in place before the frame can finish loading #}
+<iframe srcdoc="{{ rendered_text|join:""|escape }}" style="width: 100%; max-height: 800px;"
+        onload="this.style.height = this.contentWindow.document.body.scrollHeight + 16 + 'px';"></iframe>
 <br />
 </p>
 
@@ -120,12 +122,6 @@ users to whom you are sending this email.
 
 <script>
 $j(function() {
-    $j("iframe").each(function(index, element) {
-        element.onload = function() {
-            element.style.height = element.contentWindow.document.body.scrollHeight + 16 + 'px';
-        }
-    });
-
     $j('#send-test-email-btn').on('click', function() {
         var btn = $j(this);
         var status = $j('#send-test-email-status');

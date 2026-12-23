@@ -18,7 +18,8 @@ from django.http import HttpResponse
 from django.test import RequestFactory
 from unittest.mock import MagicMock, patch
 
-from esp.program.models import Program
+from esp.program.class_status import ClassStatus
+from esp.program.models import ClassSection, Program
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.modules.base import ProgramModuleObj
 from esp.survey.models import (
@@ -29,6 +30,7 @@ from esp.survey.models import (
     Survey,
     SurveyResponse,
 )
+from esp.survey.templatetags.survey import average, stdev
 from esp.survey.views import survey_review
 from esp.program.modules.forms.surveys import QuestionForm
 from esp.tests.util import CacheFlushTestCase as TestCase
@@ -928,3 +930,182 @@ class SurveyViewsContextIsolationTest(ProgramFrameworkTest):
 
         self.assertIsNot(first_context, second_context)
         self.assertNotIn('leaked_from_first_request', second_context)
+
+
+# ===== Template Filter Tests =====
+
+class SurveyTemplateFiltersTest(TestCase):
+    """Tests for the average and stdev template filters in esp.survey.templatetags.survey."""
+
+    def test_average_fractional_result(self):
+        self.assertEqual(average([3, 4, 4]), '3.67')
+        self.assertEqual(average(['3', '4', '4']), '3.67')
+
+    def test_average_exact_result(self):
+        self.assertEqual(average([2, 4, 6]), '4.0')
+        self.assertEqual(average([5]), '5.0')
+
+    def test_average_empty_list(self):
+        self.assertEqual(average([]), 'N/A')
+
+    def test_average_non_numeric_input(self):
+        self.assertEqual(average(['3', 'invalid', '4']), 'N/A')
+        self.assertEqual(average([None]), 'N/A')
+
+    def test_stdev_fractional_result(self):
+        # Population stdev of [3, 4, 4]: mean = 11/3, variance = 2/9, stdev = sqrt(2)/3 ≈ 0.4714 -> '0.47'
+        self.assertEqual(stdev([3, 4, 4]), '0.47')
+        self.assertEqual(stdev(['3', '4', '4']), '0.47')
+
+    def test_stdev_distinguishes_from_mean_absolute_deviation(self):
+        # For [1, 2, 3, 4]: mean = 2.5
+        # Mean absolute deviation = (1.5 + 0.5 + 0.5 + 1.5) / 4 = 1.0
+        # Population stdev = sqrt((2.25 + 0.25 + 0.25 + 2.25) / 4) = sqrt(1.25) ≈ 1.118 -> '1.12'
+        self.assertEqual(stdev([1, 2, 3, 4]), '1.12')
+
+    def test_stdev_identical_values(self):
+        self.assertEqual(stdev([4, 4, 4]), '0.0')
+        self.assertEqual(stdev([5]), '0.0')
+
+    def test_stdev_empty_list(self):
+        self.assertEqual(stdev([]), 'N/A')
+
+    def test_stdev_non_numeric_input(self):
+        self.assertEqual(stdev(['3', 'invalid', '4']), 'N/A')
+        self.assertEqual(stdev([None]), 'N/A')
+
+
+class SurveyResultsMalformedIdTest(ProgramFrameworkTest):
+    """The survey results pages must ignore a non-numeric teacher_id,
+    classsection_id or classsubject_id instead of raising ValueError
+    (issue #6290)."""
+
+    def setUp(self):
+        super().setUp(num_students=0)
+        self.survey = Survey.objects.create(
+            name='Learn Survey', program=self.program, category='learn')
+        Survey.objects.create(
+            name='Teach Survey', program=self.program, category='teach')
+        self.factory = RequestFactory()
+        self.admin = self.admins[0]
+        self.one, self.two = self.program.url.split('/')
+
+    def call(self, method, data):
+        from esp.survey.views import get_survey_info
+        request = getattr(self.factory, method)('/manage/survey', data)
+        request.user = self.admin
+        return get_survey_info(request, 'manage', self.one, self.two)
+
+    def test_non_numeric_get_teacher_id_is_ignored(self):
+        for value in ['abc', '', '1.5']:
+            user, prog, surveys = self.call('get', {'teacher_id': value})
+            self.assertEqual(user, self.admin)
+            self.assertEqual(prog, self.program)
+            self.assertEqual(surveys.count(), 2)
+
+    def test_non_numeric_post_teacher_id_is_ignored(self):
+        user, prog, surveys = self.call('post', {'teacher_id': 'abc'})
+        self.assertEqual(user, self.admin)
+        self.assertEqual(surveys.count(), 2)
+
+    def test_valid_teacher_id_still_selects_teacher(self):
+        teacher = self.teachers[0]
+        user, prog, surveys = self.call('get', {'teacher_id': str(teacher.id)})
+        self.assertEqual(user, teacher)
+        self.assertEqual(list(surveys), [self.survey])
+
+    def test_searched_teacher_used_when_url_teacher_id_malformed(self):
+        # The teacher search form posts back to the current URL, query string included.
+        from esp.survey.views import get_survey_info
+        teacher = self.teachers[0]
+        request = self.factory.post('/manage/survey?teacher_id=abc', {'target_user': teacher.id})
+        request.user = self.admin
+        user, prog, surveys = get_survey_info(request, 'manage', self.one, self.two)
+        self.assertEqual(user, teacher)
+        self.assertEqual(list(surveys), [self.survey])
+
+    def test_pages_render_with_malformed_ids(self):
+        teacher = self.teachers[0]
+        pages = [
+            (self.admin, f'/manage/{self.program.url}/surveys/review'),
+            (self.admin, f'/manage/{self.program.url}/surveys/review_pdf'),
+            (self.admin, f'/manage/{self.program.url}/surveys/dump'),
+            (teacher, f'/teach/{self.program.url}/survey/review'),
+        ]
+        with patch('esp.survey.views.render_to_latex', return_value=HttpResponse()):
+            for user, url in pages:
+                self.client.force_login(user)
+                for key in ['teacher_id', 'classsection_id', 'classsubject_id']:
+                    for value in ['abc', '', '1.5']:
+                        for method in [self.client.get, self.client.post]:
+                            with self.subTest(url=url, key=key, value=value, method=method.__name__):
+                                response = method(url, {key: value})
+                                self.assertEqual(response.status_code, 200)
+
+    def test_review_selects_requested_teacher(self):
+        teacher = self.teachers[0]
+        self.client.force_login(self.admin)
+        url = f'/manage/{self.program.url}/surveys/review'
+        for method in [self.client.get, self.client.post]:
+            response = method(url, {'teacher_id': teacher.id})
+            self.assertEqual(response.context['teacher'], teacher)
+            self.assertEqual(
+                set(response.context['sections']),
+                set(teacher.getTaughtSections(self.program)))
+
+
+class TeacherSurveyReviewAccessTest(ProgramFrameworkTest):
+    """Teachers can only see survey results for classes they teach."""
+
+    def setUp(self):
+        super().setUp(num_students=0)
+        self.me, self.other = self.teachers[0], self.teachers[1]
+        mine = set(self.me.getTaughtSections(self.program))
+        self.my_sec = next(iter(mine))
+        self.other_sec = next(sec for sec in self.other.getTaughtSections(self.program) if sec not in mine)
+        survey = Survey.objects.create(name='Learn Survey', program=self.program, category='learn')
+        qtype, _ = QuestionType.objects.get_or_create(name='Long Answer', defaults={'_param_names': 'Rows'})
+        question = Question.objects.create(
+            survey=survey, name='Comments?', question_type=qtype, per_class=True, seq=0)
+        response = SurveyResponse.objects.create(survey=survey)
+        Answer.objects.create(
+            survey_response=response, question=question,
+            content_type=ContentType.objects.get_for_model(ClassSection), object_id=self.other_sec.id,
+            value='OTHER TEACHER FEEDBACK', value_type="<class 'str'>")
+        self.url = f'/teach/{self.program.url}/survey/review'
+
+    def get(self, user, data):
+        self.client.force_login(user)
+        with patch('esp.survey.views.render_to_latex', return_value=HttpResponse()):
+            return self.client.get(self.url, data)
+
+    def test_other_teachers_classes_are_refused(self):
+        for data in [{'teacher_id': self.other.id},
+                     {'classsection_id': self.other_sec.id},
+                     {'classsubject_id': self.other_sec.parent_class_id}]:
+            with self.subTest(data=data):
+                response = self.get(self.me, data)
+                self.assertNotContains(response, 'OTHER TEACHER FEEDBACK', status_code=500)
+                self.assertContains(response, 'classes you teach', status_code=500)
+
+    def test_own_classes_are_allowed(self):
+        for data in [{}, {'teacher_id': self.me.id},
+                     {'classsection_id': self.my_sec.id},
+                     {'classsubject_id': self.my_sec.parent_class_id}]:
+            with self.subTest(data=data):
+                self.assertEqual(self.get(self.me, data).status_code, 200)
+
+    def test_own_unapproved_classes_are_allowed(self):
+        cls = self.my_sec.parent_class
+        for status in [ClassStatus.DRAFT, ClassStatus.REJECTED, ClassStatus.CANCELLED]:
+            for obj in [cls, self.my_sec]:
+                obj.status = status
+                obj.save()
+            for data in [{'classsection_id': self.my_sec.id}, {'classsubject_id': cls.id}]:
+                with self.subTest(status=status, data=data):
+                    self.assertEqual(self.get(self.me, data).status_code, 200)
+
+
+    def test_admin_can_view_any_class(self):
+        response = self.get(self.admins[0], {'classsection_id': self.other_sec.id})
+        self.assertContains(response, 'OTHER TEACHER FEEDBACK')
