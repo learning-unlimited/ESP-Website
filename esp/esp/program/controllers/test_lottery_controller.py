@@ -18,6 +18,7 @@ from django.test import override_settings
 
 from esp.program.controllers.lottery import LotteryAssignmentController, LotteryException
 from esp.program.models import (
+    ClassSection,
     ClassSubject,
     RegistrationProfile,
     RegistrationType,
@@ -342,6 +343,24 @@ class LotterySaveTest(LotteryTestBase):
         ).count()
         self.assertEqual(remaining, 0)
 
+    def test_mailman_class_list_gets_every_sections_students(self):
+        ctrl = self._make_controller()
+        first = ctrl.sections[0]
+        second = first.parent_class.add_section()
+        ctrl.section_ids = numpy.array([first.id, second.id])
+        ctrl.student_ids = numpy.array([self.students[0].id, self.students[1].id])
+        ctrl.student_sections = numpy.array([[True, False], [False, True]])
+        with override_settings(USE_MAILMAN=True), \
+                patch('esp.program.controllers.lottery.list_contents', return_value=[]), \
+                patch('esp.program.controllers.lottery.add_list_members') as add_members:
+            ctrl.update_mailman_lists()
+        lists = {call.args[0]: {u.id for u in call.args[1]} for call in add_members.call_args_list}
+        self.assertEqual(len(add_members.call_args_list), len(lists), 'each list should be filled once')
+        self.assertEqual(lists[f'{first.parent_class.emailcode()}-students'],
+                         {self.students[0].id, self.students[1].id})
+        self.assertEqual(lists[f'{first.emailcode()}-students'], {self.students[0].id})
+        self.assertEqual(lists[f'{second.emailcode()}-students'], {self.students[1].id})
+
     def test_clear_does_not_delete_records(self):
         """clear_saved_assignments() expires SRs but does not delete them."""
         ctrl = self._run_lottery()
@@ -503,6 +522,19 @@ class LotteryStudentLotteryTest(LotteryTestBase):
         with self.assertRaises(LotteryException):
             self._make_controller()
 
+    def test_selected_students_with_only_enrollments_left_is_reported(self):
+        """Selected students stay listed for an earlier enrollment after withdrawing every preference, which
+        doesn't count as having preferences."""
+        self._select(self.students[:4], individually=[])
+        ctrl = self._make_controller()
+        ctrl.compute_assignments()
+        ctrl.save_assignments(try_mailman=False)
+        self.assertTrue(self._enrolled(), 'the fixture should enroll a selected student')
+        StudentRegistration.objects.filter(user__in=self.students[:4], relationship=self.priority_rt).delete()
+        with self.assertRaises(LotteryException):
+            self._make_controller()
+        self.assertTrue(LotteryAssignmentController(self.program, require_preferences=False).lotteried_students)
+
     def _enrolled(self):
         return set(StudentRegistration.valid_objects().filter(
             relationship=self.enrolled_rt, section__parent_class__parent_program=self.program,
@@ -578,7 +610,11 @@ class LotteryStudentLotteryTest(LotteryTestBase):
                 patch('esp.program.controllers.lottery.add_list_members') as add_members:
             saving.save_assignments()
         self.assertEqual(self._enrolled(), exported)
-        self.assertTrue(add_members.called)
+        lists = {call.args[0]: {u.id for u in call.args[1]} for call in add_members.call_args_list}
+        for student_id, section_id in exported:
+            section = ClassSection.objects.get(id=section_id)
+            self.assertIn(student_id, lists[f'{section.emailcode()}-students'])
+            self.assertIn(student_id, lists[f'{section.parent_class.emailcode()}-students'])
 
     def test_selected_students_without_grades_dont_break_the_lottery(self):
         self._select(self.students[:2], individually=[])

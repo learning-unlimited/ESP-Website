@@ -181,6 +181,7 @@ Bug Fixes
 =========
 
 - Once a program has run its student lottery (phase zero), the class lottery ("Generate Student Schedules") now leaves out students the student lottery didn't select, or who didn't enter. Previously it assigned classes to everyone who had starred or ranked classes, including those students.
+- When Mailman is enabled, saving class lottery schedules now puts the students of every section of a class on that class's mailing list. Previously a class with more than one section ended up listing only its last section's students.
 - Sites with no theme selected now show administrators the Admin Toolbar (user search and admin links), as themed sites do.
 - The teacher custom form, teacher quiz and student custom form module pages now check required fields and field formats in the browser before submitting, as standalone custom forms do. The date check on all custom forms now also accepts the format the site re-displays saved dates in (such as "2026-11-14"). Phone numbers are no longer checked in the browser, which rejected international numbers the site accepts; the server still checks them.
 - The "First Step" and "Prev Step" buttons on custom forms no longer require the current page to be filled in correctly, so users can go back without completing it first.

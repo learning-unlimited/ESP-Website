@@ -126,7 +126,8 @@ class LotteryAssignmentController(object):
         else:
             raise Exception('Cannot retrieve lottery preferences for program, please ensure that it has the lottery module.')
         # Students the student lottery (phase zero) didn't select take no part, even with preferences saved
-        if Tag.getBooleanTag('student_lottery_run', self.program):
+        student_lottery_run = Tag.getBooleanTag('student_lottery_run', self.program)
+        if student_lottery_run:
             ids = self.lotteried_students
             if hasattr(ids, 'values_list'):
                 ids = list(ids.values_list('id', flat=True))
@@ -149,6 +150,9 @@ class LotteryAssignmentController(object):
         numpy.random.seed(self.now.microsecond)
 
         self.initialize()
+        # A selected student with only an enrollment left is still listed, so check for actual preferences
+        if require_preferences and student_lottery_run and not (self.interest.any() or any(p.any() for p in self.priority)):
+            raise LotteryException('None of the students the student lottery selected have class preferences.')
 
         if self.options['stats_display']:
             logger.info('Initialized lottery assignment for %d students, %d sections, %d timeslots', self.num_students, self.num_sections, self.num_timeslots)
@@ -1013,16 +1017,19 @@ class LotteryAssignmentController(object):
     def update_mailman_lists(self, delete=True):
         if hasattr(settings, 'USE_MAILMAN') and settings.USE_MAILMAN:
             program_list = f"{self.program.program_type}_{self.program.program_instance}-students"
-            self.clear_mailman_list(program_list)
-            # Add all registered students into the program mailing list, even
-            # if they didn't get enrolled into any classes.
-            add_list_members(program_list, ESPUser.objects.filter(id__in=list(self.student_ids)).distinct())
-            # The sections in the assignments being saved, which may have been imported rather than computed here
+            # The sections in the assignments being saved, which may have been imported rather than computed here.
+            # A class's list covers all its sections, so gather every list's students before changing any list.
+            members = {}
             for i in range(len(self.section_ids)):
                 section = ClassSection.objects.get(id=self.section_ids[i])
                 list_names = [f"{section.emailcode()}-students", f"{section.parent_class.emailcode()}-students"]
                 student_ids = self.student_ids[numpy.nonzero(self.student_sections[:, i])]
-                students = ESPUser.objects.filter(id__in=student_ids).distinct()
                 for list_name in list_names:
-                    self.clear_mailman_list(list_name)
-                    add_list_members(list_name, students)
+                    members.setdefault(list_name, set()).update(student_ids.tolist())
+            self.clear_mailman_list(program_list)
+            # Add all registered students into the program mailing list, even
+            # if they didn't get enrolled into any classes.
+            add_list_members(program_list, ESPUser.objects.filter(id__in=list(self.student_ids)).distinct())
+            for list_name, student_ids in members.items():
+                self.clear_mailman_list(list_name)
+                add_list_members(list_name, ESPUser.objects.filter(id__in=student_ids).distinct())
