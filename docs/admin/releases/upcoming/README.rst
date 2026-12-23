@@ -132,6 +132,18 @@ styling, related fields (first and last name, city/state/ZIP, home and cell
 phone) sit side by side on wider screens and stack on phones, every address
 field has its own label, and fields with errors are highlighted.
 
+Navigation Icons
+================
+
+The "bigpicture" and "droplets" themes now show navigation link icons from
+Bootstrap Icons instead of Glyphicons. When you upgrade, ``manage.py update``
+converts each saved icon to its closest Bootstrap Icon (for example "home"
+becomes "house" and "cog" becomes "gear"). A few Glyphicons have no close match
+(such as the chess pieces); those links show no icon until you choose a new one.
+On the theme setup page, the icon picker now lists Bootstrap Icons with a
+preview, and labels any unmatched icon "(not a Bootstrap Icons name)" so it is
+easy to find and replace.
+
 Collapsible Management Sections
 ===============================
 
@@ -160,7 +172,6 @@ The "Scaffolding" section of the theme editor (``/themes/customize``) now has a 
 
 Droplets sites that had already changed the page Background will show their main content on a white panel the next time the theme is compiled. To keep the old look, set Content Background to the same colour as Background.
 
-
 Teacher Event Sign-ups
 ======================
 
@@ -172,9 +183,15 @@ Teachers now sign up for teacher training, interviews and other teacher events f
 - The calendar shows every hour that has an event, instead of opening at 6am with earlier or later events scrolled out of view.
 - Without JavaScript, the page shows the previous form, which now confirms when it's saved.
 
+Bulk and Automatic Class Flagging
+=================================
+
+The class search page has a new "Add Flag to All" button. Its popup lets you add a flag to all of the classes currently matching your search, create an auto-flag rule that adds the flag to any class matching your search whenever it is saved in the future, or both. Classes that already have the flag are skipped, and a message after saving reports how many classes were flagged. If the flag type is set to email teachers and an email can't be sent, a warning lists those classes so you can let their teachers know yourself.
+
 Bug Fixes
 =========
 
+- Sites with no theme selected now show administrators the Admin Toolbar (user search and admin links), as themed sites do.
 - The teacher custom form, teacher quiz and student custom form module pages now check required fields and field formats in the browser before submitting, as standalone custom forms do. The date check on all custom forms now also accepts the format the site re-displays saved dates in (such as "2026-11-14"). Phone numbers are no longer checked in the browser, which rejected international numbers the site accepts; the server still checks them.
 - The "First Step" and "Prev Step" buttons on custom forms no longer require the current page to be filled in correctly, so users can go back without completing it first.
 - Custom form questions linked to contact info (name, email, phone, address or text message request) now show and save the user's own contact info.
@@ -217,10 +234,16 @@ Bug Fixes
 - In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
 - On the teacher event sign-up page, saving no longer drops a teacher's sign-up for a training (or other event) that has already happened, which previously made the step incomplete again. Errors from a rejected sign-up (such as an interview slot someone else just took) are now shown on the page instead of hidden, and directors are no longer emailed again about an interview each time a teacher resaves the page.
 - While the class lottery holds a student, the registration checklist no longer shows the steps after it (such as "Sign up for Classes") as done, or counts them in its progress bar. Submitting class lottery preferences counted as signing up for classes, so students waiting on the class lottery saw a tick there and "4 of 4 registration requirements done".
+- The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing.
+- Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL.
+- The comm panel now warns you when embedded (pasted) images are removed from an email.
 
 Developer Notes
 ===============
 
 - Upgraded Django from 4.2.30 to 5.2.14 (LTS).
 - Updated dependencies for Django 5.2 compatibility: ``django-debug-toolbar`` 5.1.0 → 5.2.0.
+- ``manage.py update`` now also flushes the cache before recompiling the theme. Data migrations save through historical models, which don't invalidate cached Tags, so the recompile could otherwise write pre-migration values back.
+- When no theme is loaded, ``theme_compiled.css`` now holds stock Bootstrap 5 instead of being missing. ``manage.py recompile_theme`` compiles it with the new ``compile_default_css()``; ``manage.py update`` runs that command, the Docker entrypoint runs the new ``manage.py ensure_theme_css`` (which creates the file only for a site with no theme, and logs a warning instead of reloading a selected theme whose stylesheet is missing), and ``ThemeController.clear_theme()`` now writes the file instead of deleting it. Sites with no theme that are not run with Docker must run ``manage.py update`` (or ``manage.py recompile_theme``) once after upgrading; until then their pages are unstyled. ``recompile_theme`` and ``ensure_theme_css`` (and so ``manage.py update`` and the Docker entrypoint) and the theme pages skip sites with ``LOCAL_THEME = True``, which manage their own stylesheet; only a direct call to ``clear_theme()`` would still overwrite their ``theme_compiled.css``. Such a site that has no theme, uses the default templates and has no ``theme_compiled.css`` can create the file by running ``from esp.themes.controllers import ThemeController; ThemeController().compile_default_css()`` in ``manage.py shell``. That command overwrites an existing ``theme_compiled.css``, so do not run it on a site that maintains its own.
+- Removed the leftover Bootstrap 2 files from ``esp/public/media/theme_editor/`` (``bootstrap_initial.css``, the BS2 ``js/`` plugins and tests, glyphicon sprites in ``img/``, and the BS2 ``Makefile``, ``README.md``, ``LICENSE`` and ``.travis.yml``).
 - Student and teacher registration main and step templates extend ``program/modules/module_base.html`` (content goes in the ``module_content`` block; the main pages also use ``module_header``), which holds the shared registration layout. The checklist context for the main pages and module pages comes from ``esp.program.modules.checklist.get_checklist_context``, and templates get it from the ``registration_checklist`` template tag. Themes can show the checklist in their own sidebar by adding a ``sidebar_extra`` block to their ``main.html`` and a ``checklist_in_sidebar`` field to their theme settings form, as bigpicture does. The ``progress_mode`` fields of ``StudentClassRegModuleInfo`` and ``ClassRegModuleInfo`` are replaced by a ``show_checklist`` boolean (migration ``0058_show_checklist`` converts existing values), and the unused ``program/modules/progressbar.html``, ``progressbar.css`` and ``images/progress/`` GIFs are removed.
