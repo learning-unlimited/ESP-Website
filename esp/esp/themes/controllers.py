@@ -1013,8 +1013,15 @@ class ThemeController(object):
         self.unset_current_customization()
 
         #   Replace the compiled CSS with stock Bootstrap (this also sets a new
-        #   current_theme_version, so it must come after the unSetTag above)
-        self.compile_default_css()
+        #   current_theme_version, so it must come after the unSetTag above).
+        #   Best effort: a failure here must not lose backup_info, which the
+        #   caller needs to restore the kept files.
+        try:
+            self.compile_default_css()
+        except Exception:
+            logger.exception('Could not compile the default stylesheet; removing %s', self.css_filename)
+            if os.path.exists(self.css_filename):
+                os.remove(self.css_filename)
 
         #   Clear the Varnish cache
         varnish.purge_all()

@@ -552,6 +552,22 @@ class ScssPipelineTest(TestCase):
         settings.MEDIA_ROOT = tmp_media
         return ThemeController().css_filename
 
+    def test_clear_theme_keeps_backup_info_when_default_compile_fails(self):
+        """A failed stock compile still returns the kept files, so a theme switch can restore them."""
+        css_filename = self._scratch_css_filename()
+        kept = os.path.join(settings.MEDIA_ROOT, 'images', 'theme', 'header.png')
+        os.makedirs(os.path.dirname(kept))
+        with open(kept, 'w') as f:
+            f.write('header')
+        with open(css_filename, 'w') as f:
+            f.write('/* old theme */')
+        with mock.patch.object(ThemeController, 'compile_default_css', side_effect=RuntimeError('sass failed')), \
+                self.assertLogs('esp.themes.controllers', 'ERROR'):
+            backup_info = ThemeController().clear_theme(keep_files=['images/theme/header.png'])
+        self.assertEqual([name for name, _ in backup_info], ['images/theme/header.png'])
+        self.addCleanup(lambda: [os.remove(path) for _, path in backup_info if os.path.exists(path)])
+        self.assertFalse(os.path.exists(css_filename))
+
     def test_ensure_theme_css_creates_default_stylesheet_without_theme(self):
         css_filename = self._scratch_css_filename()
         Tag.unSetTag('current_theme_name')
