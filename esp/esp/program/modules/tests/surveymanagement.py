@@ -2,9 +2,11 @@
 Unit tests for SurveyManagement (surveymanagement.py).
 
 """
+from esp.program.models import Program
 from esp.program.modules.tests.support import ModuleHandlerTestMixin
 from esp.program.tests import ProgramFrameworkTest
-from esp.survey.models import Survey, Question, QuestionType
+from esp.survey.models import Answer, Survey, SurveyResponse, Question, QuestionType
+from esp.users.models import ESPUser, Permission
 
 
 class SurveyManagementTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
@@ -136,3 +138,132 @@ class SurveyManagementTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         content = response.content.decode('utf-8')
         self.assertIn('Rate it', content)
         self.assertIn('question_text', content)
+
+
+class SurveyManagementProgramScopingTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
+    """An admin of one program cannot view, edit or delete another program's surveys and questions (#6388)."""
+
+    def setUp(self, *args, **kwargs):
+        kwargs.update({'num_students': 1, 'num_teachers': 1, 'num_admins': 1})
+        super().setUp(*args, **kwargs)
+        self.get_module_obj('SurveyManagement')
+        self.qtype, _ = QuestionType.objects.get_or_create(
+            name='yes-no response',
+            defaults={'is_numeric': False, 'is_countable': False},
+        )
+
+        # Admin of self.program only, through a program-scoped permission
+        self.progAdmin, _ = ESPUser.objects.get_or_create(username='surveyprogadmin')
+        self.progAdmin.set_password('password')
+        self.progAdmin.save()
+        Permission.objects.create(user=self.progAdmin, permission_type='Administer', program=self.program)
+
+        self.other_program = Program.objects.create(
+            url='Other/2099_Spring', name='Other Program', grade_min=7, grade_max=12,
+        )
+        self.assertTrue(self.progAdmin.isAdmin(self.program))
+        self.assertFalse(self.progAdmin.isAdmin(self.other_program))
+
+        self.other_survey = Survey.objects.create(name='Other Survey', program=self.other_program, category='learn')
+        self.other_question = Question.objects.create(
+            survey=self.other_survey, name='Liked it?', question_type=self.qtype, per_class=False, seq=1,
+        )
+        self.other_response = SurveyResponse.objects.create(survey=self.other_survey)
+        self.other_answer = Answer.objects.create(
+            survey_response=self.other_response, question=self.other_question,
+            value_type="<class 'str'>", value='Yes',
+        )
+        self.own_survey = Survey.objects.create(name='Own Survey', program=self.program, category='learn')
+
+        self.url = self.get_module_url('manage', 'surveys') + '/manage'
+        self.assertTrue(self.client.login(username='surveyprogadmin', password='password'))
+
+    def assertOtherSurveyUnchanged(self):
+        self.other_survey.refresh_from_db()
+        self.other_question.refresh_from_db()
+        self.assertEqual(self.other_survey.name, 'Other Survey')
+        self.assertEqual(self.other_survey.program, self.other_program)
+        self.assertEqual(self.other_question.name, 'Liked it?')
+        self.assertEqual(self.other_question.survey, self.other_survey)
+        self.assertTrue(SurveyResponse.objects.filter(id=self.other_response.id).exists())
+        self.assertTrue(Answer.objects.filter(id=self.other_answer.id, question=self.other_question).exists())
+
+    def test_edit_page_does_not_load_other_program_survey(self):
+        response = self.client.get(self.url, {'obj': 'survey', 'op': 'edit', 'id': self.other_survey.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context['survey_form'].instance.pk)
+
+    def test_cannot_delete_other_program_survey(self):
+        response = self.client.get(self.url, {'obj': 'survey', 'op': 'delete', 'id': self.other_survey.id})
+        self.assertTemplateNotUsed(response, 'program/modules/surveymanagement/survey_delete.html')
+        self.client.post(
+            self.url + '?obj=survey&op=delete&id=%s' % self.other_survey.id, {'delete_confirm': 'yes'},
+        )
+        self.assertOtherSurveyUnchanged()
+
+    def test_cannot_edit_other_program_survey(self):
+        self.client.post(self.url + '?obj=survey&id=%s' % self.other_survey.id, {
+            'name': 'Renamed', 'category': 'learn', 'survey_id': str(self.other_survey.id),
+        })
+        self.assertOtherSurveyUnchanged()
+        self.assertFalse(Survey.objects.filter(name='Renamed').exists())
+        self.assertEqual(Survey.objects.filter(program=self.other_program).count(), 1)
+
+    def test_edit_page_does_not_load_other_program_question(self):
+        response = self.client.get(self.url, {'obj': 'question', 'op': 'edit', 'id': self.other_question.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.context['question_form'].instance.pk)
+
+    def test_cannot_delete_other_program_question(self):
+        response = self.client.get(self.url, {'obj': 'question', 'op': 'delete', 'id': self.other_question.id})
+        self.assertTemplateNotUsed(response, 'program/modules/surveymanagement/question_delete.html')
+        self.client.post(
+            self.url + '?obj=question&op=delete&id=%s' % self.other_question.id, {'delete_confirm': 'yes'},
+        )
+        self.assertOtherSurveyUnchanged()
+
+    def test_cannot_move_other_program_question(self):
+        self.client.post(self.url + '?obj=question&id=%s' % self.other_question.id, {
+            'question_id': str(self.other_question.id), 'survey': str(self.own_survey.id),
+            'name': 'Moved?', 'question_type': str(self.qtype.id), 'seq': '1',
+        })
+        self.assertOtherSurveyUnchanged()
+        self.assertFalse(Question.objects.filter(name='Moved?').exists())
+
+    def test_import_from_other_program_still_works(self):
+        response = self.client.post(self.url + '?obj=survey&op=import', {
+            'survey_id': str(self.other_survey.id),
+            'import_confirm': 'yes',
+            'to_import': [str(self.other_question.id)],
+        })
+        self.assertEqual(response.status_code, 200)
+        imported = Survey.objects.get(name='Other Survey', program=self.program)
+        self.assertEqual(list(imported.questions.values_list('name', flat=True)), ['Liked it?'])
+        self.assertOtherSurveyUnchanged()
+
+    def test_can_still_edit_and_delete_own_survey_and_question(self):
+        own_question = Question.objects.create(
+            survey=self.own_survey, name='Own question', question_type=self.qtype, per_class=False, seq=1,
+        )
+        self.client.post(self.url + '?obj=survey&id=%s' % self.own_survey.id, {
+            'name': 'Own Survey renamed', 'category': 'learn', 'survey_id': str(self.own_survey.id),
+        })
+        self.own_survey.refresh_from_db()
+        self.assertEqual(self.own_survey.name, 'Own Survey renamed')
+
+        self.client.post(self.url + '?obj=question&id=%s' % own_question.id, {
+            'question_id': str(own_question.id), 'survey': str(self.own_survey.id),
+            'name': 'Own question renamed', 'question_type': str(self.qtype.id), 'seq': '1',
+        })
+        own_question.refresh_from_db()
+        self.assertEqual(own_question.name, 'Own question renamed')
+
+        self.client.post(
+            self.url + '?obj=question&op=delete&id=%s' % own_question.id, {'delete_confirm': 'yes'},
+        )
+        self.assertFalse(Question.objects.filter(id=own_question.id).exists())
+        self.client.post(
+            self.url + '?obj=survey&op=delete&id=%s' % self.own_survey.id, {'delete_confirm': 'yes'},
+        )
+        self.assertFalse(Survey.objects.filter(id=self.own_survey.id).exists())
+        self.assertOtherSurveyUnchanged()
