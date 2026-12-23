@@ -1,3 +1,6 @@
+from pathlib import Path
+import re
+
 from django.test.client import RequestFactory
 
 from esp.middleware import ESPError_NoLog
@@ -166,3 +169,37 @@ class NameTagModuleTest(ProgramFrameworkTest):
             with self.subTest(extra=extra), self.assertRaises(ESPError_NoLog):
                 self._call_generatetags(dict(extra, type='blank', blanktitle='Guest',
                                              progname=self.program.niceName()))
+
+    def test_generatetags_renders_unicode_with_utf8_charset(self):
+        student = self.students[0]
+        student.first_name = 'Ren\u00e9'
+        student.last_name = 'C\u00e9line'
+        student.save()
+        self.program.sections().first().preregister_student(student, fast_force_create=True)
+
+        response = self._post_as_admin({'type': 'students', 'barcodes': 'on'})
+        html = response.content.decode('utf-8')
+        head_match = re.search(r'<head\b[^>]*>(.*?)</head>', html, re.IGNORECASE | re.DOTALL)
+
+        self.assertIsNotNone(head_match)
+        self.assertIn('<meta charset="utf-8">', head_match.group(1).lower())
+        self.assertIn('Ren\u00e9 C\u00e9line', html)
+        self.assertIn('Ren\u00e9 C\u00e9line'.encode('utf-8'), response.content)
+
+    def test_standalone_printable_templates_declare_utf8_charset(self):
+        templates_root = Path(__file__).resolve().parents[4] / 'templates' / 'program' / 'modules'
+        utf8_meta_re = re.compile(
+            r'<meta\b[^>]*(?:charset\s*=\s*["\']?utf-8\b|content\s*=\s*["\'][^"\']*charset\s*=\s*utf-8\b)',
+            re.IGNORECASE,
+        )
+        missing = []
+        for subdir in ('nametagmodule', 'programprintables', 'onsiteprintschedules'):
+            for path in sorted((templates_root / subdir).glob('*.html')):
+                text = path.read_text(encoding='utf-8')
+                if re.search(r'\{%\s*extends\b', text):
+                    continue
+                head_match = re.search(r'<head\b[^>]*>(.*?)</head>', text, re.IGNORECASE | re.DOTALL)
+                if head_match and not utf8_meta_re.search(head_match.group(1)):
+                    missing.append(str(path.relative_to(templates_root)))
+
+        self.assertEqual(missing, [])

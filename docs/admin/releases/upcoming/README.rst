@@ -320,6 +320,7 @@ Scheduling
 - In the AJAX scheduler, pressing Delete while typing in a text box (such as a class filter) no longer unschedules the selected class, and typing "/" there no longer jumps to the class search box
 - Fixed the automatic scheduling assistant sometimes failing to save a schedule or swap classes
 - Fixed several cases where out-of-date information (such as moderator assignments) was shown until the cache was cleared
+- In the AJAX scheduler, scheduling, moderator, comment and swap actions now only affect the current program's sections, and a malformed request is refused with an error message instead of crashing or partly applying a swap. The "Set Comment" dialog now warns when a comment is over its 256-character limit
 
 Program Management
 ~~~~~~~~~~~~~~~~~~
@@ -468,6 +469,7 @@ Volunteers
 - Deleting a volunteer shift now asks for confirmation first
 - Signing up to volunteer without an account no longer creates an invalid username when the name contains special characters
 - The ``/volunteer/`` link now goes to the volunteer page
+- On the volunteer sign-up page, two shifts that start at the same time now each sign volunteers up for their own shift. Previously both grid cells pointed at the same shift, so picking either one signed the volunteer up for only one of them. When timeslots are grouped (``availability_group_timeslots``), a volunteer shift whose request was deleted no longer appears on the grid or breaks the page
 
 Catalog
 ~~~~~~~
@@ -522,6 +524,7 @@ Surveys
 - Fixed errors on the survey results pages for answers saved before the upgrade to Python 3
 - The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing
 - Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL
+- On the survey management pages, program administrators can no longer view, edit, move or delete another program's surveys and questions, add questions to another program's survey, or view its individual survey responses. Importing a survey from another program still works. Saving a survey or question that no longer exists now shows an error instead of creating a new one
 
 Accounting and Payments
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -535,7 +538,7 @@ Accounting and Payments
   - The Stripe module shows that it isn't set up, instead of an error, when its keys haven't been entered, and the payment error page is shown if payment details don't arrive
   - Fixed rare cases where two requests at the same moment could add the same charge to a student's account twice or grant financial aid twice
 
-- The donation module no longer breaks if the ``donation_settings`` tag holds an invalid value
+- The credit card (Stripe) and donation modules no longer break if the ``stripe_settings`` or ``donation_settings`` tag holds an invalid value
 - On the line items management page, an administrator of one program can no longer view, edit, delete or move another program's line items
 - Importing line items from a past program now copies their options too (previously only the line items were copied)
 
@@ -580,6 +583,7 @@ Printables
 - The printables options page uses the program's moderator title instead of "Moderator"
 - The student schedules printable pre-selects "Students" in the user selector
 - Fixed stray "b'...'" characters in the PDF catalog, student schedules and other printables, the column widths of the "Open Rooms by Time" printable, and student schedules for classes without teachers
+- Nametags and the other printables that open as their own page (rosters, schedules, class and student lists and so on) now declare UTF-8, so accented characters show correctly when the page is saved and opened later
 
 Communications Panel and Email
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
