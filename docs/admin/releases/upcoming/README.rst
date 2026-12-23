@@ -222,7 +222,7 @@ Class flags have several new options:
 
 - **Teacher-visible flags.** On the class categories and flags page, each flag type has new "show to teacher" and "notify teacher by email" options. Flags of a visible type appear on the teacher's class status page and in the class's details in their class list, and if email notification is on, the class's teachers are emailed when such a flag is added.
 - **Resolving flags.** Flags can now be marked as resolved instead of being deleted. Resolved flags stay on the class (with who resolved them and when) but are shown dimmed to admins, are left out of flag counts and the AJAX scheduler, and can be included or excluded in class searches. Resolved flags can be unresolved later. (Teachers still see resolved flags of a visible type.)
-- **Adding flags in bulk.** After running a class search, the new "Add Flag to All" button opens a popup. It lets you add a flag to all of the classes currently matching your search, create an auto-flag rule that adds the flag to any class matching your search whenever it is saved in the future, or both. Classes that already have the flag are skipped, and a message after saving reports how many classes were flagged. If the flag type is set to email teachers and an email can't be sent, a warning lists those classes so you can let their teachers know yourself. Existing auto-flag rules can be viewed or deleted in the Django admin.
+- **Adding flags in bulk.** After running a class search, the new "Add Flag to All" button opens a popup. It lets you add a flag to all of the classes currently matching your search, create an auto-flag rule that adds the flag to any class matching your search whenever it is saved in the future, or both. Classes that already have the flag are skipped, and a message after saving reports how many classes were flagged. If the flag type is set to email teachers and an email can't be sent while adding the flag to the classes currently matching your search, a warning lists those classes so you can let their teachers know yourself. When an auto-flag rule flags a class on a later save, a failed email is only recorded in the server log. Existing auto-flag rules can be viewed or deleted in the Django admin.
 
 Batch Class Registration
 ========================
@@ -283,6 +283,9 @@ Themes
   - In the bigpicture theme, the heading sizes and the homepage banner's padding and text size can now be changed
   - The droplets theme now has separate footer background, text and link colours
   - Fixed the layout of the theme editor for the circles theme
+  - In the barebones theme, the navigation bar, sidebar and homepage "Hero Unit Background" colours now take effect (they previously changed nothing)
+  - In the bigpicture theme, edited accent colours now also apply when a Bootswatch theme is selected
+  - The circles theme no longer offers the sidebar "Active" colours, which had no effect
 
 - Fixed an error when selecting, setting up or updating a theme while the site's theme images folder contains a subfolder
 - Fixed the navigation structure and contact links on the theme setup page (``/themes/setup``) not saving when setting up a theme for the first time, and they now keep text with an apostrophe (for example "Parents' night")
@@ -533,6 +536,8 @@ Accounting and Payments
   - Fixed rare cases where two requests at the same moment could add the same charge to a student's account twice or grant financial aid twice
 
 - The donation module no longer breaks if the ``donation_settings`` tag holds an invalid value
+- On the line items management page, an administrator of one program can no longer view, edit, delete or move another program's line items
+- Importing line items from a past program now copies their options too (previously only the line items were copied)
 
 Onsite
 ~~~~~~
@@ -564,6 +569,7 @@ Onsite
 - Fixed a crash when registering a new student onsite
 - The unenroll students page no longer pre-selects past timeslots, and the mass checkout confirmation reports the right number of students
 - Timeslot labels now show AM or PM on the start time as well as the end time
+- The missing teachers page of teacher check-in no longer crashes when its link names a date or time slot that isn't part of the program: an unknown date shows all days with a warning, and an unknown time slot gives a "not found" page
 
 Printables
 ~~~~~~~~~~
@@ -623,6 +629,7 @@ Accounts and Profiles
   - Parent accounts are no longer told to register for a program, and users with non-standard account types can edit their profile
 
 - The privacy policy link on the "Manage Your Account" page now looks like a link
+- The year choices for the date of birth on the student profile (and the graduation year on the UChicago profile form) now move on at New Year, instead of keeping the previous year's range until the site is restarted
 
 Accessibility and Mobile
 ~~~~~~~~~~~~~~~~~~~~~~~~
