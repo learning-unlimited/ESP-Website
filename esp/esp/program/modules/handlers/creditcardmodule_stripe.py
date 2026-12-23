@@ -98,7 +98,7 @@ class CreditCardModule_Stripe(ProgramModuleObj):
         }
         DEFAULTS.update(settings.STRIPE_CONFIG)
 
-        # Handle missing or invalid 'stripe_settings' JSON to prevent apply_settings() from crashing (see issue #5474).
+        # Handle missing, invalid or non-dictionary 'stripe_settings' JSON to prevent apply_settings() from crashing (see issue #5474).
         raw = Tag.getProgramTag('stripe_settings', self.program)
         try:
             tag_data = json.loads(raw) if raw else {}
@@ -112,6 +112,14 @@ class CreditCardModule_Stripe(ProgramModuleObj):
                 )
             tag_data = {}
 
+        if not isinstance(tag_data, dict):
+            logger.warning(
+                'stripe_settings tag for program %s (id=%s) is not a JSON dictionary. '
+                'Falling back to empty settings.',
+                self.program.url,
+                self.program.id
+            )
+            tag_data = {}
 
         self.settings = DEFAULTS.copy()
         self.settings.update(tag_data)

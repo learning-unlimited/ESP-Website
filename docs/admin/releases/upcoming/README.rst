@@ -182,6 +182,7 @@ Bug Fixes
 
 - Once a program has run its student lottery (phase zero), the class lottery ("Generate Student Schedules") now leaves out students the student lottery didn't select, or who didn't enter. Previously it assigned classes to everyone who had starred or ranked classes, including those students.
 - When Mailman is enabled, saving class lottery schedules now puts the students of every section of a class on that class's mailing list. Previously a class with more than one section ended up listing only its last section's students.
+- On the volunteer sign-up page, two shifts that start at the same time now each sign volunteers up for their own shift. Previously both grid cells pointed at the same shift, so picking either one signed the volunteer up for only one of them. When timeslots are grouped (``availability_group_timeslots``), a volunteer shift whose request was deleted no longer appears on the grid or breaks the page.
 - Sites with no theme selected now show administrators the Admin Toolbar (user search and admin links), as themed sites do.
 - The teacher custom form, teacher quiz and student custom form module pages now check required fields and field formats in the browser before submitting, as standalone custom forms do. The date check on all custom forms now also accepts the format the site re-displays saved dates in (such as "2026-11-14"). Phone numbers are no longer checked in the browser, which rejected international numbers the site accepts; the server still checks them.
 - The "First Step" and "Prev Step" buttons on custom forms no longer require the current page to be filled in correctly, so users can go back without completing it first.
@@ -228,6 +229,7 @@ Bug Fixes
 - Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL.
 - The comm panel now warns you when embedded (pasted) images are removed from an email.
 - On the admissions dashboard, teachers can now only see and update approved applications for their own classes. Program administrators can also no longer open or update another program's applications there. Saving also now finishes properly, and shows an error if some changes weren't saved.
+- On the survey management pages, program administrators can no longer view, edit, move or delete another program's surveys and questions, add questions to another program's survey, or view its individual survey responses. Importing a survey from another program still works. Saving a survey or question that no longer exists now shows an error instead of creating a new one.
 
 Developer Notes
 ===============
