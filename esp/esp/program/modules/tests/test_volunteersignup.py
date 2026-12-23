@@ -327,6 +327,8 @@ class VolunteerSignupTestCase(TestCase):
             timeslot=same_start,
             num_volunteers=2,
         )
+        # Grouping is on by default, so turn it off to check the plain grid first
+        Tag.setTag('availability_group_timeslots', value='False')
         self.assertEqual(self._grid_cells(), {
             self.event.id: self.volunteer_request.id,
             same_start.id: same_start_request.id,
