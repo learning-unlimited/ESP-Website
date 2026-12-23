@@ -180,6 +180,8 @@ class SurveyManagement(ProgramModuleObj):
                             # clicked delete link
                             context['question'] = question
                             return render_to_response('program/modules/surveymanagement/question_delete.html', request, context)
+        if extra_context:
+            context.update(extra_context)
         if 'survey_form' not in context:
             context['survey_form'] = SurveyForm()
         if 'question_form' not in context:
@@ -393,7 +395,8 @@ class SurveyManagement(ProgramModuleObj):
                 return render_to_response('program/modules/surveymanagement/csv_import.html', request, context)
             else:
                 # Form is invalid: preserve the bound form so errors are displayed
-                return self.survey_manage(request, tl, one, two, module, 'manage', prog, extra_context={'csv_import_form': form})
+                return self.survey_manage(request, tl, one, two, module, 'manage', prog,
+                                          extra_context={'csv_import_form': form, 'open_section': 'question'})
         else:
             return self.survey_manage(request, tl, one, two, module, 'manage', prog)
 
