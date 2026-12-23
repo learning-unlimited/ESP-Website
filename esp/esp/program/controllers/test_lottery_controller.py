@@ -343,6 +343,12 @@ class LotterySaveTest(LotteryTestBase):
         ).count()
         self.assertEqual(remaining, 0)
 
+    def test_no_open_sections_is_reported(self):
+        ClassSection.objects.filter(parent_class__parent_program=self.program).update(registration_status=10)
+        with self.assertRaises(LotteryException):
+            self._make_controller()
+        LotteryAssignmentController(self.program, require_preferences=False)
+
     def test_mailman_class_list_gets_every_sections_students(self):
         ctrl = self._make_controller()
         first = ctrl.sections[0]
@@ -534,6 +540,27 @@ class LotteryStudentLotteryTest(LotteryTestBase):
         with self.assertRaises(LotteryException):
             self._make_controller()
         self.assertTrue(LotteryAssignmentController(self.program, require_preferences=False).lotteried_students)
+
+    def test_saving_leaves_unassigned_students_the_student_lottery_didnt_select_off_the_program_list(self):
+        before = self._make_controller()
+        before.compute_assignments()
+        selected = {s.id for s in self.students[:4]}
+        for row, student_id in enumerate(before.student_ids):
+            if int(student_id) not in selected:
+                before.student_sections[row, :] = False
+        data = before.export_assignments()
+
+        self._select(self.students[:4], individually=[])
+        saving = self._make_controller()
+        saving.import_assignments(data)
+        self.assertLessEqual({int(i) for i in saving.student_ids}, selected)
+        with override_settings(USE_MAILMAN=True), \
+                patch('esp.program.controllers.lottery.list_contents', return_value=[]), \
+                patch('esp.program.controllers.lottery.add_list_members') as add_members:
+            saving.save_assignments()
+        program_list = f'{self.program.program_type}_{self.program.program_instance}-students'
+        lists = {call.args[0]: {u.id for u in call.args[1]} for call in add_members.call_args_list}
+        self.assertLessEqual(lists[program_list], selected)
 
     def _enrolled(self):
         return set(StudentRegistration.valid_objects().filter(

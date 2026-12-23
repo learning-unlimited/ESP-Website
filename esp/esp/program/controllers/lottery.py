@@ -142,6 +142,12 @@ class LotteryAssignmentController(object):
         self.num_timeslots = len(self.timeslots)
         self.num_students = len(self.lotteried_students)
         self.num_sections = len(self.sections)
+        if not self.num_sections:
+            # initialize() can't index an empty list of sections
+            if require_preferences:
+                raise LotteryException('No class sections can take part in the lottery: they need to be approved, '
+                                       'open for registration and scheduled.')
+            return
         self.real_priority_limit = self.program.priorityLimit() # For most purposes, you probably want to use self.effective_priority_limit instead.
         self.grade_range_exceptions = self.program.useGradeRangeExceptions()
         self.effective_priority_limit = self.real_priority_limit + 1 if self.grade_range_exceptions else self.real_priority_limit
@@ -1004,10 +1010,15 @@ class LotteryAssignmentController(object):
         # rather than save something other than what the admin reviewed. Only selection counts here, not whether
         # a student still has preferences
         if Tag.getBooleanTag('student_lottery_run', self.program):
+            winners = self.student_lottery_winners({int(i) for i in self.student_ids})
             assigned = {int(i) for i in self.student_ids[self.student_sections.any(axis=1)]}
-            if assigned - self.student_lottery_winners(assigned):
+            if assigned - winners:
                 raise LotteryException("These schedules give classes to students the student lottery didn't select, "
                                        "so they weren't saved. Generate the student schedules again.")
+            # Drop the students it didn't select who have no classes too, so they don't go on the program's mailing list
+            keep = numpy.array([int(i) in winners for i in self.student_ids], dtype=bool)
+            self.student_sections = self.student_sections[keep]
+            self.student_ids = self.student_ids[keep]
 
     def clear_mailman_list(self, list_name):
         contents = list_contents(list_name)
