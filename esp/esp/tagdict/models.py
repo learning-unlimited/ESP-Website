@@ -54,7 +54,7 @@ class Tag(models.Model):
     def _record_tag_access(key, kind):
         """
         Record that this request consulted a tag of the given kind ('program'
-        or 'global'), so the active-tags banner can filter to keys actually
+        or 'global'), so the settings banner can list the keys actually
         used while handling the current request.
         """
         try:
@@ -153,7 +153,7 @@ class Tag(models.Model):
         if program is not None:
             res = cls._getTag(key, target=program)
             # Record that this page consulted this tag key for this program,
-            # so _inject_active_program_tags can filter to page-specific tags.
+            # so the settings banner can list it.
             cls._record_tag_access(key, 'program')
         if res is None:
             res = cls._getTag(key)
@@ -233,52 +233,22 @@ class Tag(models.Model):
         return tag.value
 
     @classmethod
-    def get_nondefault_program_tags(cls, program):
+    def get_customized(cls, keys, program=None):
         """
-        Return a list of dicts describing tags that have been explicitly set for
-        the given program (i.e., Tag rows exist with that program as the target
-        and the key is in all_program_tags with is_setting=True).
-
-        Each dict has keys: 'key', 'value', 'help_text'.
+        Return a dict of which of the given tags have a non-default value,
+        mapping each key to where that value is set: 'program' or 'global'.
         """
-        ct = ContentType.objects.get_for_model(program)
-        program_tag_rows = cls.objects.filter(content_type=ct, object_id=program.id)
-        result = []
-        for tag in program_tag_rows:
-            if tag.key in all_program_tags and all_program_tags[tag.key].get('is_setting', False):
-                default = all_program_tags[tag.key].get('default')
-                if default is not None and tag.value == str(default):
-                    continue
-                result.append({
-                    'key': tag.key,
-                    'value': tag.value,
-                    'help_text': all_program_tags[tag.key].get('help_text', ''),
-                })
-        return result
-
-    @classmethod
-    def get_nondefault_global_tags(cls):
-        """
-        Return a list of dicts describing global tags that have been
-        explicitly set (i.e., Tag rows exist with no target and the key is in
-        all_global_tags with is_setting=True), excluding any whose stored
-        value matches the registered default.
-
-        Each dict has keys: 'key', 'value', 'help_text'.
-        """
-        global_tag_rows = cls.objects.filter(content_type__isnull=True, object_id__isnull=True)
-        result = []
-        for tag in global_tag_rows:
-            if tag.key in all_global_tags and all_global_tags[tag.key].get('is_setting', False):
-                default = all_global_tags[tag.key].get('default')
-                if default is not None and tag.value == str(default):
-                    continue
-                result.append({
-                    'key': tag.key,
-                    'value': tag.value,
-                    'help_text': all_global_tags[tag.key].get('help_text', ''),
-                })
-        return result
+        tags = all_program_tags if program is not None else all_global_tags
+        rows = cls.objects.filter(key__in=keys)
+        values = {tag.key: ('global', tag.value) for tag in
+                  rows.filter(content_type__isnull=True, object_id__isnull=True)}
+        if program is not None:
+            # The program's own value takes precedence over the global one
+            ct = ContentType.objects.get_for_model(program)
+            values.update({tag.key: ('program', tag.value) for tag in
+                           rows.filter(content_type=ct, object_id=program.id)})
+        return {key: source for key, (source, value) in values.items()
+                if tags[key].get('default') is None or value != str(tags[key]['default'])}
 
     @classmethod
     def unSetTag(cls, key, target=None):

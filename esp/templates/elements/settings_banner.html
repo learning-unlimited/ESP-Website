@@ -1,0 +1,23 @@
+{% comment %}
+Lists the settings used by a page, for admins. Added by esp/middleware/settingsbanner.py.
+{% endcomment %}
+<div class="alert alert-info alert-dismissible" role="alert" id="settings-banner">
+  <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+  <details>
+    <summary><strong>Want to change this page or form?</strong> It uses {{ num_settings }} setting{{ num_settings|pluralize }}{% if num_customized %} ({{ num_customized }} customized){% endif %}.</summary>
+    {% for group in groups %}
+    <div class="mt-2">
+      <a href="{{ group.url }}" class="alert-link">{{ group.legend }}</a> ({% if group.program %}{{ group.program.niceName }}{% else %}all programs{% endif %})
+      <ul class="mb-0" style="columns: 18rem;">
+        {% for setting in group.settings %}
+        <li>
+          <a href="{{ group.url }}#setting-{{ setting.key }}" title="{{ setting.help_text|striptags }}">{{ setting.label }}</a>
+          {% if setting.customized %}<span class="badge text-bg-secondary">{% if group.program and setting.customized == "global" %}customized for all programs{% else %}customized{% endif %}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+    <p class="mt-2 mb-0">This list may not include every setting that affects this page.</p>
+  </details>
+</div>

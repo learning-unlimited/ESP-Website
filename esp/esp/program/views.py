@@ -1044,6 +1044,8 @@ def tags(request, section=""):
     context['form'] = form
     context['categories'] = form.categories
     context['open_section'] = section
+    # This page reads every tag
+    context['hide_settings_banner'] = True
 
     return render_to_response('program/modules/admincore/tags.html', request, context)
 

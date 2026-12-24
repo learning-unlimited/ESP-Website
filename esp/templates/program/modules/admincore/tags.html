@@ -19,6 +19,9 @@
         #tag-search-input {
             max-width: 400px;
         }
+        .tag-row:target > td {
+            background-color: var(--bs-warning-bg-subtle);
+        }
     </style>
 {% endblock %}
 
@@ -88,7 +91,7 @@
        <td> {{ field }} </td>
      </tr>
        {% else %}
-     <tr class="tag-row" data-search-text="{{ field.name|escape }} {{ field.label|escape }} {{ field.help_text|striptags|escape }}">
+     <tr class="tag-row" data-search-text="{{ field.name|escape }} {{ field.label|escape }} {{ field.help_text|striptags|escape }}" id="setting-{{ field.name|escape }}">
       {% if field.label  %}
       <td style="vertical-align:text-top;padding-right: 10px;">{{ field.label }} </td>
       {% endif %}

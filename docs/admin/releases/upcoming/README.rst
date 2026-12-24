@@ -14,6 +14,11 @@ Teachers can now save an incomplete class registration form as a draft and come 
 
 A draft is held as a class with the new "draft" status. Drafts are invisible to students, are not counted as submitted classes for admin teacher lists or teacher registration progress, and do not take part in teacher conflict or time-commitment calculations. Each teacher gets one draft per registration flow (regular classes and open classes are tracked separately); submitting the form promotes that draft into a normal unreviewed class.
 
+Finding a Page's Settings
+=========================
+
+Admins now see a "Want to change this page or form?" banner at the top of most pages that use any tag settings. Clicking it lists those settings, each with a link to where it can be changed, and labels the ones that have been customized. It replaces the notices that listed only customized tags, and only on program pages. It is not shown on pages that are cached for all visitors, such as the home page, editable text pages and the open catalog.
+
 New Customization Tags
 ======================
 

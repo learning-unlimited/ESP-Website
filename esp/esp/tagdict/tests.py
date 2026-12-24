@@ -3,12 +3,16 @@ import importlib
 import json
 import os
 import re
+from unittest.mock import patch
 
 from django import forms
 from django.apps import apps
 from django.core.exceptions import ValidationError
-from django.test import TestCase, SimpleTestCase
+from django.http import HttpResponse, StreamingHttpResponse
+from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.contrib.auth.models import User
+from esp.middleware.settingsbanner import PLACEHOLDER, SettingsBannerMiddleware, get_settings_used
+from esp.middleware.threadlocalrequest import ThreadLocals, clear_current_request
 from esp.tagdict import (
     all_global_tags,
     all_program_tags,
@@ -31,6 +35,7 @@ from esp.tagdict.validators import (
     validate_hide_fields_value,
 )
 from esp.program.tests import ProgramFrameworkTest
+from esp.users.models import AnonymousESPUser, Permission
 
 # Make test-only tags not raise warnings
 all_global_tags['test'] = {
@@ -396,326 +401,255 @@ class ProgramTagTest(ProgramFrameworkTest):
                 self.assertEqual(Tag.getBooleanTag("test_bool", program=self.program, default=b), False)
 
 
-class GetNondefaultProgramTagsTest(ProgramFrameworkTest):
+class GetCustomizedTagsTest(ProgramFrameworkTest):
+    """Tests for Tag.get_customized()."""
+
     def setUp(self):
         super().setUp()
-        # Remove any pre-existing test tags for this program
         Tag.objects.filter(key__in=["test", "test_bool"]).delete()
+        for tags in (all_global_tags, all_program_tags):
+            patcher = patch.dict(tags['test_bool'], {'default': False})
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
-    def test_no_tags_set(self):
-        '''When no program-specific tags exist, result should be empty.'''
-        result = Tag.get_nondefault_program_tags(self.program)
-        self.assertEqual(result, [])
+    def test_unset_tags_are_not_customized(self):
+        self.assertEqual(Tag.get_customized({"test", "test_bool"}), {})
+        self.assertEqual(Tag.get_customized({"test", "test_bool"}, self.program), {})
 
-    def test_program_tag_returned(self):
-        '''A tag set for the program with is_setting=True appears in the result.'''
+    def test_global_value(self):
+        Tag.setTag("test", value="hello")
+        self.assertEqual(Tag.get_customized({"test"}), {"test": "global"})
+
+    def test_program_value(self):
         Tag.setTag("test", target=self.program, value="hello")
-        result = Tag.get_nondefault_program_tags(self.program)
-        keys = [d['key'] for d in result]
-        self.assertIn("test", keys)
-        entry = next(d for d in result if d['key'] == "test")
-        self.assertEqual(entry['value'], "hello")
+        self.assertEqual(Tag.get_customized({"test"}, self.program), {"test": "program"})
+        self.assertEqual(Tag.get_customized({"test"}), {})
 
-    def test_global_tag_not_returned(self):
-        '''A global tag (no target) is not included in program tag results.'''
-        Tag.setTag("test", target=None, value="global")
-        result = Tag.get_nondefault_program_tags(self.program)
-        keys = [d['key'] for d in result]
-        self.assertNotIn("test", keys)
+    def test_program_inherits_global_value(self):
+        Tag.setTag("test_bool", value="True")
+        self.assertEqual(Tag.get_customized({"test_bool"}, self.program), {"test_bool": "global"})
 
-    def test_non_setting_tag_excluded(self):
-        '''A tag with is_setting=False is excluded from the result.'''
-        # 'student_lottery_run' is in all_program_tags with is_setting=False
-        Tag.setTag("student_lottery_run", target=self.program, value="True")
-        result = Tag.get_nondefault_program_tags(self.program)
-        keys = [d['key'] for d in result]
-        self.assertNotIn("student_lottery_run", keys)
-
-    def test_result_contains_help_text(self):
-        '''Each entry in the result includes the help_text from the tag definition.'''
-        Tag.setTag("test", target=self.program, value="x")
-        result = Tag.get_nondefault_program_tags(self.program)
-        entry = next((d for d in result if d['key'] == "test"), None)
-        self.assertIsNotNone(entry)
-        self.assertIn('help_text', entry)
-
-    def test_tag_at_default_value_excluded(self):
-        '''A tag stored in the DB but set to its default value is not shown in the banner.'''
-        # 'test_bool' has default=False; setting it to its default should hide it
-        all_program_tags['test_bool']['default'] = False
+    def test_program_value_overrides_global_value(self):
+        """A program set back to the default isn't customized, whatever the global value is."""
+        Tag.setTag("test_bool", value="True")
         Tag.setTag("test_bool", target=self.program, value="False")
-        result = Tag.get_nondefault_program_tags(self.program)
-        keys = [d['key'] for d in result]
-        self.assertNotIn("test_bool", keys)
+        self.assertEqual(Tag.get_customized({"test_bool"}, self.program), {})
 
-    def test_tag_at_nondefault_value_included(self):
-        '''A tag stored with a value different from the default is shown in the banner.'''
-        all_program_tags['test_bool']['default'] = False
-        Tag.setTag("test_bool", target=self.program, value="True")
-        result = Tag.get_nondefault_program_tags(self.program)
-        keys = [d['key'] for d in result]
-        self.assertIn("test_bool", keys)
+    def test_default_value_is_not_customized(self):
+        Tag.setTag("test_bool", value="False")
+        self.assertEqual(Tag.get_customized({"test_bool"}), {})
+
+    def test_other_tags_and_targets_are_ignored(self):
+        Tag.setTag("test_bool", value="True")
+        Tag.setTag("test", target=self.admins[0], value="hello")
+        self.assertEqual(Tag.get_customized({"test"}, self.program), {})
 
 
-class PageSpecificTagBannerTest(ProgramFrameworkTest):
-    """
-    Tests that _inject_active_program_tags only shows tags that were actually
-    consulted (via getProgramTag) while handling the current request, not all
-    non-default tags for the program.
-    """
+class TagAccessRecordingTest(ProgramFrameworkTest):
+    """Tests that reading a tag records it on the current request."""
 
     def setUp(self):
         super().setUp()
-        Tag.objects.filter(key__in=["test", "test_bool"]).delete()
-        Tag._getTag.delete_all()
-
-    def _make_mock_request(self, with_tracking=True):
-        """Return a minimal mock request object."""
-        from unittest.mock import MagicMock
-        req = MagicMock()
-        req.path = '/manage/%s/main' % self.program.url
-        req.user = self.admins[0]
-        if with_tracking:
-            req._active_program_tag_keys = set()
-            req._active_global_tag_keys = set()
-        else:
-            # Explicitly set to None so getattr() returns None (not a MagicMock),
-            # simulating a request where the middleware never ran.
-            req._active_program_tag_keys = None
-            req._active_global_tag_keys = None
-        return req
-
-    def test_only_accessed_tag_shown(self):
-        """Only the tag that getProgramTag was called for appears in the banner."""
-        Tag.setTag("test", target=self.program, value="custom")
-        Tag.setTag("test_bool", target=self.program, value="True")
-
-        req = self._make_mock_request()
-        # Simulate a view that only consults "test"
-        req._active_program_tag_keys.add("test")
-
-        from esp.utils.web import _inject_active_program_tags
-        context = {}
-        _inject_active_program_tags(req, context)
-
-        shown_keys = [t['key'] for t in context.get('active_program_tags', [])]
-        self.assertIn("test", shown_keys)
-        self.assertNotIn("test_bool", shown_keys)
-
-    def test_no_accessed_tags_shows_nothing(self):
-        """If the view accessed no program tags, the banner is empty."""
-        Tag.setTag("test", target=self.program, value="custom")
-
-        req = self._make_mock_request()
-        # _active_program_tag_keys is empty — no tags consulted
-
-        from esp.utils.web import _inject_active_program_tags
-        context = {}
-        _inject_active_program_tags(req, context)
-
-        self.assertNotIn('active_program_tags', context)
-
-    def test_fallback_when_tracking_not_initialized(self):
-        """Without tracking, all non-default tags are shown as a fallback."""
-        Tag.setTag("test", target=self.program, value="custom")
-
-        req = self._make_mock_request(with_tracking=False)
-
-        from esp.utils.web import _inject_active_program_tags
-        context = {}
-        _inject_active_program_tags(req, context)
-
-        shown_keys = [t['key'] for t in context.get('active_program_tags', [])]
-        self.assertIn("test", shown_keys)
-
-    def test_get_program_tag_records_access(self):
-        """Calling getProgramTag with a program populates _active_program_tag_keys."""
-        from esp.middleware.threadlocalrequest import _threading_local, clear_current_request
-        # Simulate middleware having set up the request
-        from unittest.mock import MagicMock
-        req = MagicMock()
-        req._active_program_tag_keys = set()
-        req._active_global_tag_keys = set()
-        _threading_local.request = req
-        try:
-            Tag.getProgramTag("test", program=self.program)
-            self.assertIn("test", req._active_program_tag_keys)
-        finally:
-            clear_current_request()
-
-
-class GetNondefaultGlobalTagsTest(TestCase):
-    """Tests for Tag.get_nondefault_global_tags()."""
-
-    def setUp(self):
-        Tag.objects.filter(key__in=["test", "test_bool"]).delete()
-
-    def test_no_tags_set(self):
-        """When no global tags exist, the result is empty."""
-        result = Tag.get_nondefault_global_tags()
-        keys = [d['key'] for d in result]
-        self.assertNotIn("test", keys)
-        self.assertNotIn("test_bool", keys)
-
-    def test_global_tag_returned(self):
-        """A global tag (no target) with is_setting=True appears in the result."""
-        Tag.setTag("test", target=None, value="hello")
-        result = Tag.get_nondefault_global_tags()
-        keys = [d['key'] for d in result]
-        self.assertIn("test", keys)
-        entry = next(d for d in result if d['key'] == "test")
-        self.assertEqual(entry['value'], "hello")
-        self.assertIn('help_text', entry)
-
-    def test_targeted_tag_not_returned(self):
-        """A tag with a non-null target is not included in global results."""
-        # Setting a tag with any target row should be excluded by the
-        # content_type__isnull / object_id__isnull filter on the query.
-        user, _ = User.objects.get_or_create(
-            username="GlobalTagTestUser", email="gtt@example.com", password="")
-        Tag.setTag("test", target=user, value="targeted")
-        result = Tag.get_nondefault_global_tags()
-        keys = [d['key'] for d in result]
-        self.assertNotIn("test", keys)
-
-    def test_non_setting_tag_excluded(self):
-        """A global tag with is_setting=False is excluded from the result."""
-        # Pick a real global key registered with is_setting=False, if any.
-        # Fall back to flipping our test tag's is_setting for the duration of
-        # this test if no such key exists.
-        original = all_global_tags['test'].get('is_setting', True)
-        all_global_tags['test']['is_setting'] = False
-        try:
-            Tag.setTag("test", target=None, value="something")
-            result = Tag.get_nondefault_global_tags()
-            keys = [d['key'] for d in result]
-            self.assertNotIn("test", keys)
-        finally:
-            all_global_tags['test']['is_setting'] = original
-
-    def test_tag_at_default_value_excluded(self):
-        """A global tag stored at its default value is hidden from the banner."""
-        all_global_tags['test_bool']['default'] = False
-        Tag.setTag("test_bool", target=None, value="False")
-        result = Tag.get_nondefault_global_tags()
-        keys = [d['key'] for d in result]
-        self.assertNotIn("test_bool", keys)
-
-    def test_tag_at_nondefault_value_included(self):
-        """A global tag stored with a non-default value is shown."""
-        all_global_tags['test_bool']['default'] = False
-        Tag.setTag("test_bool", target=None, value="True")
-        result = Tag.get_nondefault_global_tags()
-        keys = [d['key'] for d in result]
-        self.assertIn("test_bool", keys)
-
-
-class PageSpecificGlobalTagBannerTest(ProgramFrameworkTest):
-    """
-    Tests that _inject_active_program_tags also injects ``active_global_tags``
-    based on which global tag keys were consulted while handling the request,
-    in addition to the existing program-tag behavior.
-    """
-
-    def setUp(self):
-        super().setUp()
-        Tag.objects.filter(key__in=["test", "test_bool"]).delete()
-        Tag._getTag.delete_all()
-
-    def _make_mock_request(self, with_tracking=True):
-        from unittest.mock import MagicMock
-        req = MagicMock()
-        req.path = '/manage/%s/main' % self.program.url
-        req.user = self.admins[0]
-        if with_tracking:
-            req._active_program_tag_keys = set()
-            req._active_global_tag_keys = set()
-        else:
-            req._active_program_tag_keys = None
-            req._active_global_tag_keys = None
-        return req
-
-    def test_only_accessed_global_tag_shown(self):
-        """Only the global tag the view actually consulted appears in the banner."""
-        Tag.setTag("test", target=None, value="global custom")
-        Tag.setTag("test_bool", target=None, value="True")
-
-        req = self._make_mock_request()
-        # Simulate a view that only consults the global "test" tag.
-        req._active_global_tag_keys.add("test")
-
-        from esp.utils.web import _inject_active_program_tags
-        context = {}
-        _inject_active_program_tags(req, context)
-
-        shown_keys = [t['key'] for t in context.get('active_global_tags', [])]
-        self.assertIn("test", shown_keys)
-        self.assertNotIn("test_bool", shown_keys)
-        # Settings link should point to the global tag management page.
-        self.assertEqual(context.get('active_global_tags_url'), '/manage/tags/')
-
-    def test_no_accessed_global_tags_shows_nothing(self):
-        """If the view accessed no global tags, the global banner is empty."""
-        Tag.setTag("test", target=None, value="global custom")
-
-        req = self._make_mock_request()
-        # _active_global_tag_keys stays empty.
-
-        from esp.utils.web import _inject_active_program_tags
-        context = {}
-        _inject_active_program_tags(req, context)
-
-        self.assertNotIn('active_global_tags', context)
-
-    def test_fallback_when_tracking_not_initialized(self):
-        """Without tracking, all non-default global tags are shown as a fallback."""
-        Tag.setTag("test", target=None, value="global custom")
-
-        req = self._make_mock_request(with_tracking=False)
-
-        from esp.utils.web import _inject_active_program_tags
-        context = {}
-        _inject_active_program_tags(req, context)
-
-        shown_keys = [t['key'] for t in context.get('active_global_tags', [])]
-        self.assertIn("test", shown_keys)
+        Tag.objects.filter(key="test").delete()
+        self.request = RequestFactory().get('/')
+        ThreadLocals(lambda request: None).process_request(self.request)
+        self.addCleanup(clear_current_request)
 
     def test_get_tag_records_global_access(self):
-        """Calling Tag.getTag (no target) populates _active_global_tag_keys."""
-        from esp.middleware.threadlocalrequest import _threading_local, clear_current_request
-        from unittest.mock import MagicMock
-        req = MagicMock()
-        req._active_program_tag_keys = set()
-        req._active_global_tag_keys = set()
-        _threading_local.request = req
-        try:
-            Tag.getTag("test")
-            self.assertIn("test", req._active_global_tag_keys)
-        finally:
-            clear_current_request()
+        Tag.getTag("test")
+        self.assertEqual(self.request._active_global_tag_keys, {"test"})
+        self.assertEqual(self.request._active_program_tag_keys, set())
 
-    def test_get_program_tag_fallback_records_global_access(self):
-        """
-        getProgramTag falling back to the global lookup (because no
-        program-specific value exists) also records the key into
-        _active_global_tag_keys, so global non-default values can show up in
-        the banner even when accessed through getProgramTag.
-        """
-        from esp.middleware.threadlocalrequest import _threading_local, clear_current_request
-        from unittest.mock import MagicMock
-        req = MagicMock()
-        req._active_program_tag_keys = set()
-        req._active_global_tag_keys = set()
-        _threading_local.request = req
-        try:
-            # No program-specific tag; getProgramTag will fall through to the
-            # global lookup branch and should record the key as a global hit.
-            Tag.getProgramTag("test", program=self.program)
-            self.assertIn("test", req._active_program_tag_keys)
-            self.assertIn("test", req._active_global_tag_keys)
-        finally:
-            clear_current_request()
+    def test_get_program_tag_records_program_access(self):
+        Tag.setTag("test", target=self.program, value="hello")
+        Tag.getProgramTag("test", program=self.program)
+        self.assertEqual(self.request._active_program_tag_keys, {"test"})
+        self.assertEqual(self.request._active_global_tag_keys, set())
 
+    def test_get_program_tag_fallback_records_both(self):
+        Tag.getProgramTag("test", program=self.program)
+        self.assertEqual(self.request._active_program_tag_keys, {"test"})
+        self.assertEqual(self.request._active_global_tag_keys, {"test"})
+
+
+class SettingsUsedTest(ProgramFrameworkTest):
+    """Tests for which settings the banner lists, and where they link to."""
+
+    def setUp(self):
+        super().setUp()
+        Tag.objects.filter(key__in=["test", "test_bool"]).delete()
+
+    def _groups(self, program_keys=(), global_keys=(), user=None, program=True):
+        request = RequestFactory().get('/')
+        request.user = user or self.admins[0]
+        if program:
+            request.program = self.program
+        request._active_program_tag_keys = set(program_keys)
+        request._active_global_tag_keys = set(global_keys)
+        return get_settings_used(request)
+
+    def _keys(self, *args, **kwargs):
+        return [s['key'] for group in self._groups(*args, **kwargs) for s in group['settings']]
+
+    def _program_admin(self):
+        user = self.teachers[0]
+        Permission.objects.create(user=user, permission_type="Administer", program=self.program)
+        return user
+
+    def test_default_settings_are_listed(self):
+        [group] = self._groups(global_keys=["test"])
+        self.assertEqual(group['url'], '/manage/tags/manage')
+        self.assertEqual([s['key'] for s in group['settings']], ["test"])
+        self.assertIsNone(group['settings'][0]['customized'])
+
+    def test_program_setting_is_listed_once(self):
+        """getProgramTag records both kinds when it falls back to the global value."""
+        [group] = self._groups(program_keys=["test"], global_keys=["test"])
+        self.assertEqual(group['url'], '/manage/%s/tags/manage' % self.program.url)
+        self.assertEqual(len(group['settings']), 1)
+
+    def test_customized_settings_come_first(self):
+        Tag.setTag("test_bool", value="True")
+        self.assertEqual(self._keys(global_keys=["test", "test_bool"]), ["test_bool", "test"])
+
+    def test_non_settings_are_excluded(self):
+        self.assertEqual(self._keys(program_keys=["student_lottery_run"], global_keys=["current_theme_version"]), [])
+
+    def test_unregistered_tags_are_excluded(self):
+        self.assertEqual(self._keys(program_keys=["no_such_tag"], global_keys=["no_such_tag"]), [])
+
+    def test_settings_that_do_not_apply_are_excluded(self):
+        with patch.dict(all_global_tags['test'], {'visible_if': lambda key, program: False}):
+            self.assertEqual(self._keys(global_keys=["test"]), [])
+
+    def test_program_settings_need_a_program(self):
+        """Without a program in the URL there is no program settings page to link to."""
+        self.assertEqual(self._keys(program_keys=["sibling_discount", "teacherreg_hide_fields"], program=False), [])
+
+    def test_only_settings_the_user_can_change_are_listed(self):
+        keys = {'program_keys': ["test"], 'global_keys': ["test_bool"]}
+        self.assertEqual(self._keys(user=self.students[0], **keys), [])
+        self.assertEqual(self._keys(user=AnonymousESPUser(), **keys), [])
+        self.assertEqual(self._keys(user=self._program_admin(), **keys), ["test"])
+
+
+class SettingsBannerMiddlewareTest(TestCase):
+    """Tests for which responses get the banner."""
+
+    class ForbiddenUser:
+        """Fails if the middleware reads the user (and so the session)."""
+        @property
+        def is_authenticated(self):
+            raise AssertionError("request.user was read")
+
+    def _process(self, response, groups=()):
+        request = RequestFactory().get('/')
+        with patch('esp.middleware.settingsbanner.get_settings_used', return_value=list(groups)) as used:
+            SettingsBannerMiddleware(lambda request: response)(request)
+        return used
+
+    def _response(self, cache_control=None, **kwargs):
+        response = HttpResponse(PLACEHOLDER + b'content', **kwargs)
+        if cache_control:
+            response['Cache-Control'] = cache_control
+        return response
+
+    GROUPS = [{'legend': 'Section', 'url': '/manage/tags/manage', 'program': None,
+               'settings': [{'key': 'test', 'label': 'Test', 'help_text': '<b>Help</b> "me"', 'customized': None}]}]
+
+    def test_banner_replaces_placeholder(self):
+        response = self._response()
+        self._process(response, self.GROUPS)
+        self.assertNotContains(response, PLACEHOLDER.decode())
+        self.assertContains(response, 'href="/manage/tags/manage#setting-test"')
+        self.assertContains(response, 'title="Help &quot;me&quot;"')
+        self.assertTrue(response.content.endswith(b'content'))
+
+    def test_no_settings_no_banner(self):
+        response = self._response()
+        self._process(response)
+        self.assertNotContains(response, 'id="settings-banner"')
+
+    def test_cacheable_responses_are_skipped(self):
+        for header in ('public, max-age=3600', 'max-age=180', 's-maxage=60, max-age=0'):
+            with self.subTest(header=header):
+                self._process(self._response(header), self.GROUPS).assert_not_called()
+
+    def test_cacheable_responses_do_not_read_the_user(self):
+        request = RequestFactory().get('/')
+        request.user = self.ForbiddenUser()
+        with self.assertNoLogs('esp.middleware.settingsbanner'):
+            SettingsBannerMiddleware(lambda request: self._response('public, max-age=3600'))(request)
+
+    def test_uncacheable_responses_are_not_skipped(self):
+        for header in ('no-store', 'private, max-age=60', 'max-age=0, no-cache'):
+            with self.subTest(header=header):
+                self._process(self._response(header), self.GROUPS).assert_called_once()
+
+    def test_other_responses_are_skipped(self):
+        for response in (self._response(status=404), self._response(content_type='application/json'),
+                         HttpResponse('no placeholder'), StreamingHttpResponse([PLACEHOLDER])):
+            self._process(response, self.GROUPS).assert_not_called()
+
+    def test_errors_do_not_break_the_page(self):
+        response = self._response()
+        with patch('esp.middleware.settingsbanner.get_settings_used', side_effect=ValueError), \
+                self.assertLogs('esp.middleware.settingsbanner', 'ERROR'):
+            result = SettingsBannerMiddleware(lambda request: response)(RequestFactory().get('/'))
+        self.assertContains(result, 'content')
+
+
+class SettingsBannerPageTest(ProgramFrameworkTest):
+    """Tests of the banner on real pages."""
+
+    def setUp(self):
+        super().setUp()
+        self.add_user_profiles()
+        self.login(self.admins[0])
+
+    def login(self, user):
+        self.client.logout()
+        self.assertTrue(self.client.login(username=user.username, password='password'))
+
+    def test_program_form(self):
+        """Lists the class registration form's settings, including ones at their defaults."""
+        Tag.setTag('teacherreg_label_title', self.program, 'Name of class')
+        response = self.client.get('/teach/%s/makeaclass' % self.program.url)
+        url = '/manage/%s/tags/class#setting-' % self.program.url
+        self.assertContains(response, 'id="settings-banner"', count=1)
+        self.assertContains(response, url + 'teacherreg_label_title"')
+        self.assertContains(response, url + 'teacherreg_hide_fields"')
+        self.assertContains(response, '(1 customized)')
+
+    def test_page_outside_a_program(self):
+        response = self.client.get('/myesp/profile')
+        self.assertContains(response, 'href="/manage/tags/learn#setting-request_student_phonenum"')
+
+    def test_page_without_settings(self):
+        """Tags read by every page don't bring up the banner on their own."""
+        response = self.client.get('/manage/programs/')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'id="settings-banner"')
+
+    def test_publicly_cached_page(self):
+        response = self.client.get('/learn/%s/catalog' % self.program.url)
+        self.assertIn('public', response['Cache-Control'])
+        self.assertNotIn('Vary', response)
+        self.assertNotContains(response, 'id="settings-banner"')
+
+    def test_hidden_from_non_admins(self):
+        self.login(self.teachers[0])
+        response = self.client.get('/teach/%s/makeaclass' % self.program.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'id="settings-banner"')
+
+    def test_tag_settings_pages(self):
+        """These read every tag, so they have no banner, but have what it links to."""
+        for url, key in (('/manage/tags/teach', 'nearly_full_threshold'),
+                         ('/manage/%s/tags/class' % self.program.url, 'teacherreg_hide_fields')):
+            response = self.client.get(url)
+            self.assertNotContains(response, 'id="settings-banner"')
+            self.assertContains(response, 'id="setting-%s"' % key, count=1)
 
 
 class TagRegistrationTest(SimpleTestCase):
