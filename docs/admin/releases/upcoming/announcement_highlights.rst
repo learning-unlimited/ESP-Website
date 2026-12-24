@@ -1,510 +1,310 @@
-=================================================
- Stable Release 17 — headline changes for admins
-=================================================
+=======================================================
+ Stable Release 17: headline changes to announce
+=======================================================
 
 .. contents:: :local:
 
 About this list
 ===============
 
-A working list of the largest **user-facing** changes queued up for stable
-release 17, intended as source material for the announcements we make to
-chapter admins over the coming months.
+A working list of the largest **user-facing** changes since stable release 16, as source material for announcements to chapter admins. The full changelog is being drafted separately in `#6383 <https://github.com/learning-unlimited/ESP-Website/pull/6383>`__.
 
-Scope: everything merged to ``main`` after the Release 16 **October 2025
-patch** (see ``docs/admin/releases/16/README.rst``). Roughly 650 pull requests
-landed in that window; the ~40 PRs merged between the ``sr16`` tag and October
-2025 were already shipped and announced as part of the Release 16 June and
-October patches, so they are deliberately excluded here.
+- **Scope:** everything merged to ``main`` since ``stable-release-16`` branched off (October 9, 2025), up to `#6403 <https://github.com/learning-unlimited/ESP-Website/pull/6403>`__ (December 23, 2026).
+- **Left out:** the Django and Python upgrades, tests, CI, refactoring and small fixes.
+- **Screenshots:** taken from a demo site running ``main`` with made-up data. Five features (7, 13, 18, 19 and 20) don't have one yet.
+- **Not final:** entries marked *May change* have open pull requests that could alter them before the release.
 
-Also deliberately excluded: the Django 2 → 5.2, Python 3.7 → 3.12, and
-Bootstrap-adjacent dependency upgrades, the ~200 test-coverage PRs, CI/Docker
-work, and the large number of internal refactors. Those are significant, but
-they are not what admins will notice.
+Suggested order
+===============
 
-Each entry lists the primary PR(s). Screenshots are not included — most of
-these are best captured live against a demo program.
+1. **Changes admins need to act on or plan around:** themes (1), registration layout (2), module timeline (3), lotteries (4), lunch constraints (5), and the new password rules (under `Also notable`_).
+2. **New tools that save admins time:** management page (6), refunds (7), testing mode (8), batch registration (9), class flags (10), communications panel (11), filter permissions (12), schedule and catalog deadlines (13), recurring scheduling (14).
+3. **Improvements for teachers and program day:** class drafts (15), teacher events (16), surveys (17), page editing (18), check-in and onsite (19), printables (20).
 
 Headline features
 =================
 
-1. The theme system rebuilt on Bootstrap 5, with Bootswatch themes
-------------------------------------------------------------------
-
-The single biggest visual change in the release. Release 16 noted that we were
-"still using an old version of Bootstrap, but we plan to upgrade that in the
-future" — this is that upgrade, done in four staged phases, taking the site
-from Bootstrap 2.3.2 all the way to 5.3.3.
-
-- Bootstrap is now an npm dependency rather than 42 committed LESS files, and
-  the theme pipeline moved from LESS to SCSS (dart-sass).
-- Glyphicons were replaced with Bootstrap Icons.
-- **Bootswatch themes**: admins can pick a Bootswatch theme from the theme
-  editor as the *base* for their site, and the existing colour customizer then
-  layers on top of it. Every customizer field (scaffolding, links, typography,
-  buttons, and each theme's navbar/sidebar/tab colours) is derived from the
-  selected Bootswatch palette, with contrast-aware fallbacks. Only variables
-  the admin actually changes are overridden.
-- The legacy LESS pipeline has been removed entirely.
-
-PRs: `#5806 <https://github.com/learning-unlimited/ESP-Website/pull/5806>`_
-(Phase 1, BS2→3 + npm),
-`#5816 <https://github.com/learning-unlimited/ESP-Website/pull/5816>`_
-(Phase 2, BS3→4 + LESS→SCSS),
-`#5817 <https://github.com/learning-unlimited/ESP-Website/pull/5817>`_
-(Phase 3, BS4→5 + Bootstrap Icons + Bootswatch),
-`#5862 <https://github.com/learning-unlimited/ESP-Website/pull/5862>`_
-(Phase 4, per-variable customization on top of Bootswatch),
-`#5936 <https://github.com/learning-unlimited/ESP-Website/pull/5936>`_
-(remove legacy LESS pipeline)
-
-*Screenshot suggestion: the theme editor with the Bootswatch dropdown open,
-plus a before/after of one chapter's front page.*
-
-2. Registration module timeline (module management overhaul)
-------------------------------------------------------------
-
-The module management page has been rebuilt around an interactive timeline
-grid. Instead of a flat sortable list plus separate deadline editing, admins
-see modules laid out against program dates and can drag to reorder, edit
-required/label/link-title settings inline, and open a side drawer to add
-modules.
-
-- ``ProgramModuleObj`` now inherits from ``ExpirableModel``, so each module
-  carries its own start/end dates, and ``getModules()`` filters by time for
-  non-admins.
-- Modules whose order or required status is enforced by the backend are locked
-  in the UI, so illegal drags are prevented up front rather than silently
-  undone on save; conflict detection warns about overlapping windows.
-- Module permissions are synchronised automatically from timeline dates, and
-  new programs are created with sensible initial module permissions and dates.
-- Full keyboard navigation and accessibility pass, plus a confirmation step
-  when a change would affect students who are actively registering.
-- Module link titles are now editable per program.
-
-PRs: `#5810 <https://github.com/learning-unlimited/ESP-Website/pull/5810>`_,
-`#5834 <https://github.com/learning-unlimited/ESP-Website/pull/5834>`_,
-`#5841 <https://github.com/learning-unlimited/ESP-Website/pull/5841>`_,
-`#5842 <https://github.com/learning-unlimited/ESP-Website/pull/5842>`_,
-`#5856 <https://github.com/learning-unlimited/ESP-Website/pull/5856>`_,
-`#5859 <https://github.com/learning-unlimited/ESP-Website/pull/5859>`_,
-`#5881 <https://github.com/learning-unlimited/ESP-Website/pull/5881>`_,
-`#5895 <https://github.com/learning-unlimited/ESP-Website/pull/5895>`_,
-`#5939 <https://github.com/learning-unlimited/ESP-Website/pull/5939>`_,
-`#4160 <https://github.com/learning-unlimited/ESP-Website/pull/4160>`_,
-`#4059 <https://github.com/learning-unlimited/ESP-Website/pull/4059>`_.
-Developer docs: `#5941
-<https://github.com/learning-unlimited/ESP-Website/pull/5941>`_
-
-3. Program management dashboard modernization
+1. New look: Bootstrap 5 and Bootswatch themes
 ----------------------------------------------
 
-The management dashboard (the page admins land on for a program) was
-redesigned: the vertical setup-steps table became a horizontal Gantt-style
-timeline, module categories collapse and expand, and link captions became
-hover tooltips for a cleaner button grid.
+Every bundled theme has moved from Bootstrap 2 to Bootstrap 5. The theme editor also has a new "Bootswatch Theme" section, where admins can pick one of 22 ready-made looks as a starting point and then change individual colors and fonts.
 
-On top of that, a **search box** now finds management pages by name and
-keyword — modules opt in with search metadata, so searching "nametags" or
-"check-in" jumps straight there. Many more management buttons were promoted
-into featured categories, categories were reorganised (including a new
-Financial and Accounting category), and empty categories are hidden. The admin
-toolbar links are now configurable through theme settings.
+**Heads-up:** pages may look slightly different after the upgrade, so chapters should check their home page and any custom templates. On droplets sites with a customized page background, the main content will appear on a white panel until "Content Background" is set to match.
 
-PRs: `#4503 <https://github.com/learning-unlimited/ESP-Website/pull/4503>`_,
-`#4255 <https://github.com/learning-unlimited/ESP-Website/pull/4255>`_,
-`#5830 <https://github.com/learning-unlimited/ESP-Website/pull/5830>`_,
-`#4586 <https://github.com/learning-unlimited/ESP-Website/pull/4586>`_
+*May change:* `#6365 <https://github.com/learning-unlimited/ESP-Website/pull/6365>`__ (open) would add a warning about low-contrast text colors.
 
-4. Refunds, refund accounting, and fundraising tickers
--------------------------------------------------------
+PRs: `#5806 <https://github.com/learning-unlimited/ESP-Website/pull/5806>`__, `#5816 <https://github.com/learning-unlimited/ESP-Website/pull/5816>`__, `#5817 <https://github.com/learning-unlimited/ESP-Website/pull/5817>`__, `#5862 <https://github.com/learning-unlimited/ESP-Website/pull/5862>`__, `#5936 <https://github.com/learning-unlimited/ESP-Website/pull/5936>`__, `#6089 <https://github.com/learning-unlimited/ESP-Website/pull/6089>`__ (droplets content background), `#6004 <https://github.com/learning-unlimited/ESP-Website/pull/6004>`__ (droplets footer), `#6210 <https://github.com/learning-unlimited/ESP-Website/pull/6210>`__ (navigation icons), `#6367 <https://github.com/learning-unlimited/ESP-Website/pull/6367>`__ (theme editor fixes)
 
-Admins can now issue partial or full **Stripe refunds directly from the
-website**. The refunds page (linked under Quick Links on the management
-dashboard) lets you search for a student, see each transaction's original
-amount, amount already refunded, and remaining refundable amount, and submit a
-refund that is processed synchronously through Stripe. The CFO is emailed
-either way, and a confirmation screen reports success or failure.
+.. figure:: ../../images/announcements/bootswatch_themes.png
 
-Refunds also now generate proper accounting entries: a refund line item type,
-``amount_refunded()`` tracking, and ``amount_due()`` accounting for refunds, so
-the accounting page and transaction records reflect them correctly. The credit
-card revenue summary was reworked with time-based fetching and program
-isolation, and the accounting pages gained donation and admission **tickers
-with cumulative graphs**, both per-program and across all programs.
+   The same page with the default droplets theme, and with the Flatly, Minty and United Bootswatch themes
 
-PRs: `#4221 <https://github.com/learning-unlimited/ESP-Website/pull/4221>`_
-(refund page),
-`#4568 <https://github.com/learning-unlimited/ESP-Website/pull/4568>`_
-(refund accounting entries),
-`#4945 <https://github.com/learning-unlimited/ESP-Website/pull/4945>`_
-(refund display/sign fixes),
-`#5036 <https://github.com/learning-unlimited/ESP-Website/pull/5036>`_
-(credit card revenue summary),
-`#5568 <https://github.com/learning-unlimited/ESP-Website/pull/5568>`_
-(donation and admission tickers)
+2. Registration checklist on every step
+---------------------------------------
 
-*This is the one feature already written up in* ``docs/admin/releases/upcoming/README.rst``.
+Students and teachers now see their registration checklist beside almost every registration step, not just on the main page. It has a progress bar and a link to the next required step, and it collapses on phones. The profile form and the teacher registration main page have also been redesigned.
 
-5. Recurring class scheduling
-------------------------------
+**Heads-up:** the student and teacher "Progress mode" settings are replaced by a single "Show checklist" checkbox. Programs that used checkboxes or the progress bar keep the checklist on; programs that used neither keep it off.
 
-The AJAX scheduler now supports classes that meet more than once — the same
-section scheduled into several occurrences rather than one contiguous block.
-Recurring controls appear in the scheduler UI and section info panel (with a
-legend entry), multi-block recurring classes are handled correctly, and the
-recurring meetings render in student schedules, the onsite schedule view, and
-teacher registration displays. An opt-in program tag adds one LaTeX row per
-occurrence in printed student schedules.
+PRs: `#4379 <https://github.com/learning-unlimited/ESP-Website/pull/4379>`__, `#5034 <https://github.com/learning-unlimited/ESP-Website/pull/5034>`__, `#6132 <https://github.com/learning-unlimited/ESP-Website/pull/6132>`__, `#6142 <https://github.com/learning-unlimited/ESP-Website/pull/6142>`__, `#6146 <https://github.com/learning-unlimited/ESP-Website/pull/6146>`__, `#6147 <https://github.com/learning-unlimited/ESP-Website/pull/6147>`__, `#6207 <https://github.com/learning-unlimited/ESP-Website/pull/6207>`__, `#6379 <https://github.com/learning-unlimited/ESP-Website/pull/6379>`__
 
-PR: `#5865 <https://github.com/learning-unlimited/ESP-Website/pull/5865>`_
-(fixes #4852, closes #3217 and #3826)
+.. figure:: ../../images/teacherreg/checklist_beside_content.png
 
-6. Admin documentation embedded in the website
+   The checklist beside a teacher registration step
+
+.. figure:: ../../images/teacherreg/checklist_collapsed_phone.png
+
+   The checklist on a phone
+
+3. Module management timeline
+-----------------------------
+
+The module management page is now a timeline. Admins can add modules, drag them into order, and click one to set its title, when it opens and closes, and whether it is required. The registration checklist shows students and teachers when a step opens or that it has closed.
+
+**Heads-up:** setting a module's dates also sets the matching deadline, if it has one. This doesn't override a broader deadline: if "All teacher deadlines" is open, for example, teachers can still reach a module by its link before it opens.
+
+PRs: `#5810 <https://github.com/learning-unlimited/ESP-Website/pull/5810>`__, `#5834 <https://github.com/learning-unlimited/ESP-Website/pull/5834>`__, `#5841 <https://github.com/learning-unlimited/ESP-Website/pull/5841>`__, `#5842 <https://github.com/learning-unlimited/ESP-Website/pull/5842>`__, `#5856 <https://github.com/learning-unlimited/ESP-Website/pull/5856>`__, `#5859 <https://github.com/learning-unlimited/ESP-Website/pull/5859>`__, `#5881 <https://github.com/learning-unlimited/ESP-Website/pull/5881>`__, `#5895 <https://github.com/learning-unlimited/ESP-Website/pull/5895>`__, `#5939 <https://github.com/learning-unlimited/ESP-Website/pull/5939>`__ (dates on the new program form), `#4160 <https://github.com/learning-unlimited/ESP-Website/pull/4160>`__, `#4059 <https://github.com/learning-unlimited/ESP-Website/pull/4059>`__, `#6378 <https://github.com/learning-unlimited/ESP-Website/pull/6378>`__
+
+.. figure:: ../../images/announcements/module_timeline.png
+
+   Teacher modules on the timeline
+
+4. Clearer lotteries
+--------------------
+
+- With "Force show required modules" on, students are held at the class lottery until it closes, and at the student lottery (phase zero) until they are selected. The checklist tells them what they are waiting for and which steps come next.
+- In two-phase registration, students now submit their preferences with a button, see a confirmation page, and get an email summary.
+- The class lottery assigns lunch periods itself, so there is no separate script to run afterward, and it reports enrollment statistics.
+- The new ``twophase_min_classes`` tag sets how many classes a student must star before submitting.
+- The student lottery modules are now called "Program Lottery", though some student-facing text still says "student lottery".
+
+**Heads-up:** the class lottery module no longer needs to be disabled once the lottery is over. Its close date does that.
+
+*May change:* `#6370 <https://github.com/learning-unlimited/ESP-Website/pull/6370>`__, `#6371 <https://github.com/learning-unlimited/ESP-Website/pull/6371>`__ and `#6372 <https://github.com/learning-unlimited/ESP-Website/pull/6372>`__ (all open) change what students can do before and after the student lottery.
+
+PRs: `#6160 <https://github.com/learning-unlimited/ESP-Website/pull/6160>`__, `#6373 <https://github.com/learning-unlimited/ESP-Website/pull/6373>`__, `#4447 <https://github.com/learning-unlimited/ESP-Website/pull/4447>`__, `#6184 <https://github.com/learning-unlimited/ESP-Website/pull/6184>`__, `#4376 <https://github.com/learning-unlimited/ESP-Website/pull/4376>`__, `#5632 <https://github.com/learning-unlimited/ESP-Website/pull/5632>`__, `#3999 <https://github.com/learning-unlimited/ESP-Website/pull/3999>`__
+
+.. figure:: ../../images/studentreg/lottery_steps_after_lotteries.png
+
+   The student lottery page, with the steps that open after each lottery
+
+.. figure:: ../../images/studentreg/lottery_all_set.png
+
+   After submitting class preferences, while the class lottery is still open
+
+5. Lunch constraints that warn instead of block
 -----------------------------------------------
 
-Admins no longer have to go to GitHub to read the admin docs. A new
-``/manage/docs`` page renders the admin documentation inside the site
-(admin-only), and the management index shows a preview of the latest release
-notes. New docs were also written: a central "customizing" index covering QSD,
-Tags, Themes, and Template Overrides, and an admin-facing guide to Tags and
-(S)CRMI. The droplets admin bar links to the documentation directly.
+Lunch constraints can now either warn students that their schedule is missing a lunch period or block changes that would break the rule. A student whose schedule already breaks the rule is never stuck. The "autocorrect" option, which adds a free lunch period automatically, works again.
 
-PRs: `#4487 <https://github.com/learning-unlimited/ESP-Website/pull/4487>`_,
-`#4467 <https://github.com/learning-unlimited/ESP-Website/pull/4467>`_,
-`#4647 <https://github.com/learning-unlimited/ESP-Website/pull/4647>`_
+**Heads-up:** existing programs keep blocking students. New programs only warn unless "Enforce" is checked.
 
-7. Class flags: teacher-visible, resolvable, and automatic
------------------------------------------------------------
+PR: `#6051 <https://github.com/learning-unlimited/ESP-Website/pull/6051>`__
 
-Three substantial additions to class flags:
+.. figure:: ../../images/announcements/lunch_constraints.png
 
-- **Teacher-visible flags.** Flag types can be marked visible to teachers and
-  can optionally email all of a class's teachers when such a flag is added.
-  Visible flags show on the teacher class list and class status pages.
-- **Resolvable flags.** Flags can be resolved rather than deleted, keeping the
-  record (with who resolved it and when) in the system. Class search gained a
-  resolved-status filter, and flag audit trails survive user deletion.
-- **Auto-flag rules.** A new engine lets admins define query-based rules that
-  automatically apply a flag (with an optional comment and teacher
-  notification) to classes as they are created. Rules are created from the
-  class search page and can optionally be back-applied to all existing
-  matching classes.
+   The new "Enforce" option on the Lunch Constraints page
 
-PRs: `#4214 <https://github.com/learning-unlimited/ESP-Website/pull/4214>`_,
-`#4575 <https://github.com/learning-unlimited/ESP-Website/pull/4575>`_,
-`#4975 <https://github.com/learning-unlimited/ESP-Website/pull/4975>`_
+6. Redesigned program management page
+-------------------------------------
 
-8. Content editing: image uploads, page history, and a media manager
----------------------------------------------------------------------
+The main management page now opens with setup steps (as a timeline or a checklist) and a banner showing how many are left. Tools are grouped into collapsible sections, and a search box finds pages by name or keyword. Banners on program pages list any tag settings that differ from the defaults.
 
-- **Image upload in the editor.** The Jodit WYSIWYG editor now uploads images
-  directly (validated extension, content type, and 5 MB limit; UUID
-  filenames), replacing the old filebrowser workaround. Available on the QSD
-  edit page, inline QSD editing, and in the communications panel.
-- **QSD version history.** A UI for listing, previewing, and restoring
-  previous versions of any QSD page, built on the existing revision tracking.
-  Restoring creates a new revision rather than discarding history.
-- **Site media manager.** A front-end UI for browsing and managing uploaded
-  site media.
-- Plus fixes to Jodit alignment buttons (now apply to the selection only) and
-  to QSD editing with HTML-comment edge cases.
+PRs: `#4503 <https://github.com/learning-unlimited/ESP-Website/pull/4503>`__, `#4255 <https://github.com/learning-unlimited/ESP-Website/pull/4255>`__, `#5830 <https://github.com/learning-unlimited/ESP-Website/pull/5830>`__, `#6063 <https://github.com/learning-unlimited/ESP-Website/pull/6063>`__, `#4670 <https://github.com/learning-unlimited/ESP-Website/pull/4670>`__ and `#5377 <https://github.com/learning-unlimited/ESP-Website/pull/5377>`__ (tag banners), `#5422 <https://github.com/learning-unlimited/ESP-Website/pull/5422>`__ (tag search)
 
-PRs: `#4249 <https://github.com/learning-unlimited/ESP-Website/pull/4249>`_,
-`#4358 <https://github.com/learning-unlimited/ESP-Website/pull/4358>`_,
-`#4525 <https://github.com/learning-unlimited/ESP-Website/pull/4525>`_,
-`#4603 <https://github.com/learning-unlimited/ESP-Website/pull/4603>`_,
-`#4666 <https://github.com/learning-unlimited/ESP-Website/pull/4666>`_
+.. figure:: ../../images/announcements/management_page.png
 
-9. Onsite and check-in improvements
-------------------------------------
+   Setup steps and tool search on the management page
 
-A broad set of improvements to day-of-program tools:
+7. Refunds from the website
+---------------------------
 
-- Rapid check-in: search by first name, filtering, and clearer barcode
-  visibility; barcode check-in also handles records and payment.
-- Teacher check-in: teachers who checked in on a previous program day but not
-  today are badged "prev-day" on the missing-teachers page, so admins know who
-  probably just needs a reminder.
-- Student attendance: an **Undo** button for accidentally marked attendance,
-  which also reverses the automatic program check-in it created.
-- The public "open classes" list was rebuilt — a real themed table with
-  timeslot group headers, an empty state, a timeslot filter dropdown, and no
-  more forced auto-scroll/auto-refresh.
-- A class search box on the student onsite catalog page.
-- The onsite ``schedule_students`` user search is now AJAX autocomplete.
-- A schedule PDF download button on the onsite check-in interface.
+Admins of programs that take Stripe payments can now issue full or partial refunds themselves: search for a student, see what they paid and what has been refunded, and submit. Refunds are recorded in the program's accounting, and LU's CFO is emailed each time. The accounting pages also gain a revenue summary and donation and admission totals.
 
-PRs: `#4256 <https://github.com/learning-unlimited/ESP-Website/pull/4256>`_,
-`#3952 <https://github.com/learning-unlimited/ESP-Website/pull/3952>`_,
-`#4867 <https://github.com/learning-unlimited/ESP-Website/pull/4867>`_,
-`#4914 <https://github.com/learning-unlimited/ESP-Website/pull/4914>`_,
-`#4729 <https://github.com/learning-unlimited/ESP-Website/pull/4729>`_,
-`#4524 <https://github.com/learning-unlimited/ESP-Website/pull/4524>`_,
-`#4688 <https://github.com/learning-unlimited/ESP-Website/pull/4688>`_,
-`#5256 <https://github.com/learning-unlimited/ESP-Website/pull/5256>`_
+**Heads-up:** the page only shows transactions from the last 180 days. Older refunds still go through cfo@learningu.org.
 
-10. Batch student registration
+PRs: `#4221 <https://github.com/learning-unlimited/ESP-Website/pull/4221>`__, `#4568 <https://github.com/learning-unlimited/ESP-Website/pull/4568>`__, `#4945 <https://github.com/learning-unlimited/ESP-Website/pull/4945>`__, `#5036 <https://github.com/learning-unlimited/ESP-Website/pull/5036>`__, `#5568 <https://github.com/learning-unlimited/ESP-Website/pull/5568>`__
+
+Screenshot needed: the results table only appears with real Stripe data.
+
+8. Admin Testing Mode
+---------------------
+
+Each program can have a test student and a test teacher account. Admins can switch into either one to go through registration exactly as a real user would, then wipe everything the account did. A related page can wipe one user's registration data for a program.
+
+**Heads-up:** this is an optional module, so it must be added to the program first. Test accounts appear in communications panel lists and most printables until they are reset.
+
+PRs: `#4422 <https://github.com/learning-unlimited/ESP-Website/pull/4422>`__, `#4116 <https://github.com/learning-unlimited/ESP-Website/pull/4116>`__
+
+.. figure:: ../../images/announcements/testing_mode.png
+
+   Going through student registration in testing mode
+
+9. Batch class registration
+---------------------------
+
+Admins can enroll a whole group of students in one class section: choose the students with the usual user search, pick the section, and review the result for each student. Schedule conflicts and full sections are reported, and the size limit can be overridden.
+
+**Heads-up:** this is an optional module, so it must be added to the program first.
+
+PR: `#4202 <https://github.com/learning-unlimited/ESP-Website/pull/4202>`__
+
+.. figure:: ../../images/announcements/batch_registration.png
+
+   Choosing the section for a group of students
+
+10. More useful class flags
+---------------------------
+
+- Flag types can be shown to teachers, with an optional email when one is added.
+- Flags can be marked as resolved instead of deleted.
+- "Add Flag to All" flags every class matching a search, and can also create a rule that flags matching classes whenever they are saved.
+
+PRs: `#4214 <https://github.com/learning-unlimited/ESP-Website/pull/4214>`__, `#4575 <https://github.com/learning-unlimited/ESP-Website/pull/4575>`__, `#4975 <https://github.com/learning-unlimited/ESP-Website/pull/4975>`__, `#6281 <https://github.com/learning-unlimited/ESP-Website/pull/6281>`__
+
+.. figure:: ../../images/announcements/flag_all.png
+
+   Flagging every class that matches a search
+
+11. Safer mass emails
+---------------------
+
+- The preview page can send a test copy to yourself.
+- Admins are warned before emailing 2,000 or more people, emailing parents or emergency contacts, using a list with no grade filter, or linking to a different program.
+- People on several class or section lists no longer get duplicate emails.
+- New lists cover students with, for example, incomplete or unconfirmed registrations.
+- Emails can fill in the program's dates and teacher registration deadline.
+
+PRs: `#4372 <https://github.com/learning-unlimited/ESP-Website/pull/4372>`__, `#4311 <https://github.com/learning-unlimited/ESP-Website/pull/4311>`__, `#4254 <https://github.com/learning-unlimited/ESP-Website/pull/4254>`__, `#4722 <https://github.com/learning-unlimited/ESP-Website/pull/4722>`__, `#4090 <https://github.com/learning-unlimited/ESP-Website/pull/4090>`__, `#6275 <https://github.com/learning-unlimited/ESP-Website/pull/6275>`__, `#3982 <https://github.com/learning-unlimited/ESP-Website/pull/3982>`__
+
+.. figure:: ../../images/announcements/comm_preview.png
+
+   Sending a test email from the preview page
+
+12. Permissions for groups of users
+-----------------------------------
+
+Admins can now open a deadline early (or keep it open longer) for any group they can search for, such as all 7th graders or one school, instead of adding people one at a time. Users who match later are included automatically.
+
+PRs: `#4335 <https://github.com/learning-unlimited/ESP-Website/pull/4335>`__, `#6386 <https://github.com/learning-unlimited/ESP-Website/pull/6386>`__
+
+.. figure:: ../../images/announcements/filter_permission.png
+
+   Choosing who gets a filter permission
+
+13. Deadlines that hide schedules and the catalog
+-------------------------------------------------
+
+- Close the new ``Teacher/Classes/Schedule`` deadline to hide rooms and times from teachers until the schedule is final.
+- Closing the ``Student/Catalog`` deadline now hides the course catalog, including the PDF, from students and visitors.
+- Separately, the ``separate_catalog_pages`` tag splits a long catalog into one page per category.
+
+**Heads-up:** the schedule deadline has no effect while ``Teacher/All`` or ``Teacher/Classes/All`` is open.
+
+PRs: `#4671 <https://github.com/learning-unlimited/ESP-Website/pull/4671>`__, `#4791 <https://github.com/learning-unlimited/ESP-Website/pull/4791>`__, `#4441 <https://github.com/learning-unlimited/ESP-Website/pull/4441>`__
+
+No screenshot: the change is what teachers and students don't see.
+
+14. Recurring class scheduling
+------------------------------
+
+For multi-week programs, the AJAX scheduler's new "Recurring scheduling mode" schedules one section at several separate times in the same room. The ``multiweek_schedule`` tag lists each meeting on its own row in printed schedules. The scheduler also gains pop-up messages and color legends for its checks.
+
+**Known problem:** on ``main`` as of December 24, 2026, meetings can't be added to a section that was already scheduled when the page loaded. The scheduler says the slots "must be in the same room" even when they are. Unscheduling the section first avoids it. Fix this before announcing.
+
+PRs: `#5865 <https://github.com/learning-unlimited/ESP-Website/pull/5865>`__, `#5902 <https://github.com/learning-unlimited/ESP-Website/pull/5902>`__ (pop-up messages), `#6171 <https://github.com/learning-unlimited/ESP-Website/pull/6171>`__ (legends)
+
+.. figure:: ../../images/announcements/recurring_scheduling.png
+
+   Choosing three weekly meetings (outlined in blue) for one section
+
+15. Class registration drafts
+-----------------------------
+
+Teachers can save an unfinished class as a draft and come back to it. Drafts are hidden from students and don't count as submitted classes. Each teacher can have one draft for regular classes and one for open classes (walk-ins).
+
+PR: `#5267 <https://github.com/learning-unlimited/ESP-Website/pull/5267>`__
+
+.. figure:: ../../images/announcements/class_draft.png
+
+   A draft in a teacher's class list
+
+16. Calendar for teacher events
 -------------------------------
 
-A new admin module that batch-registers a whole group of students into a class
-section. Students are selected with the usual user search, sections are picked
-from a list grouped by subject showing capacity and current enrolment, and
-there is an override-full option. The result is a detailed per-student log
-distinguishing conflicts, skips, and full sections. Registrations run in
-chunked transactions so large batches do not time out.
+Teachers sign up for interviews and trainings on a weekly calendar instead of from dropdown menus. Admins can also create their own types of teacher events, but those don't appear on the calendar yet.
 
-PR: `#4202 <https://github.com/learning-unlimited/ESP-Website/pull/4202>`_
+*May change:* `#6380 <https://github.com/learning-unlimited/ESP-Website/pull/6380>`__ (open) reworks this calendar and fixes sign-ups being lost.
 
-11. Per-program test accounts and test-data cleanup
-----------------------------------------------------
+PRs: `#5253 <https://github.com/learning-unlimited/ESP-Website/pull/5253>`__, `#4291 <https://github.com/learning-unlimited/ESP-Website/pull/4291>`__
 
-Two features that make it much safer to rehearse a program:
+.. figure:: ../../images/announcements/teacher_events.png
 
-- **AdminTestingModule** gives admins per-program test accounts they can log
-  into ("testing mode", with a banner) and step out of again, without touching
-  their own admin account.
-- A **wipe test registration data** admin view removes a specific user's test
-  registration data for a program, so you can re-run a registration rehearsal
-  from a clean slate.
+   Interview and training times on the calendar
 
-PRs: `#4422 <https://github.com/learning-unlimited/ESP-Website/pull/4422>`_,
-`#4116 <https://github.com/learning-unlimited/ESP-Website/pull/4116>`_
+17. Better surveys
+------------------
 
-12. Surveys: CSV import/export and redesigned pages
-----------------------------------------------------
+- Survey questions can be downloaded as a CSV file and imported from one, with a template and a preview.
+- Teachers can see feedback for every class they have taught, across all programs, on one page.
+- The results and "Top-Rated Classes" pages have been redesigned, and averages are no longer rounded down.
 
-Survey questions can now be **exported to CSV and imported from CSV**, with a
-downloadable template, validation, and a preview screen before committing the
-import — a big time-saver for chapters that reuse question banks across
-programs.
+PRs: `#5149 <https://github.com/learning-unlimited/ESP-Website/pull/5149>`__, `#6403 <https://github.com/learning-unlimited/ESP-Website/pull/6403>`__, `#4406 <https://github.com/learning-unlimited/ESP-Website/pull/4406>`__, `#4216 <https://github.com/learning-unlimited/ESP-Website/pull/4216>`__, `#3948 <https://github.com/learning-unlimited/ESP-Website/pull/3948>`__
 
-The survey management landing page and the favourite-classes results pages
-were also redesigned, with clearer handling of the "no results yet" case,
-tooltips, greyed-out buttons when no surveys exist, and fixes to histogram
-rendering and long-answer question handling.
+.. figure:: ../../images/announcements/survey_csv.png
 
-PRs: `#5149 <https://github.com/learning-unlimited/ESP-Website/pull/5149>`_,
-`#4216 <https://github.com/learning-unlimited/ESP-Website/pull/4216>`_,
-`#3948 <https://github.com/learning-unlimited/ESP-Website/pull/3948>`_,
-`#4406 <https://github.com/learning-unlimited/ESP-Website/pull/4406>`_,
-`#5151 <https://github.com/learning-unlimited/ESP-Website/pull/5151>`_,
-`#5639 <https://github.com/learning-unlimited/ESP-Website/pull/5639>`_
+   Importing survey questions from a CSV file
 
-13. Communications panel and email improvements
-------------------------------------------------
-
-- **Email template preview**: render an email with sample user data before
-  sending, and send a test copy to yourself.
-- A warning when a comm-panel email links to a *different* program — a common
-  copy-paste mistake.
-- Safety warnings on the mass mailer, and the artificial send delay removed.
-- Class/section list recipients are de-duplicated, so nobody gets the same
-  email twice.
-- Fixes: images inserted into emails no longer use relative URLs; comm panel
-  combination queries build correct filters; the grade-filter warning no longer
-  always shows.
-
-PRs: `#4372 <https://github.com/learning-unlimited/ESP-Website/pull/4372>`_,
-`#4254 <https://github.com/learning-unlimited/ESP-Website/pull/4254>`_,
-`#4311 <https://github.com/learning-unlimited/ESP-Website/pull/4311>`_,
-`#4722 <https://github.com/learning-unlimited/ESP-Website/pull/4722>`_,
-`#5677 <https://github.com/learning-unlimited/ESP-Website/pull/5677>`_,
-`#5844 <https://github.com/learning-unlimited/ESP-Website/pull/5844>`_,
-`#5912 <https://github.com/learning-unlimited/ESP-Website/pull/5912>`_
-
-14. Schedule printing
-----------------------
-
-- **Asynchronous PDF generation** for large student schedule batches: a
-  ``PrintableJob`` model, a job status page, and a cleanup command, so printing
-  hundreds of schedules no longer blocks or times out the request.
-- Students can **opt out of having a paper schedule printed**, via a checkbox
-  on the student registration main page.
-- Teacher schedules and nametags can be sorted by first class.
-- An option to expire old print requests when opening the print-schedules page.
-- Nametags now use the chapter's theme logo instead of a placeholder.
-- Fixed column widths on the "Rooms by Time" printable, and a compact check-in
-  view added to teacher list printables.
-
-PRs: `#4673 <https://github.com/learning-unlimited/ESP-Website/pull/4673>`_,
-`#4612 <https://github.com/learning-unlimited/ESP-Website/pull/4612>`_,
-`#4663 <https://github.com/learning-unlimited/ESP-Website/pull/4663>`_,
-`#4713 <https://github.com/learning-unlimited/ESP-Website/pull/4713>`_,
-`#5101 <https://github.com/learning-unlimited/ESP-Website/pull/5101>`_,
-`#5037 <https://github.com/learning-unlimited/ESP-Website/pull/5037>`_,
-`#4357 <https://github.com/learning-unlimited/ESP-Website/pull/4357>`_
-
-15. Accessibility pass
+18. Easier page editing
 -----------------------
 
-A sustained accessibility effort across the site: a skip-to-main-content link
-and semantic landmark regions (``<main>``, ``<nav>``, ``<aside>``) in the base
-template, ``lang`` attributes, repaired broken markup and missing ``<label>``
-elements across profile/registration/survey forms, better image alt text,
-removal of focus-outline suppressors in favour of a global ``:focus-visible``
-style (WCAG 2.1 SC 2.4.7), keyboard accessibility for module management, and a
-visually distinguishable privacy policy link.
+- Images can be dragged, pasted or uploaded straight into the page editor (up to 25 MB each).
+- Editable pages and text blocks have a history, and earlier versions can be restored.
+- A new Site Media Manager handles files that don't belong to a program, such as campus maps.
+- Teachers can edit their class pages in place.
 
-PRs: `#4471 <https://github.com/learning-unlimited/ESP-Website/pull/4471>`_,
-`#4593 <https://github.com/learning-unlimited/ESP-Website/pull/4593>`_,
-`#4584 <https://github.com/learning-unlimited/ESP-Website/pull/4584>`_,
-`#4427 <https://github.com/learning-unlimited/ESP-Website/pull/4427>`_,
-`#4715 <https://github.com/learning-unlimited/ESP-Website/pull/4715>`_,
-`#5668 <https://github.com/learning-unlimited/ESP-Website/pull/5668>`_,
-`#5773 <https://github.com/learning-unlimited/ESP-Website/pull/5773>`_
+PRs: `#4249 <https://github.com/learning-unlimited/ESP-Website/pull/4249>`__, `#4358 <https://github.com/learning-unlimited/ESP-Website/pull/4358>`__, `#4525 <https://github.com/learning-unlimited/ESP-Website/pull/4525>`__, `#6349 <https://github.com/learning-unlimited/ESP-Website/pull/6349>`__, `#6170 <https://github.com/learning-unlimited/ESP-Website/pull/6170>`__
 
-16. Teacher events: interactive calendar and configurable event types
-----------------------------------------------------------------------
+Screenshot needed: the version history of a page with several edits would show this best.
 
-Teacher event signup (interviews, training, etc.) got an interactive calendar
-view instead of a flat list of times. Separately, teacher event types are no
-longer hard-coded: an ``is_teacher_type`` flag on ``EventType`` (with a
-backfill migration) means admins can configure which event types appear in
-teacher signup and in the admin-facing teacher events management page.
+19. Smoother check-in and program day
+-------------------------------------
 
-PRs: `#5253 <https://github.com/learning-unlimited/ESP-Website/pull/5253>`_,
-`#4291 <https://github.com/learning-unlimited/ESP-Website/pull/4291>`_
+- Rapid check-in finds students by first name and can be narrowed by grade and last name.
+- Barcode check-in can record forms and payment, like regular check-in.
+- Accidentally marking a student as attending a class can be undone.
+- Teachers who checked in the day before are labeled on the teacher check-in page.
+- The class changes grid refreshes every 30 seconds instead of every 5 minutes and can open a student's schedule as a PDF.
+- The student webapp has a class search.
 
-17. Student registration changes
----------------------------------
+PRs: `#4256 <https://github.com/learning-unlimited/ESP-Website/pull/4256>`__, `#3952 <https://github.com/learning-unlimited/ESP-Website/pull/3952>`__, `#4914 <https://github.com/learning-unlimited/ESP-Website/pull/4914>`__, `#4867 <https://github.com/learning-unlimited/ESP-Website/pull/4867>`__, `#5953 <https://github.com/learning-unlimited/ESP-Website/pull/5953>`__, `#5256 <https://github.com/learning-unlimited/ESP-Website/pull/5256>`__, `#4524 <https://github.com/learning-unlimited/ESP-Website/pull/4524>`__, `#4688 <https://github.com/learning-unlimited/ESP-Website/pull/4688>`__, `#4729 <https://github.com/learning-unlimited/ESP-Website/pull/4729>`__, `#5946 <https://github.com/learning-unlimited/ESP-Website/pull/5946>`__
 
-- **Class replacement with conflict confirmation**: registering for a class
-  that conflicts with existing enrolments now offers to replace the conflicting
-  class(es) after an explicit confirmation, in both the main catalog and the
-  onsite webapp, instead of just refusing.
-- **Cancel all classes for one day** button on the student schedule.
-- Students with **approved financial aid can now cancel their registration**
-  (previously blocked), with appropriate refund messaging.
-- "Phase Zero" / "Student Lottery" is now consistently called **"Program
-  Lottery"** in all user-facing text.
-- Two-phase registration supports an optional **minimum number of classes**
-  requirement (program tag).
-- Lottery utility is now scaled by class duration.
-- A registration checklist is shown on required module pages, so students can
-  see where they are in the process from anywhere in registration.
+Screenshot needed: these are best shown on a site with a program under way.
 
-PRs: `#4620 <https://github.com/learning-unlimited/ESP-Website/pull/4620>`_,
-`#4395 <https://github.com/learning-unlimited/ESP-Website/pull/4395>`_,
-`#4194 <https://github.com/learning-unlimited/ESP-Website/pull/4194>`_,
-`#3999 <https://github.com/learning-unlimited/ESP-Website/pull/3999>`_,
-`#4376 <https://github.com/learning-unlimited/ESP-Website/pull/4376>`_,
-`#5632 <https://github.com/learning-unlimited/ESP-Website/pull/5632>`_,
-`#4379 <https://github.com/learning-unlimited/ESP-Website/pull/4379>`_
+20. Easier printing
+-------------------
 
-18. Catalog improvements
--------------------------
+- Schedules for more than one student are created as PDFs in the background, so large batches no longer time out.
+- Students can opt out of a printed schedule. They are left out of batch printing and shown their check-in barcode instead.
+- Teacher schedules and nametags can be sorted by first class, and teacher lists have a compact check-in view.
+- Nametags use the site's logo.
 
-- **Separate catalog pages by category**, controlled by a program tag: instead
-  of one enormous page, students see a category list and drill into one
-  category at a time (with a back link).
-- **Difficulty descriptions** in the catalog, configurable via tag, so the
-  numeric difficulty rating is explained in words.
-- The catalog now respects the Student/Catalog deadline permission, so it can
-  be opened and closed independently.
-- Catalog sorting bug fixed (classes now sort by earliest section time).
+PRs: `#4673 <https://github.com/learning-unlimited/ESP-Website/pull/4673>`__, `#4612 <https://github.com/learning-unlimited/ESP-Website/pull/4612>`__, `#4663 <https://github.com/learning-unlimited/ESP-Website/pull/4663>`__, `#4357 <https://github.com/learning-unlimited/ESP-Website/pull/4357>`__, `#5101 <https://github.com/learning-unlimited/ESP-Website/pull/5101>`__
 
-PRs: `#4441 <https://github.com/learning-unlimited/ESP-Website/pull/4441>`_,
-`#4948 <https://github.com/learning-unlimited/ESP-Website/pull/4948>`_,
-`#4791 <https://github.com/learning-unlimited/ESP-Website/pull/4791>`_,
-`#4537 <https://github.com/learning-unlimited/ESP-Website/pull/4537>`_
-
-19. User search, permissions, and the user view page
------------------------------------------------------
-
-- **Permissions can be scoped by user filter.** A permission can now be
-  granted to the subset of users matching a saved user-search filter, rather
-  than to an entire user role — e.g. opening registration early to a specific
-  cohort.
-- **Equity outreach cohorts** are exposed as user lists from the registration
-  profile module, for targeted outreach.
-- **Inline AJAX editing of name and email** on the user view page.
-- Common searches for user types that a program does not use are hidden, and
-  combination queries in the user search controller were fixed.
-
-PRs: `#4335 <https://github.com/learning-unlimited/ESP-Website/pull/4335>`_,
-`#4090 <https://github.com/learning-unlimited/ESP-Website/pull/4090>`_,
-`#4522 <https://github.com/learning-unlimited/ESP-Website/pull/4522>`_,
-`#4205 <https://github.com/learning-unlimited/ESP-Website/pull/4205>`_,
-`#4674 <https://github.com/learning-unlimited/ESP-Website/pull/4674>`_
-
-20. Account and payment safety
--------------------------------
-
-Changes admins should know about because they affect what users experience:
-
-- **Password strength validation** is now enforced on registration and password
-  change (Django's standard validators), so users will be rejected for weak
-  passwords where previously they were not.
-- Account activation tokens are now HMAC-signed rather than plaintext.
-- The **Credit Card module can be made conditionally required** — required only
-  when a student has an outstanding balance of at least $0.50 (program tag).
-- Race conditions that allowed **over-enrolment** in class sections were fixed,
-  and registration operations were wrapped in transactions.
-
-PRs: `#5783 <https://github.com/learning-unlimited/ESP-Website/pull/5783>`_,
-`#4747 <https://github.com/learning-unlimited/ESP-Website/pull/4747>`_,
-`#4576 <https://github.com/learning-unlimited/ESP-Website/pull/4576>`_,
-`#5225 <https://github.com/learning-unlimited/ESP-Website/pull/5225>`_,
-`#5625 <https://github.com/learning-unlimited/ESP-Website/pull/5625>`_,
-`#5410 <https://github.com/learning-unlimited/ESP-Website/pull/5410>`_
+Screenshot needed: a finished batch of schedules would show this best.
 
 Also notable
 ============
 
-Smaller items that may be worth a sentence in an announcement, but probably
-not a whole one:
+Smaller changes that could be grouped into one or two announcements:
 
-- **Active tags banner** — a banner shows when a program has non-default tags
-  configured, so admins are not surprised by inherited settings.
-  `#4670 <https://github.com/learning-unlimited/ESP-Website/pull/4670>`_,
-  `#5377 <https://github.com/learning-unlimited/ESP-Website/pull/5377>`_
-- **K-12 school database** — state/city fields, server-side autocomplete, a
-  statistics form, and an NCES bulk import management command.
-  `#4600 <https://github.com/learning-unlimited/ESP-Website/pull/4600>`_
-- **Statistics page** — many bugs fixed (zip code stats, registration type
-  filters, school filter, NULL graduation years, ``program_type`` errors) and
-  substantially faster.
-  `#4624 <https://github.com/learning-unlimited/ESP-Website/pull/4624>`_,
-  `#4625 <https://github.com/learning-unlimited/ESP-Website/pull/4625>`_,
-  `#4334 <https://github.com/learning-unlimited/ESP-Website/pull/4334>`_,
-  `#5010 <https://github.com/learning-unlimited/ESP-Website/pull/5010>`_
-- **Better error pages** — a unified base template, two tiers of information
-  (user-friendly plus a details section), and a report button.
-  `#4396 <https://github.com/learning-unlimited/ESP-Website/pull/4396>`_
-- **OpenGraph and Twitter meta tags**, so links to the site preview properly
-  when shared.
-  `#4932 <https://github.com/learning-unlimited/ESP-Website/pull/4932>`_
-- **AJAX scheduler toast notifications** instead of a text message log, and
-  refactored tooltips.
-  `#5902 <https://github.com/learning-unlimited/ESP-Website/pull/5902>`_,
-  `#4618 <https://github.com/learning-unlimited/ESP-Website/pull/4618>`_
-- **Moderation movement dependency loop diagnostic** in the scheduling checks,
-  which detects unsatisfiable moderator movement chains.
-  `#5073 <https://github.com/learning-unlimited/ESP-Website/pull/5073>`_
-- **Custom forms modernized** — legacy jQuery removed, validation upgraded,
-  plus assorted fixes (empty title validation, form-owner-only data access,
-  default question ordering, labels).
-  `#5869 <https://github.com/learning-unlimited/ESP-Website/pull/5869>`_,
-  `#4753 <https://github.com/learning-unlimited/ESP-Website/pull/4753>`_,
-  `#4583 <https://github.com/learning-unlimited/ESP-Website/pull/4583>`_,
-  `#5956 <https://github.com/learning-unlimited/ESP-Website/pull/5956>`_
-- **Teacher document upload suggestions** — previously uploaded documents are
-  offered as suggestions on the class documents and bio pages, and teachers can
-  remove their profile picture.
-  `#4795 <https://github.com/learning-unlimited/ESP-Website/pull/4795>`_,
-  `#4868 <https://github.com/learning-unlimited/ESP-Website/pull/4868>`_
-- **Formstack medical module** now indicates whether the form has been
-  completed.
-  `#4099 <https://github.com/learning-unlimited/ESP-Website/pull/4099>`_
-- **Resources** — a compulsory-timeslot checkbox on the resources page, and
-  floating resources filtered by "returned" status.
-  `#4514 <https://github.com/learning-unlimited/ESP-Website/pull/4514>`_,
-  `#4211 <https://github.com/learning-unlimited/ESP-Website/pull/4211>`_
-- **Volunteer registration** is now visually distinct from teacher
-  registration.
-  `#4667 <https://github.com/learning-unlimited/ESP-Website/pull/4667>`_
-- **Deadline and registration date range validation** in program forms, plus
-  validation of program max size and grade ranges.
-  `#5748 <https://github.com/learning-unlimited/ESP-Website/pull/5748>`_,
-  `#4965 <https://github.com/learning-unlimited/ESP-Website/pull/4965>`_
+- **Password rules:** new passwords need at least 8 characters and can't be common, all numbers, or too similar to the user's details. Account activation links now expire after 3 days. (`#5783 <https://github.com/learning-unlimited/ESP-Website/pull/5783>`__, `#6169 <https://github.com/learning-unlimited/ESP-Website/pull/6169>`__, `#4747 <https://github.com/learning-unlimited/ESP-Website/pull/4747>`__)
+- **Student schedules:** students are offered a swap when a class conflicts with one they have, and can drop a whole day at once. (`#4620 <https://github.com/learning-unlimited/ESP-Website/pull/4620>`__, `#4395 <https://github.com/learning-unlimited/ESP-Website/pull/4395>`__)
+- **Financial aid:** students can say "I don't need financial aid" to finish that step, and students with approved aid can cancel their registration. (`#6161 <https://github.com/learning-unlimited/ESP-Website/pull/6161>`__, `#4194 <https://github.com/learning-unlimited/ESP-Website/pull/4194>`__)
+- **Extra costs:** an item can let students choose more than one option. (`#4797 <https://github.com/learning-unlimited/ESP-Website/pull/4797>`__)
+- **Documentation on the site:** admins can read the guides and release notes at ``/manage/docs``. (`#4487 <https://github.com/learning-unlimited/ESP-Website/pull/4487>`__)
+- **Statistics:** the statistics page is much faster, and many of its results were corrected. (`#4624 <https://github.com/learning-unlimited/ESP-Website/pull/4624>`__, `#4625 <https://github.com/learning-unlimited/ESP-Website/pull/4625>`__, `#6064 <https://github.com/learning-unlimited/ESP-Website/pull/6064>`__, `#6332 <https://github.com/learning-unlimited/ESP-Website/pull/6332>`__)
+- **Class management:** a simple class search form, a filter on the class list, and drag-and-drop catalog order. (`#5262 <https://github.com/learning-unlimited/ESP-Website/pull/5262>`__, `#5984 <https://github.com/learning-unlimited/ESP-Website/pull/5984>`__, `#6120 <https://github.com/learning-unlimited/ESP-Website/pull/6120>`__)
+- **Accessibility and phones:** keyboard focus outlines, skip links, better image descriptions, and themes that fit phones. (`#4471 <https://github.com/learning-unlimited/ESP-Website/pull/4471>`__, `#4593 <https://github.com/learning-unlimited/ESP-Website/pull/4593>`__, `#4584 <https://github.com/learning-unlimited/ESP-Website/pull/4584>`__, `#4427 <https://github.com/learning-unlimited/ESP-Website/pull/4427>`__, `#6148 <https://github.com/learning-unlimited/ESP-Website/pull/6148>`__, `#6149 <https://github.com/learning-unlimited/ESP-Website/pull/6149>`__, `#6150 <https://github.com/learning-unlimited/ESP-Website/pull/6150>`__)
+- **Link previews:** links shared on Facebook, Slack and similar sites show the site's name and logo. (`#4932 <https://github.com/learning-unlimited/ESP-Website/pull/4932>`__)
+- **Hiding form questions:** choose which profile and class questions to hide from a list instead of typing their names. (`#6166 <https://github.com/learning-unlimited/ESP-Website/pull/6166>`__)
