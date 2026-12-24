@@ -17,7 +17,7 @@ A draft is held as a class with the new "draft" status. Drafts are invisible to 
 Finding a Page's Settings
 =========================
 
-Admins now see a "Want to change this page or form?" banner at the top of most pages that use any tag settings. Clicking it lists those settings, each with a link to where it can be changed, and labels the ones that have been customized. It replaces the notices that listed only customized tags, and only on program pages. It is not shown on pages that are cached for all visitors, such as the home page, editable text pages and the open catalog.
+Admins now see a "Want to change this page or form?" banner at the top of most pages that use any tag settings, or the teacher and student registration settings on the program settings page. Clicking it lists those settings, each with a link to where it can be changed, and labels the ones that have been customized. It replaces the notices that listed only customized tags, and only on program pages. It is not shown on pages that are cached for all visitors, such as the home page, editable text pages and the open catalog.
 
 New Customization Tags
 ======================
