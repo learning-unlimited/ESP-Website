@@ -17,6 +17,7 @@
                     <td> {% if flag.resolved_by %}{{ flag.resolved_by.name }}{% else %}Deleted User{% endif %} on {{flag.resolved_time.date}} at {{flag.resolved_time.time}} </td>
                 </tr>
                 {% endif %}
+                {% if flag.flag_type.allow_comments %}
                 <tr>
                     <th>
                         Comment:<br/>
@@ -28,6 +29,20 @@
                         <textarea id="flag-comment-{{flag.id}}" name="comment" rows="4" cols="60">{{flag.comment}}</textarea>
                     </td>
                 </tr>
+                {% else %}
+                {% if flag.comment %}
+                <tr>
+                    <th>Comment:</th>
+                    <td>{{ flag.comment|linebreaksbr }}</td>
+                </tr>
+                {% endif %}
+                <tr>
+                    <td colspan="2">
+                        <button type="button" class="btn btn-secondary" onclick="resolveFlag('/manage/{{program.getUrlBase}}/resolveflag/', {{flag.id}}, this, '{% if flag.resolved %}unresolve{% else %}resolve{% endif %}');">{% if flag.resolved %}Unresolve{% else %}Resolve{% endif %}</button>
+                        <button type="button" class="btn btn-secondary" onclick="removeFlag('/manage/{{program.getUrlBase}}/deleteflag/',{{flag.id}});">Remove</button>
+                    </td>
+                </tr>
+                {% endif %}
             </tbody>
         </table>
     </form>

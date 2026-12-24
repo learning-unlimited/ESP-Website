@@ -45,6 +45,7 @@ class ClassFlagType(models.Model):
     show_in_dashboard = models.BooleanField(default=False, help_text='Should this flag type be shown in the dashboard?')
     show_to_teacher = models.BooleanField(default=False, help_text='Should this flag type be visible to teachers of the flagged class?')
     notify_teacher_by_email = models.BooleanField(default=False, help_text='Should teachers be emailed when a flag of this type is added to their class?')
+    allow_comments = models.BooleanField(default=True, help_text='Should comments be allowed on flags of this type?')
     seq = models.SmallIntegerField(default=0, help_text='Flag types will be ordered by this.  Smaller is earlier; the default is 0.')
     color = models.CharField(blank=True, max_length=20, help_text='A color for displaying this flag type.  Should be a valid CSS color, for example "red", "#ff0000", or "rgb(255, 0, 0)".  If blank, an arbitrary one will be chosen.')
 
@@ -182,6 +183,9 @@ class ClassFlag(models.Model):
         import logging
         logger = logging.getLogger(__name__)
 
+        if not flag_type.allow_comments:
+            comment = ''
+
         defaults = {
             "comment": comment,
         }
@@ -258,6 +262,8 @@ class AutoClassFlagRule(models.Model):
 
     def get_comment(self):
         """The comment to put on flags added by this rule."""
+        if not self.flag_type.allow_comments:
+            return ''
         return self.comment or "Automatically added by rule."
 
     def apply_to_class(self, cls, user=None):
