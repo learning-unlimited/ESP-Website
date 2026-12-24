@@ -42,6 +42,7 @@ from esp.users.models import ESPUser
 from esp.program.models import VolunteerOffer
 from django.db.models.query import Q
 from esp.tagdict.models import Tag
+from esp.utils.ids import get_by_id_or_404
 
 class VolunteerSignup(ProgramModuleObj, CoreModule):
     doc = """Provides a form for volunteers to signup for particular timeslots."""
@@ -109,15 +110,18 @@ class VolunteerSignup(ProgramModuleObj, CoreModule):
 
         vrs = prog.getVolunteerRequests()
         time_options = [v.timeslot for v in vrs]
-        time_options_dict = dict(list(zip(time_options, vrs)))
+        # Keyed by event id, since events compare equal whenever they start at the same time
+        time_options_dict = {v.timeslot_id: v for v in vrs}
 
         #   Group contiguous blocks
         if not Tag.getBooleanTag('availability_group_timeslots'):
             time_groups = [list(time_options)]
         else:
-            time_groups = prog.getTimeGroups(types = ["Volunteer"])
+            # Deleting a request leaves its event, so keep only the shifts that still have one
+            time_groups = [[t for t in group if t.id in time_options_dict] for group in prog.getTimeGroups(types = ["Volunteer"])]
+            time_groups = [group for group in time_groups if group]
 
-        context['groups'] = [[{'slot': t, 'id': time_options_dict[t].id} for t in group] for group in time_groups]
+        context['groups'] = [[{'slot': t, 'id': time_options_dict[t.id].id} for t in group] for group in time_groups]
 
         context['isAdmin'] = isAdmin
 
@@ -156,7 +160,7 @@ class VolunteerSignup(ProgramModuleObj, CoreModule):
         if pmos.count() == 1:
             pmo = ProgramPrintables(pmos[0])
             if request.user.isAdmin() and 'user' in request.GET:
-                volunteer = ESPUser.objects.get(id=request.GET['user'])
+                volunteer = get_by_id_or_404(ESPUser, request.GET['user'])
             else:
                 volunteer = request.user
             scheditems = []

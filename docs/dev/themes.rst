@@ -75,6 +75,13 @@ into a single CSS file (by default, public/media/styles/theme_compiled.css).
 Any template overrides conflicting with the desired theme are removed.  The
 media files provided by the theme are copied into the working directory.
 
+When no theme is loaded (a new site, or after clear_theme()), the same file
+holds stock Bootstrap 5 plus the shared ``theme_editor/scss`` sources, built by
+compile_default_css(), so pages are always styled.  ``manage.py
+recompile_theme`` (and therefore ``manage.py update``) regenerates it.
+``manage.py ensure_theme_css``, which the Docker entrypoint runs, only creates
+it when it is missing and no theme is loaded; it never reloads a theme.
+
 Bootstrap 5 is used to provide a baseline collection of styles that makes it
 easier to create a decent looking theme.  Optional Bootswatch skins can be
 selected from the theme editor.
@@ -215,6 +222,12 @@ libraries and the compiled CSS will be included outside of this template
 the {{ theme }} template variable.  For example, if your configuration form
 has a field called 'sponsors' your template could say: "Thanks to our sponsors,
 {{ theme.sponsors }}."
+
+Put ``{% include "elements/banners.html" %}`` directly above
+``{% block content %}`` so your theme shows the standard status banners
+(testing mode, required page, permission info, admin tag notices and Django
+messages).  Edit those banners in esp/templates/elements/banners.html rather
+than in individual themes.
 
 Create additional template overrides where the default templates would
 significantly compromise the desired look and feel of the site.

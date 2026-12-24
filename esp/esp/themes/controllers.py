@@ -34,6 +34,7 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
+import colorsys
 import datetime
 import logging
 logger = logging.getLogger(__name__)
@@ -53,6 +54,7 @@ from urllib.parse import quote, unquote
 from django.conf import settings
 from django.core.exceptions import SuspiciousFileOperation
 from django.template.loader import render_to_string
+from django.utils.html import format_html
 
 from esp.utils.models import TemplateOverride
 from esp.utils.template import Loader as TemplateOverrideLoader
@@ -118,6 +120,31 @@ _BOOTSTRAP5_SCSS = os.path.join(
 _BOOTSWATCH_DIST = os.path.join(
     _THEME_EDITOR_DIR, 'node_modules', 'bootswatch', 'dist'
 ).replace('\\', '/')
+
+_SHORT_HEX_COLOUR_RE = re.compile(r'^#([0-9a-f]{3,4})$')
+
+
+def _normalized_scss_value(value):
+    """Trim and lower-case a variable value, writing short hex colours in full (#abc -> #aabbcc).
+
+    The editor's colour pickers always submit six-digit colours, so this keeps an
+    unchanged default such as #333 from counting as an override.
+    """
+    value = str(value).strip().lower()
+    match = _SHORT_HEX_COLOUR_RE.match(value)
+    if match:
+        value = '#' + ''.join(c * 2 for c in match.group(1))
+    return value
+
+
+# Strings first so a `/*` or `//` inside one is kept; `://` is a URL, not a comment
+_SCSS_COMMENT_RE = re.compile(r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|/\*.*?\*/|(?<!:)//[^\n]*', re.DOTALL)
+
+
+def _strip_scss_comments(scss_data):
+    """Remove /* */ and // comments from SCSS source, leaving quoted strings intact."""
+    return _SCSS_COMMENT_RE.sub(lambda m: m.group(1) or '', scss_data)
+
 
 def _sanitize_scss_value(variable_name, value):
     """Return value if it is safe to embed in a SCSS declaration; log and return None otherwise.
@@ -322,6 +349,8 @@ class ThemeController(object):
             logger.debug('find_scss_variables: including file %s', safe_filename)
             with open(safe_filename) as f:
                 scss_data = f.read()
+            # Skip comments, which can quote `$name: value;` examples
+            scss_data = _strip_scss_comments(scss_data)
             for item in re.findall(r'\$([a-zA-Z0-9_-]+):\s*(.*?);', scss_data):
                 local_results[item[0]] = item[1]
             if flat:
@@ -370,6 +399,14 @@ class ThemeController(object):
         def lin(c):
             return c/12.92 if c <= 0.03928 else ((c + 0.055)/1.055) ** 2.4
         return 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b)
+
+    @classmethod
+    def _contrast_ratio(cls, hex1, hex2):
+        """WCAG contrast ratio of two '#rrggbb' colours (Bootstrap contrast-ratio()), or 1 if unparseable."""
+        l1, l2 = cls._relative_luminance(hex1), cls._relative_luminance(hex2)
+        if l1 is None or l2 is None:
+            return 1
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
 
     # Mirror Bootstrap's color-contrast($background): iterate the candidate
     # foregrounds (light/white first, then dark/black) and return the FIRST whose
@@ -434,14 +471,15 @@ class ThemeController(object):
         return cls._rgb_to_hex(tuple(a[i]*weight + b[i]*(1 - weight) for i in range(3)))
 
     @classmethod
+    def _adjust_lightness_hex(cls, color, amount):
+        """Sass darken()/lighten(): shift HSL lightness by amount (-1..1)."""
+        h, l, s = colorsys.rgb_to_hls(*(c / 255 for c in cls._hex_to_rgb(color)))
+        return cls._rgb_to_hex(c * 255 for c in colorsys.hls_to_rgb(h, min(1, max(0, l + amount)), s))
+
+    @classmethod
     def _shade_hex(cls, color, weight):
         """Sass shade-color($color, $weight): mix black into color by weight (0..1)."""
         return cls._mix_hex('#000000', color, weight)
-
-    @classmethod
-    def _tint_hex(cls, color, weight):
-        """Sass tint-color($color, $weight): mix white into color by weight (0..1)."""
-        return cls._mix_hex('#ffffff', color, weight)
 
     def get_bootswatch_esp_vars(self, bootswatch_theme, esp_theme=None):
         """Return ESP-variable-name→value dict derived from a Bootswatch theme.
@@ -484,6 +522,13 @@ class ThemeController(object):
             # Pure variable reference: $other-var
             if re.fullmatch(r'\$[a-zA-Z0-9_-]+', val):
                 return _resolve(val[1:], depth + 1)
+            # darken()/lighten() of a variable (e.g. morph's $link-color).
+            m = re.fullmatch(r'(darken|lighten)\(\s*\$([a-zA-Z0-9_-]+)\s*,\s*([0-9.]+)%\s*\)', val)
+            if m:
+                base = self._norm_hex(_resolve(m.group(2), depth + 1))
+                if base:
+                    amount = float(m.group(3)) / 100
+                    return self._adjust_lightness_hex(base, -amount if m.group(1) == 'darken' else amount)
             return val
 
         resolved = {name: _resolve(name) for name in raw}
@@ -502,7 +547,8 @@ class ThemeController(object):
         light      = norm(resolved.get('light'))      or '#f8f9fa'
         dark       = norm(resolved.get('dark'))       or '#212529'
         body_bg    = norm(resolved.get('body-bg'))    or '#ffffff'
-        body_color = norm(resolved.get('body-color')) or '#212529'
+        # Bootstrap's $body-color defaults to $gray-900, which some themes override.
+        body_color = norm(resolved.get('body-color')) or norm(resolved.get('gray-900')) or '#212529'
         link_color = norm(resolved.get('link-color')) or primary
         link_hover = norm(resolved.get('link-hover-color')) or self._shade_hex(link_color, 0.2)
         # $headings-color styles <h*> (and content page titles).  It is a real
@@ -569,26 +615,54 @@ class ThemeController(object):
             put('navbarInverseBrandColor', contrast(primary))
         elif esp_theme == 'bigpicture':
             # bigpicture's admin navbar renders on $primary with
-            # color-contrast($primary) foregrounds; the sidebar is NOT gated by
-            # $bootswatch-active, so derive its colours from the palette too.
+            # color-contrast($primary) foregrounds.  The sidebar colours mirror
+            # the `@if $bootswatch-active` derivation in bigpicture/scss/main.scss.
             put('navbarBackground', primary)
             put('navbarBackgroundHighlight', self._shade_hex(primary, 0.15))
             put('navbarText', contrast(primary))
             put('navbarLinkColor', contrast(primary))
             put('navbarLinkColorHover', contrast(primary))
-            put('sidebarBackground', light)
+            sidebar_bg = self._mix_hex(body_color, body_bg, 0.05)
+            put('sidebarBackground', sidebar_bg)
             put('sidebarText', body_color)
             put('sidebarLink', link_color)
-            put('sidebarHeader', primary)
-            put('sidebarLinkHover', link_hover)
-            put('sidebarHover', self._tint_hex(primary, 0.9))
+            put('sidebarHeader', primary
+                if self._contrast_ratio(sidebar_bg, primary) >= 4.5 else body_color)
+            put('sidebarLinkHover', link_color)
+            put('sidebarHover', self._mix_hex(body_color, body_bg, 0.12))
             put('sidebarActive', contrast(primary))
             put('sidebarActiveBackground', primary)
-            # $accent1/$accent2 are gated behind `@if not $bootswatch-active`
-            # (unused while a Bootswatch theme is active), but the accordion
-            # still shows them, so mirror the palette for a coherent preview.
+            # Under a Bootswatch theme $accent1/$accent2 apply only once edited
+            # (see accent-applies() in bigpicture/scss/main.scss); until then the
+            # palette drives the page, so mirror it for a coherent preview.
             put('accent2', primary)
             put('accent1', secondary)
+        elif esp_theme == 'barebones':
+            # barebones' navbar is .navbar-light.bg-light: $light behind the
+            # $navbar-light-* foregrounds, which default to translucent black.
+            def navbar_light(name, alpha):
+                raw = (resolved.get(name) or '').strip()
+                m = re.fullmatch(r'rgba\(\s*\$([a-zA-Z0-9_-]+)\s*,\s*([0-9.]+)\s*\)', raw)
+                if m and norm(_resolve(m.group(1))):
+                    return self._mix_hex(norm(_resolve(m.group(1))), light, float(m.group(2)))
+                return norm(raw) or (self._mix_hex('#000000', light, alpha) if alpha else None)
+            put('navbarBackground', light)
+            put('navbarBackgroundHighlight', light)
+            # Bootstrap's brand colour falls back to the active colour.
+            put('navbarText', navbar_light('navbar-light-brand-color', None)
+                or navbar_light('navbar-light-active-color', 1))
+            put('navbarLinkColor', navbar_light('navbar-light-color', 0.65))
+            put('navbarLinkColorHover', navbar_light('navbar-light-hover-color', 0.8))
+            # Its hero unit (the homepage .jumbotron) has no background of its own.
+            put('heroUnitBackground', body_bg)
+            # Its sidebar is plain links and text on the page background.
+            put('sidebarBackground', body_bg)
+            put('sidebarHeader', body_color)
+            put('sidebarLink', link_color)
+            put('sidebarLinkHover', link_hover)
+            put('sidebarHover', body_bg)
+            put('sidebarActive', link_color)
+            put('sidebarActiveBackground', body_bg)
         elif esp_theme == 'fruitsalad':
             # Mirror the @each tab palette in fruitsalad/scss/main.scss so the
             # "Fruitsalad Tabs" accordion reflects the tabs that actually render
@@ -647,11 +721,17 @@ class ThemeController(object):
         if sass_process.returncode != 0:
             sass_output = err_data.decode('UTF-8', errors='replace')
             raise ESPError(
-                f'The stylesheet compiler (sass) returned error code {sass_process.returncode}. '
-                f'Please check the SCSS sources and settings you are using to generate the theme, '
-                f'or contact the <a href="mailto:{settings.DEFAULT_EMAIL_ADDRESSES["support"]}">Web support team</a>.'
-                f'<br />SCSS compile command was: <pre>{" ".join(sass_args)}</pre>'
-                f'<br />Sass output: <pre>{sass_output}</pre>',
+                format_html(
+                    'The stylesheet compiler (sass) returned error code {}. '
+                    'Please check the SCSS sources and settings you are using to generate the theme, '
+                    'or contact the <a href="mailto:{}">Web support team</a>.'
+                    '<br />SCSS compile command was: <pre>{}</pre>'
+                    '<br />Sass output: <pre>{}</pre>',
+                    sass_process.returncode,
+                    settings.DEFAULT_EMAIL_ADDRESSES["support"],
+                    " ".join(sass_args),
+                    sass_output,
+                ),
                 log=True,
             )
         return css_data
@@ -711,16 +791,7 @@ class ThemeController(object):
         #   3. @import "bootstrap"  (generates Bootstrap CSS)
         #   4. Bootswatch component overrides (optional)
         #   5. CSS rule files (after @import so our rules override Bootstrap's)
-        var_data = ''
-        css_data_pre = ''
-        for filename in self.get_scss_names(theme_name):
-            with open(filename) as f:
-                logger.debug('Including SCSS source %s', filename)
-                content = '\n' + f.read()
-            if os.path.basename(filename).startswith('variables'):
-                var_data += content
-            else:
-                css_data_pre += content
+        var_data, css_data_pre = self._read_scss_sources(theme_name)
 
         if bootswatch_theme is None:
             #   Implicit value from the site-wide tag: tolerate a stale or
@@ -762,8 +833,8 @@ class ThemeController(object):
                 name for name in scss_defaults
                 if name in variable_data
                 and re.match(r'^[a-zA-Z0-9_]+$', name)
-                and str(variable_data[name]).strip().lower()
-                    != str(effective_defaults.get(name, scss_defaults[name])).strip().lower()
+                and _normalized_scss_value(variable_data[name])
+                    != _normalized_scss_value(effective_defaults.get(name, scss_defaults[name]))
             ]
             esp_overridden = '(' + ''.join("'%s', " % n for n in overridden) + ')'
             scss_data = ('$bootswatch-active: true;\n'
@@ -780,11 +851,29 @@ class ThemeController(object):
             #   compiled CSS just because the form was submitted.
             allowed_substitutions = set(overridden)
         else:
-            scss_data = (var_data
+            #   Without Bootswatch every supplied variable is still substituted
+            #   (the legacy behaviour, where the editor values are the source of
+            #   truth), but $esp-overridden is injected here too, diffed against
+            #   the theme's own SCSS defaults.  A rule that must only take effect
+            #   when the admin genuinely edited a field — e.g. the footer colors,
+            #   which otherwise have to keep inheriting the navbar — cannot tell
+            #   "left at the default" from "deliberately set to the default"
+            #   without it.  Names come from the theme's own SCSS and are
+            #   filtered to plain identifiers, so nothing user-tainted is
+            #   interpolated into the stylesheet.
+            scss_defaults = self.find_scss_variables(theme_name, flat=True)
+            overridden = [
+                name for name in scss_defaults
+                if name in variable_data
+                and re.match(r'^[a-zA-Z0-9_]+$', name)
+                and str(variable_data[name]).strip().lower()
+                    != str(scss_defaults[name]).strip().lower()
+            ]
+            esp_overridden = '(' + ''.join("'%s', " % n for n in overridden) + ')'
+            scss_data = (f'$esp-overridden: {esp_overridden};\n'
+                         + var_data
                          + f'\n@import "{_BOOTSTRAP5_SCSS}";\n'
                          + css_data_pre)
-            #   No Bootswatch theme: substitute every supplied variable (the
-            #   legacy behaviour, where the editor values are the source of truth).
             allowed_substitutions = None
 
         #   Replace all SCSS variable declarations for which we have a value defined.
@@ -805,10 +894,45 @@ class ThemeController(object):
                 scss_data,
             )
 
-        css_data = self.compile_scss(scss_data)
+        self._write_compiled_css(self.compile_scss(scss_data), output_filename)
 
-        with open(output_filename, 'w', encoding='utf-8') as output_file:
-            output_file.write(str(THEME_COMPILED_WARNING) + css_data.decode('UTF-8'))
+    def compile_default_css(self, output_filename=None):
+        """Compile stock Bootstrap 5 plus the shared theme-editor SCSS, so the
+        site is still styled when no theme is loaded."""
+        if output_filename is None:
+            output_filename = self.css_filename
+        #   No theme name, so only the shared theme-editor sources are included.
+        var_data, css_data_pre = self._read_scss_sources(None)
+        scss_data = var_data + f'\n@import "{_BOOTSTRAP5_SCSS}";\n' + css_data_pre
+        self._write_compiled_css(self.compile_scss(scss_data), output_filename)
+
+    def _read_scss_sources(self, theme_name):
+        """Return (variable SCSS, rule SCSS) for the theme, to be placed
+        before and after the Bootstrap import respectively."""
+        var_data = ''
+        css_data_pre = ''
+        for filename in self.get_scss_names(theme_name):
+            with open(filename) as f:
+                logger.debug('Including SCSS source %s', filename)
+                content = '\n' + f.read()
+            if os.path.basename(filename).startswith('variables'):
+                var_data += content
+            else:
+                css_data_pre += content
+        return var_data, css_data_pre
+
+    def _write_compiled_css(self, css_data, output_filename):
+        #   Write to a temporary file and rename it, so an interrupted write
+        #   never leaves a truncated stylesheet in place.
+        fd, tmp_filename = tempfile.mkstemp(dir=os.path.dirname(output_filename), suffix='.css.tmp')
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as output_file:
+                output_file.write(str(THEME_COMPILED_WARNING) + css_data.decode('UTF-8'))
+            os.chmod(tmp_filename, 0o644)
+            os.replace(tmp_filename, output_filename)
+        except BaseException:
+            os.remove(tmp_filename)
+            raise
         logger.debug('Wrote %.1f KB CSS output to %s', len(css_data) / 1000., output_filename)
         Tag.setTag("current_theme_version", value = hex(random.getrandbits(16)))
 
@@ -823,6 +947,11 @@ class ThemeController(object):
             customization_name = self.get_current_customization()
         if theme_name is None:
             theme_name = self.get_current_theme()
+        if theme_name not in _ALL_THEMES:
+            #   No theme is loaded: just refresh the stock Bootstrap stylesheet.
+            self.compile_default_css()
+            varnish.purge_all()
+            return
 
         # Save current parameters, palette, and Bootswatch selection before they are cleared
         current_vars = self.get_current_params()
@@ -903,15 +1032,22 @@ class ThemeController(object):
         if os.path.exists(scripts_theme_dir):
             shutil.rmtree(scripts_theme_dir, ignore_errors=True)
 
-        #   Remove compiled CSS file
-        if os.path.exists(self.css_filename):
-            os.remove(self.css_filename)
-
         Tag.unSetTag('current_theme_name')
         Tag.unSetTag('current_theme_params')
         Tag.unSetTag('current_theme_palette')
         Tag.unSetTag('current_theme_version')
         self.unset_current_customization()
+
+        #   Replace the compiled CSS with stock Bootstrap (this also sets a new
+        #   current_theme_version, so it must come after the unSetTag above).
+        #   Best effort: a failure here must not lose backup_info, which the
+        #   caller needs to restore the kept files.
+        try:
+            self.compile_default_css()
+        except Exception:
+            logger.exception('Could not compile the default stylesheet; removing %s', self.css_filename)
+            if os.path.exists(self.css_filename):
+                os.remove(self.css_filename)
 
         #   Clear the Varnish cache
         varnish.purge_all()
@@ -1070,7 +1206,7 @@ class ThemeController(object):
         vars_diff = {}
         for key in vars:
             if (key in vars_available and len(vars[key].strip()) > 0
-                    and str(vars[key]).strip().lower() != str(vars_available[key]).strip().lower()):
+                    and _normalized_scss_value(vars[key]) != _normalized_scss_value(vars_available[key])):
                 logger.debug('Customizing: %s -> %s', key, vars[key])
                 vars_diff[key] = vars[key]
         logger.debug('Customized %d variables for theme %s', len(vars_diff), theme_name)

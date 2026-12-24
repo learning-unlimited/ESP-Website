@@ -32,13 +32,15 @@ Learning Unlimited, Inc.
   Phone: 617-379-0178
   Email: web-team@learningu.org
 """
-from django.http     import HttpResponseRedirect
+from django.http     import Http404, HttpResponseNotAllowed, HttpResponseRedirect
+from django.utils.http import url_has_allowed_host_and_scheme
 from esp.users.views import search_for_user
 from esp.utils.web import render_to_response
-from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, needs_onsite, needs_onsite_no_switchback, main_call, aux_call
+from esp.program.modules.base import ProgramModuleObj, is_onsite_or_admin, needs_student_in_grade, needs_onsite, needs_onsite_no_switchback, main_call, aux_call
 from esp.program.modules.handlers.programprintables import ProgramPrintables
 from esp.users.models import ESPUser
 from esp.utils.models import Printer, PrintRequest
+from esp.utils.ids import get_by_id_or_404, parse_id
 
 class OnsiteClassSchedule(ProgramModuleObj):
     doc = """Get and/or print a student's schedule for the program."""
@@ -56,16 +58,35 @@ class OnsiteClassSchedule(ProgramModuleObj):
     @aux_call
     @needs_student_in_grade
     def printschedule(self, request, tl, one, two, module, extra, prog):#(self, request, *args, **kwargs):
-        '''Sends a schedule printing request to the schedule-printing script.  Defaults to the current (probably onsite-morphed) user, but can take a GET parameter instead.'''
-        printer = request.GET.get('printer', None)
-        if printer is not None:
-            # we could check that it exists and is unique first, but if not, that should be an error anyway, and it isn't the user's fault unless they're trying to mess with us, so a 500 is reasonable and gives us better debugging output.
-            printer = Printer.objects.get(name=printer)
-        if 'user' in request.GET:
-            user = ESPUser.objects.get(id=request.GET['user'])
+        '''Sends a schedule printing request to the schedule-printing script.  Defaults to the current (probably onsite-morphed) user, but onsite users and admins can name another user in the "user" POST parameter.  Creates a PrintRequest, so it only accepts POST.'''
+        if request.method != 'POST':
+            return HttpResponseNotAllowed(['POST'])
+
+        if 'user' in request.POST:
+            # Check permission before the lookup, so students can't probe which ids exist.
+            if parse_id(request.POST['user']) != request.user.id and not is_onsite_or_admin(self, request):
+                response = render_to_response('errors/program/notonsite.html', request, {})
+                response.status_code = 403
+                return response
+            user = get_by_id_or_404(ESPUser, request.POST['user'])
         else:
             user = request.user
-        redirectURL = request.GET.get('next', '/learn/%s/studentreg' % self.program.getUrlBase())
+
+        printer = request.POST.get('printer')
+        if printer is not None:
+            # Names aren't unique; a duplicate isn't the user's fault, so a 500 is reasonable and gives better debugging output.
+            try:
+                printer = Printer.objects.get(name=printer)
+            except Printer.DoesNotExist:
+                raise Http404('No such printer.')
+
+        redirectURL = request.POST.get('next')
+        if not redirectURL or not url_has_allowed_host_and_scheme(
+                url=redirectURL,
+                allowed_hosts={request.get_host()},
+                require_https=request.is_secure()):
+            redirectURL = '/learn/%s/studentreg' % self.program.getUrlBase()
+
         PrintRequest.objects.create(user=user, printer=printer)
         return HttpResponseRedirect(redirectURL)
 
@@ -73,7 +94,7 @@ class OnsiteClassSchedule(ProgramModuleObj):
     @needs_onsite_no_switchback
     def studentschedule(self, request, *args, **kwargs):
         if 'user' in request.GET:
-            user = ESPUser.objects.get(id=request.GET['user'])
+            user = get_by_id_or_404(ESPUser, request.GET['user'])
         else:
             user = request.user
 

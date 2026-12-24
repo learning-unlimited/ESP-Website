@@ -71,7 +71,7 @@ def send_mail(subject, message, from_email, recipient_list, fail_silently=False,
     from_email = from_email.strip()
     # the from_email must match one of our DMARC domains/subdomains
     # or the email may be rejected by email clients
-    if not re.match(r'(^.+@{0}$)|(^.+<.+@{0}>$)|(^.+@(\w+\.)?learningu\.org$)|(^.+<.+@(\w+\.)?learningu\.org>$)'.format(settings.SITE_INFO[1].replace('.', r'\.')), from_email):
+    if not re.match(r'(^.+@{0}$)|(^.+<.+@{0}>$)|(^.+@(\w+\.)*learningu\.org$)|(^.+<.+@(\w+\.)*learningu\.org>$)'.format(settings.SITE_INFO[1].replace('.', r'\.')), from_email):
         raise ESPError("Invalid 'From' email address (" + from_email + "). The 'From' email address must " +
                        "end in @" + settings.SITE_INFO[1] + " (your website), " +
                        "@learningu.org, or a valid subdomain of learningu.org " +
@@ -518,17 +518,20 @@ class MessageVars(models.Model):
         newMessageVar.save()
         return newMessageVar
 
+    def _load_provider(self):
+        try:
+            return pickle.loads(self.pickled_provider)
+        except Exception:
+            raise ESPError('Could not load variable provider object!')
+
     def getDict(self, user):
-        provider = pickle.loads(self.pickled_provider)
+        provider = self._load_provider()
         actionhandler = ActionHandler(provider, user)
         return {self.provider_name: actionhandler}
 
     def getVar(self, key, user):
         """ Get a variable from this object. """
-        try:
-            provider = pickle.loads(self.pickled_provider)
-        except Exception:
-            raise ESPError('Could not load variable provider object!')
+        provider = self._load_provider()
 
         if hasattr(provider, 'get_msg_vars'):
             return str(provider.get_msg_vars(user, key))

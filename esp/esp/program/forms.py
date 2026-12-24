@@ -33,13 +33,15 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
+import copy
 import re
 import unicodedata
 
 from django.conf import settings
-from esp.middleware import ESPError
-from esp.users.models import StudentInfo, K12School, RecordType
-from esp.program.models import Program, ProgramModule, ClassFlag, ClassFlagType, ClassCategories
+from argcache import cache_function
+from esp.users.models import StudentInfo, K12School, RecordType, ZipCode
+from esp.program.models import Program, ProgramModule, ClassFlag, ClassFlagType, ClassCategories, \
+                               program_name_validator, program_url_validator
 from esp.dbmail.models import PlainRedirect
 from esp.utils.widgets import DateTimeWidget
 from django import forms
@@ -48,7 +50,8 @@ from django.contrib.redirects.models import Redirect
 from django.contrib.sites.models import Site
 from form_utils.forms import BetterModelForm, BetterForm
 from django.utils.safestring import mark_safe
-from esp.tagdict import all_global_tags, tag_categories
+from esp.tagdict import (all_global_tags, tag_categories, initial_choices,
+                         is_visible, join_choices, preserve_current_choice)
 from esp.tagdict.models import Tag
 from collections import OrderedDict
 
@@ -148,7 +151,8 @@ def make_id_tuple(object_list):
 class ProgramCreationForm(BetterModelForm):
     """ Massive form for creating a new instance of a program. """
 
-    term = forms.SlugField(label=mark_safe('Term or year, in URL form (e.g. <tt>2007_Fall</tt>)'), widget=forms.TextInput(attrs={'size': '40'}))
+    term = forms.SlugField(label=mark_safe('Term or year, in URL form (e.g. <tt>2007_Fall</tt>)'), widget=forms.TextInput(attrs={'size': '40'}),
+                           error_messages={'invalid': 'Enter the term in URL form: only letters, numbers, underscores, and hyphens, with no spaces (e.g., 2007_Fall).'})
     term_friendly = forms.CharField(label=mark_safe('Term, in English (e.g. <tt>Fall 2007</tt>)'), widget=forms.TextInput(attrs={'size': '40'}))
 
     teacher_reg_start = forms.DateTimeField(widget = DateTimeWidget())
@@ -211,6 +215,18 @@ class ProgramCreationForm(BetterModelForm):
         #   Copy the data in the program into the form so that we don't have to re-select modules and stuff.
         pass
 
+    #   program_type and term_friendly are concatenated into Program.name, which
+    #   isn't a field on this form, so its model validator never runs here.
+    def clean_program_type(self):
+        program_type = self.cleaned_data['program_type']
+        program_name_validator(program_type)
+        return program_type
+
+    def clean_term_friendly(self):
+        term_friendly = self.cleaned_data['term_friendly']
+        program_name_validator(term_friendly)
+        return term_friendly
+
     def clean_program_modules(self):
         mods = list(self.cleaned_data['program_modules'])[:] # take a copy of the list to be safe
         # Add "include by default" modules (choosable property = 1)
@@ -223,7 +239,8 @@ class ProgramCreationForm(BetterModelForm):
         fields, and constructs the url and name fields on the Program instance.
         '''
         super().clean()
-        if 'term' in self.cleaned_data and 'term_friendly' in self.cleaned_data:
+        if all(field in self.cleaned_data
+               for field in ('program_type', 'term', 'term_friendly')):
             #   Filter out unwanted characters from program type to form URL
             ptype_slug = re.sub(r'[-\s]+', '_', re.sub(r'[^\w\s-]', '', unicodedata.normalize('NFKD', self.cleaned_data['program_type'])).strip())
             new_url = '%(type)s/%(term)s' \
@@ -236,6 +253,19 @@ class ProgramCreationForm(BetterModelForm):
                   }
             self.cleaned_data['new_url'] = new_url
             self.cleaned_data['new_name'] = new_name
+            # url and name aren't fields on this form, so neither their validators
+            # nor their max_length run against the assembled values.
+            try:
+                program_url_validator(new_url)
+            except forms.ValidationError as e:
+                self.add_error('program_type', e.messages)
+            for value, label, model_field, form_field in ((new_url, 'URL', 'url', 'term'),
+                                                          (new_name, 'name', 'name', 'term_friendly')):
+                max_length = Program._meta.get_field(model_field).max_length
+                if len(value) > max_length:
+                    self.add_error(form_field, 'The program %s would be %d characters long, but the '
+                                               'limit is %d. Please shorten the program type or term.'
+                                               % (label, len(value), max_length))
             # Check that there isn't another program with this URL or name
             if Program.objects.filter(url=new_url).exclude(id=self.instance.id).exists():
                 self.add_error('term', "A %s program already exists with this URL. Please choose a new URL or change the URL of the old program." % self.cleaned_data['program_type'])
@@ -276,7 +306,7 @@ class ProgramCreationForm(BetterModelForm):
         }
         model = Program
 ProgramCreationForm.base_fields['director_email'].widget = forms.EmailInput(attrs={'size': 40,
-                                                                                   'pattern': r'(^.+@%s$)|(^.+@(\w+\.)?learningu\.org$)' % settings.SITE_INFO[1].replace('.', r'\.')})
+                                                                                   'pattern': r'(^.+@%s$)|(^.+@(\w+\.)*learningu\.org$)' % settings.SITE_INFO[1].replace('.', r'\.')})
 ProgramCreationForm.base_fields['director_cc_email'].widget = forms.EmailInput(attrs={'size': 40})
 ProgramCreationForm.base_fields['director_confidential_email'].widget = forms.EmailInput(attrs={'size': 40})
 '''
@@ -335,35 +365,37 @@ class StatisticsQueryForm(forms.Form):
 
     @staticmethod
     def get_program_type_choices():
-        programs = Program.objects.all()
-        names_url = sorted({x.program_type for x in programs})
+        #   Program types are the first component of each program's URL
+        names_url = sorted({url.split('/')[0] for url in Program.objects.values_list('url', flat=True)})
         result = list(zip(names_url, names_url))
         return result
 
     @staticmethod
     def get_program_instance_choices(program_name):
-        programs = Program.objects.all()
-        names_url = [x.url for x in programs]
-        names_friendly = [x.name for x in programs]
-        result = sorted(zip(names_url, names_friendly), key=lambda pair: pair[0])
+        result = sorted(Program.objects.values_list('url', 'name'), key=lambda pair: pair[0])
         result = [x for x in result if len(x[1]) > 0]
         return result
 
-    @staticmethod
+    @cache_function
     def get_school_choices():
         """
         Return only free-text (manually typed) school names from StudentInfo.
         K12 schools are not included here to avoid loading 50k+ options; users
         add them via the "Search and add school" autocomplete next to this field.
+        Cached (the form is rebuilt on every field change) until a StudentInfo changes.
         """
-        schools = list(set(
-            StudentInfo.objects.all()
+        schools = (
+            StudentInfo.objects
             .exclude(school__isnull=True)
             .exclude(school='')
+            .order_by('school')
             .values_list('school', flat=True)
-        ))
-        result = [('Sch:%s' % s, s) for s in sorted(schools)]
+            .distinct()
+        )
+        result = [('Sch:%s' % s, s) for s in schools]
         return result
+    get_school_choices.depend_on_model('users.StudentInfo')
+    get_school_choices = staticmethod(get_school_choices)
 
     query = forms.ChoiceField(choices=stats_questions, widget=forms.Select(), help_text='What question would you like to ask?')
     limit = forms.IntegerField(required=False, min_value=0, widget=forms.TextInput(), help_text='Limit number of aggregate results to display (leave blank or enter 0 to display all results)')
@@ -435,37 +467,42 @@ class StatisticsQueryForm(forms.Form):
                     self.fields['school_multisel'].widget.choices = self.fields['school_multisel'].choices
 
     def clean(self):
+        #   Fields that failed their own validation are missing from cleaned_data,
+        #   so use .get() to avoid a KeyError (their errors are already reported)
         """ Check that either 'All Programs' is selected or a program is selected   """
-        if not self.cleaned_data['program_type_all']:
-            if not self.cleaned_data['program_type']:
+        if not self.cleaned_data.get('program_type_all'):
+            if not self.cleaned_data.get('program_type'):
                 if len(self.fields['program_type'].choices) > 1:
                     raise forms.ValidationError('Please select at least one program type if you have not checked "All Programs."')
                 else:
                     self.cleaned_data['program_type'] = self.fields['program_type'].choices[0][0]
 
         """ Check that either 'All Instances' is selected or an instance is selected """
-        if not self.cleaned_data['program_type_all'] and not self.cleaned_data['program_instance_all']:
+        if not self.cleaned_data.get('program_type_all') and not self.cleaned_data.get('program_instance_all'):
             if 'program_instances' not in self.cleaned_data or not self.cleaned_data['program_instances']:
                 raise forms.ValidationError('Please select at least one instance if you have not checked "All Programs" or "All Instances."')
 
         """ Check that school_name or school_multisel is filled out """
-        if self.cleaned_data['school_query_type'] == 'name':
+        if self.cleaned_data.get('school_query_type') == 'name':
             if 'school_name' not in self.cleaned_data or len(self.cleaned_data['school_name'].strip()) == 0:
                 raise forms.ValidationError('Please enter a school name or name fragment.')
-        elif self.cleaned_data['school_query_type'] == 'list':
+        elif self.cleaned_data.get('school_query_type') == 'list':
             if 'school_multisel' not in self.cleaned_data or len(self.cleaned_data['school_multisel']) == 0:
                 raise forms.ValidationError('Please select at least one school from the list.')
 
         """ Check that the appropriate zip code fields are filled out """
-        if self.cleaned_data['zip_query_type'] in ['exact', 'distance']:
-            if not self.cleaned_data['zip_code'] or len(self.cleaned_data['zip_code']) != 5 or not self.cleaned_data['zip_code'].isnumeric():
+        zip_query_type = self.cleaned_data.get('zip_query_type')
+        if zip_query_type in ['exact', 'distance']:
+            if not self.cleaned_data.get('zip_code') or len(self.cleaned_data['zip_code']) != 5 or not self.cleaned_data['zip_code'].isnumeric():
                 raise forms.ValidationError('Please enter a 5-digit zip code to match.')
-        elif self.cleaned_data['zip_query_type'] == 'partial':
-            if not self.cleaned_data['zip_code_partial'] or len(self.cleaned_data['zip_code_partial']) > 5 or not self.cleaned_data['zip_code_partial'].isnumeric():
+        elif zip_query_type == 'partial':
+            if not self.cleaned_data.get('zip_code_partial') or len(self.cleaned_data['zip_code_partial']) > 5 or not self.cleaned_data['zip_code_partial'].isnumeric():
                 raise forms.ValidationError('Please enter a partial zip code (1-4 digits) to match.')
-        if self.cleaned_data['zip_query_type'] == 'distance':
-            if not self.cleaned_data['zip_code_distance']:
+        if zip_query_type == 'distance':
+            if not self.cleaned_data.get('zip_code_distance'):
                 raise forms.ValidationError('Please enter a zip code and a radius to search within.')
+            if not ZipCode.objects.filter(zip_code=self.cleaned_data['zip_code']).exists():
+                raise forms.ValidationError('Zip code %s was not found; distance searches need a known zip code.' % self.cleaned_data['zip_code'])
 
         return self.cleaned_data
 
@@ -478,7 +515,9 @@ class StatisticsQueryForm(forms.Form):
     def disable_field(self, field_name):
         self.fields[field_name].widget.attrs['disabled'] = 'disabled'
 
-    def disable_if_useless(self, field_name, linked_fields=[]):
+    def disable_if_useless(self, field_name, linked_fields=None):
+        if linked_fields is None:
+            linked_fields = []
         if hasattr(self.fields[field_name], 'choices') and len(self.fields[field_name].choices) == 1:
             self.fields[field_name].initial = self.fields[field_name].choices[0][0]
             self.disable_field(field_name)
@@ -620,48 +659,42 @@ class TagSettingsForm(BetterForm):
         for key in all_global_tags:
             # generate field for each tag
             tag_info = all_global_tags[key]
-            if tag_info.get('is_setting', False):
+            if tag_info.get('is_setting', False) and is_visible(tag_info, key):
                 self.categories.add(tag_info.get('category'))
                 field = tag_info.get('field')
-                # Some field widgets need to be setup manually because we can't do it during compilation
-                if key == 'teacher_profile_hide_fields':
-                    from esp.users.forms.user_profile import TeacherProfileForm
-                    self.fields[key] = forms.MultipleChoiceField(choices=[(field[0], field[0]) for field in TeacherProfileForm.declared_fields.items() if not field[1].required])
-                elif key == 'student_profile_hide_fields':
-                    from esp.users.forms.user_profile import StudentProfileForm
-                    self.fields[key] = forms.MultipleChoiceField(choices=[(field[0], field[0]) for field in StudentProfileForm.declared_fields.items() if not field[1].required])
-                elif key == 'volunteer_profile_hide_fields':
-                    from esp.users.forms.user_profile import VolunteerProfileForm
-                    self.fields[key] = forms.MultipleChoiceField(choices=[(field[0], field[0]) for field in VolunteerProfileForm.declared_fields.items() if not field[1].required])
-                elif key == 'educator_profile_hide_fields':
-                    from esp.users.forms.user_profile import EducatorProfileForm
-                    self.fields[key] = forms.MultipleChoiceField(choices=[(field[0], field[0]) for field in EducatorProfileForm.declared_fields.items() if not field[1].required])
-                elif key == 'guardian_profile_hide_fields':
-                    from esp.users.forms.user_profile import GuardianProfileForm
-                    self.fields[key] = forms.MultipleChoiceField(choices=[(field[0], field[0]) for field in GuardianProfileForm.declared_fields.items() if not field[1].required])
+                if callable(field):
+                    # A field whose choices aren't known at import time
+                    field = field(key, None)
                 elif field is not None:
-                    self.fields[key] = field
+                    # Copy it, since the form mutates the field (and the tag
+                    # dict's instance is shared by every request's form)
+                    field = copy.deepcopy(field)
                 elif tag_info.get('is_boolean', False):
-                    self.fields[key] = forms.BooleanField()
+                    field = forms.BooleanField()
                 else:
-                    self.fields[key] = forms.CharField()
-                self.fields[key].help_text = tag_info.get('help_text', '')
-                self.fields[key].initial = self.fields[key].default = tag_info.get('default')
-                self.fields[key].required = False
+                    field = forms.CharField()
+                self.fields[key] = field
+                field.help_text = tag_info.get('help_text', '')
+                field.initial = field.default = tag_info.get('default')
+                field.required = False
                 set_val = Tag.getBooleanTag(key) if tag_info.get('is_boolean', False) else Tag.getTag(key)
-                if set_val is not None and set_val != self.fields[key].initial:
-                    if isinstance(self.fields[key], forms.MultipleChoiceField):
-                        set_val = set_val.split(",")
-                    self.fields[key].initial = set_val
+                if set_val is not None and set_val != field.initial:
+                    if isinstance(field, forms.MultipleChoiceField):
+                        set_val = initial_choices(set_val, tag_info.get('json_list', False))
+                    preserve_current_choice(field, set_val)
+                    field.initial = set_val
 
     def save(self):
         for key in all_global_tags:
             # Update tags if necessary
             tag_info = all_global_tags[key]
             if tag_info.get('is_setting', False):
+                if key not in self.fields:
+                    # Not shown, so not submitted; leave the tag as it is
+                    continue
                 set_val = self.cleaned_data[key]
                 if isinstance(set_val, list):
-                    set_val = ",".join(set_val)
+                    set_val = join_choices(set_val, tag_info.get('json_list', False))
                 if not set_val in ("", "None", None, tag_info.get('default')):
                     # Set a [new] tag if a value was provided and the value is not the default
                     Tag.setTag(key, value=set_val)

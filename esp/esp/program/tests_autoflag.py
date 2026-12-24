@@ -1,10 +1,11 @@
 import json
+from unittest.mock import patch
 from esp.tests.util import CacheFlushTestCase as TestCase
 from esp.program.models import (
     Program, ClassSubject, ClassFlagType, ClassFlag, AutoClassFlagRule,
     ESPUser, ClassCategories
 )
-from esp.program.modules.module_ext import ClassRegModuleInfo
+from esp.program.modules.program_settings import ClassRegModuleInfo
 from esp.program.modules.handlers.classsearchmodule import ClassSearchModule
 from esp.middleware.threadlocalrequest import clear_current_request
 
@@ -129,3 +130,86 @@ class AutoClassFlagTest(TestCase):
         self.assertFalse(
             ClassFlag.objects.filter(subject=non_matching, flag_type=self.flag_type).exists()
         )
+
+    def test_flag_classes_without_rule(self):
+        """Test that flags can be bulk-added without an auto-flag rule."""
+        other_flag_type = ClassFlagType.objects.create(name="Other Flag")
+        classes = [
+            ClassSubject.objects.create(
+                title="Bulk Class %d" % i,
+                parent_program=self.program,
+                category=self.category,
+                grade_min=7,
+                grade_max=12
+            )
+            for i in range(2)
+        ]
+        queryset = ClassSubject.objects.filter(id__in=[cls.id for cls in classes])
+
+        created_count = ClassFlag.flag_classes(
+            queryset, other_flag_type, comment="Bulk flagged!", user=self.system_user)
+
+        self.assertEqual(created_count, 2)
+        for cls in classes:
+            flag = ClassFlag.objects.get(subject=cls, flag_type=other_flag_type)
+            self.assertEqual(flag.comment, "Bulk flagged!")
+            self.assertEqual(flag.created_by, self.system_user)
+        # Classes that already have the flag are skipped.
+        self.assertEqual(ClassFlag.flag_classes(
+            queryset, other_flag_type, user=self.system_user), 0)
+        self.assertEqual(
+            ClassFlag.objects.filter(flag_type=other_flag_type).count(), 2)
+
+    def test_flag_classes_with_duplicate_flags(self):
+        """Classes that already have several flags of the type are skipped."""
+        other_flag_type = ClassFlagType.objects.create(name="Other Flag")
+        duplicated, fresh = [
+            ClassSubject.objects.create(
+                title="Bulk Class %d" % i,
+                parent_program=self.program,
+                category=self.category,
+                grade_min=7,
+                grade_max=12
+            )
+            for i in range(2)
+        ]
+        for _ in range(2):
+            ClassFlag.objects.create(subject=duplicated, flag_type=other_flag_type,
+                                     created_by=self.system_user,
+                                     modified_by=self.system_user)
+        queryset = ClassSubject.objects.filter(id__in=[duplicated.id, fresh.id])
+
+        created_count = ClassFlag.flag_classes(
+            queryset, other_flag_type, user=self.system_user)
+
+        self.assertEqual(created_count, 1)
+        self.assertEqual(ClassFlag.objects.filter(
+            subject=duplicated, flag_type=other_flag_type).count(), 2)
+        self.assertTrue(ClassFlag.objects.filter(
+            subject=fresh, flag_type=other_flag_type).exists())
+
+    def test_flag_classes_collects_notification_failures(self):
+        """Classes whose teachers couldn't be emailed are reported back."""
+        notify_flag_type = ClassFlagType.objects.create(
+            name="Notify Flag", notify_teacher_by_email=True)
+        cls = ClassSubject.objects.create(
+            title="Bulk Class",
+            parent_program=self.program,
+            category=self.category,
+            grade_min=7,
+            grade_max=12
+        )
+        queryset = ClassSubject.objects.filter(id=cls.id)
+        failed = []
+
+        with patch.object(ClassFlag, 'send_teacher_notification',
+                          side_effect=RuntimeError('SMTP down')):
+            created_count = ClassFlag.flag_classes(
+                queryset, notify_flag_type, user=self.system_user,
+                notification_failures=failed)
+
+        # The flag is still saved and counted.
+        self.assertEqual(created_count, 1)
+        self.assertEqual(failed, [cls])
+        self.assertTrue(ClassFlag.objects.filter(
+            subject=cls, flag_type=notify_flag_type).exists())

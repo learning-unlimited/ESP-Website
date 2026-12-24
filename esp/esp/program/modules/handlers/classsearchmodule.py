@@ -5,16 +5,16 @@ import urllib.parse
 
 from collections import OrderedDict
 
+from django.contrib import messages
 from django.http import HttpResponseRedirect
 from django.db.models import Count
 from django.db.models.query import Q
 
-from esp.program.modules.forms.teacherreg import TeacherClassRegForm
 from esp.program.modules.base import ProgramModuleObj, main_call, aux_call, needs_admin
 from esp.program.modules.admin_search import AdminSearchEntry, SEARCH_CATEGORY_CLASSES
 from esp.program.models import RegistrationType
 from esp.program.models.class_ import ClassSubject, STATUS_CHOICES
-from esp.program.models.flags import ClassFlagType
+from esp.program.models.flags import AutoClassFlagRule, ClassFlag, ClassFlagType
 from esp.resources.models import ResourceType
 from esp.tagdict.models import Tag
 from esp.utils.query_builder import QueryBuilder, SearchFilter
@@ -47,7 +47,7 @@ class ClassSearchModule(ProgramModuleObj):
     @classmethod
     def get_admin_search_entry(cls, program, tl, view_name, pmo):
         # Surface the class search page in the admin dashboard search dropdown.
-        # Only the main view is searchable; aux endpoints (e.g. create_autorule) return None.
+        # Only the main view is searchable; aux endpoints (e.g. bulk_add_flag) return None.
         if view_name != "classsearch":
             return None
         return AdminSearchEntry(
@@ -167,7 +167,7 @@ class ClassSearchModule(ProgramModuleObj):
             inputs=[TextInput(field_name='title__icontains', english_name='')])
         username_filter = SearchFilter(
             name='username', title='teacher username containing',
-            inputs=[TextInput(field_name='teachers__username__contains',
+            inputs=[TextInput(field_name='teachers__username__icontains',
                               english_name='')])
         all_scheduled_filter = SearchFilter(
             name="all_scheduled", title="all sections scheduled",
@@ -209,9 +209,7 @@ class ClassSearchModule(ProgramModuleObj):
             inputs=[ConstantInput(Q(prereqs__isnull=True) | Q(prereqs=""))],
         )
 
-        hardness_choices = TeacherClassRegForm.hardness_choices
-        if Tag.getTag('teacherreg_difficulty_choices'):
-            hardness_choices = json.loads(Tag.getTag('teacherreg_difficulty_choices'))
+        hardness_choices = Tag.getDifficultyChoices()
         hardness_filter = SearchFilter(
             name='hardness_rating', title='the hardness rating',
             inputs=[SelectInput(field_name='hardness_rating',
@@ -259,53 +257,152 @@ class ClassSearchModule(ProgramModuleObj):
 
     @aux_call
     @needs_admin
-    def create_autorule(self, request, tl, one, two, module, extra, prog):
-        """Create an AutoClassFlagRule from a query."""
-        from esp.program.models.flags import AutoClassFlagRule, ClassFlagType
+    def bulk_add_flag(self, request, tl, one, two, module, extra, prog):
+        """Add a flag to the classes matching a query.
+
+        With "apply_existing", flags the classes that match now; with
+        "create_rule", creates an AutoClassFlagRule so that classes matching
+        it in the future are flagged when saved.
+        """
         query_data = request.POST.get('query_data')
         flag_type_id = request.POST.get('flag_type_id')
         comment = request.POST.get('comment', '')
         apply_existing = request.POST.get('apply_existing')
+        create_rule = request.POST.get('create_rule')
 
-        if not query_data or not flag_type_id:
+        if not query_data or not flag_type_id or not (apply_existing or create_rule):
             return HttpResponseRedirect(request.META.get('HTTP_REFERER', './classsearch'))
 
         try:
             flag_type = self.program.flag_types.get(id=flag_type_id)
-            # Create the rule
-            rule = AutoClassFlagRule.objects.create(
-                program=self.program,
-                flag_type=flag_type,
-                rule_data=query_data,
-                comment=comment
-            )
+            # Build the queryset first so an invalid query doesn't create a rule.
+            qb = self.query_builder()
+            decoded = json.loads(query_data)
+            matching_classes = qb.as_queryset(decoded).distinct()
+            rule = None
+            if create_rule:
+                # Create the rule
+                rule = AutoClassFlagRule.objects.create(
+                    program=self.program,
+                    flag_type=flag_type,
+                    rule_data=query_data,
+                    comment=comment
+                )
+                messages.success(request, 'Created an auto-flag rule for "%s".' % flag_type.name)
 
             # If checkbox is checked, apply flag to all existing matching classes
             if apply_existing:
-                qb = self.query_builder()
-                decoded = json.loads(query_data)
-                matching_classes = qb.as_queryset(decoded).distinct()
-                rule.apply_to_queryset(matching_classes, user=request.user)
+                failed = []
+                if rule is not None:
+                    created_count = rule.apply_to_queryset(
+                        matching_classes, user=request.user, notification_failures=failed)
+                else:
+                    created_count = ClassFlag.flag_classes(
+                        matching_classes, flag_type, comment=comment, user=request.user,
+                        notification_failures=failed)
+                messages.success(request, 'Added the "%s" flag to %d class%s that did not already have it.' % (
+                    flag_type.name, created_count, '' if created_count == 1 else 'es'))
+                if failed:
+                    messages.warning(request, 'Emailing the teachers about the new flag failed for %s. '
+                                     'Please notify them manually.' % ', '.join(cls.emailcode() for cls in failed))
 
         except Exception as e:
-            logger.error("Error creating AutoClassFlagRule: %s", e)
+            logger.error("Error bulk adding flags: %s", e)
+            messages.error(request, 'Error adding flags: %s' % e)
 
         return HttpResponseRedirect('./classsearch?query=' + urllib.parse.quote(query_data))
+
+    # Fields of the simple search form.
+    SIMPLE_SEARCH_FIELDS = ('s_title', 's_teacher', 's_category', 's_status',
+                            's_grade_min', 's_grade_max')
+
+    def simple_search_context(self, request, prog):
+        """Context for rendering the simple search form."""
+        categories = list(prog.class_categories.all())
+        if prog.open_class_registration:
+            categories.append(prog.open_class_category)
+
+        context = {
+            'simple_categories': categories,
+            'simple_status_choices': STATUS_CHOICES,
+            'simple_grades': prog.classregmoduleinfo.getClassGrades(),
+        }
+        # Echo the submitted values back so the form stays filled in.
+        for field in self.SIMPLE_SEARCH_FIELDS:
+            context[field] = request.GET.get(field, '').strip()
+        return context
+
+    def simple_search_query(self, request, form_context):
+        """Translate the simple search form into a query builder query.
+
+        Returns a query in the format described in query-builder.jsx, ANDing
+        together one of the query builder's own filters per filled-in field,
+        or None if nothing was filled in.
+        """
+        choices = {
+            's_category': {str(cat.id)
+                           for cat in form_context['simple_categories']},
+            's_status': {str(status) for status, label
+                         in form_context['simple_status_choices']},
+            's_grade_min': {str(grade)
+                            for grade in form_context['simple_grades']},
+        }
+        choices['s_grade_max'] = choices['s_grade_min']
+
+        def value(field):
+            submitted = request.GET.get(field, '').strip()
+            # Ignore anything the form didn't offer.
+            if field in choices and submitted not in choices[field]:
+                return ''
+            return submitted
+
+        subqueries = []
+        if value('s_title'):
+            subqueries.append(('title', [value('s_title')]))
+        if value('s_teacher'):
+            subqueries.append(('username', [value('s_teacher')]))
+        if value('s_category'):
+            subqueries.append(('category', [value('s_category')]))
+        if value('s_status'):
+            subqueries.append(('status', [value('s_status')]))
+        # The grade filter takes both bounds at once, and an unrecognized
+        # value matches everything, so one-sided ranges are fine.
+        if value('s_grade_min') or value('s_grade_max'):
+            subqueries.append(('grade', [value('s_grade_min'),
+                                         value('s_grade_max')]))
+
+        if not subqueries:
+            return None
+        return {
+            'filter': 'and',
+            'negated': False,
+            'values': [{'filter': name, 'negated': False, 'values': values}
+                       for name, values in subqueries],
+        }
 
     @main_call
     @needs_admin
     def classsearch(self, request, tl, one, two, module, extra, prog):
         data = request.GET.get('query')
         query_builder = self.query_builder()
+
         context = {
             'query_builder': query_builder,
             'program': self.program,
             'query': None,
         }
+        simple_context = self.simple_search_context(request, prog)
+        context.update(simple_context)
+
         namequery = request.GET.get('namequery')
+        simple_query = self.simple_search_query(request, simple_context)
         decoded = None
         if data is not None:
             decoded = json.loads(data)
+        elif simple_query is not None:
+            # An explicit query wins, but otherwise run the simple search form.
+            decoded = simple_query
+            context['simple_search_active'] = True
         elif namequery: # only search if not None and not ""
             # if this looks like a class ID then just go to its manage page
             id_match = re.match('^[a-zA-Z]?(\\d+)$', namequery)

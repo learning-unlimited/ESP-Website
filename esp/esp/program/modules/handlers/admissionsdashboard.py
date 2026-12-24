@@ -38,8 +38,9 @@ from esp.utils.web import render_to_response
 from esp.utils.decorators import json_response
 from esp.application.models import StudentProgramApp, StudentClassApp
 
-from django.http import HttpResponse
+from django.http import HttpResponse, Http404
 import json
+from esp.utils.ids import filter_by_id, get_by_id_or_404, parse_id
 
 class AdmissionsDashboard(ProgramModuleObj):
     doc = """A dashboard for Junction core teachers to review applications for their class.
@@ -59,6 +60,15 @@ class AdmissionsDashboard(ProgramModuleObj):
                 "module_type": "manage",
                 "choosable": 0,
                 }]
+
+    @staticmethod
+    def reviewable_apps(user, prog):
+        """The program's class applications that user may view and update."""
+        classapps = StudentClassApp.objects.filter(app__program=prog)
+        if not user.isAdmin(prog):
+            classapps = classapps.filter(subject__in=user.getTaughtClassesFromProgram(prog),
+                                         app__admin_status=StudentProgramApp.APPROVED)
+        return classapps
 
     @main_call
     @needs_teacher
@@ -81,12 +91,13 @@ class AdmissionsDashboard(ProgramModuleObj):
     @needs_teacher
     @json_response(None)
     def apps(self, request, tl, one, two, module, extra, prog):
-        classapps = StudentClassApp.objects.filter(app__program=prog)
-        if not request.user.isAdmin(prog):
-            classes = request.user.getTaughtClassesFromProgram(prog)
-            classapps = classapps.filter(subject__in=classes)
+        classapps = self.reviewable_apps(request.user, prog)
         if extra:
-            classapps = classapps.filter(subject__id=extra)
+            subject_id = parse_id(extra)
+            if subject_id is not None:
+                classapps = classapps.filter(subject__id=subject_id)
+            else:
+                classapps = classapps.none()
         if tl != 'manage':
             classapps = classapps.filter(app__admin_status=StudentProgramApp.APPROVED)
 
@@ -121,11 +132,9 @@ class AdmissionsDashboard(ProgramModuleObj):
     @needs_teacher
     def app(self, request, tl, one, two, module, extra, prog):
         try:
-            classapp = StudentClassApp.objects.get(id=extra)
-        except StudentClassApp.DoesNotExist:
-            return self.goToCore(tl) # XXX: more useful error here
-        if not (request.user.isAdmin(prog) or classapp.subject in request.user.getTaughtClassesFromProgram(prog)):
-            return self.goToCore(tl)
+            classapp = get_by_id_or_404(self.reviewable_apps(request.user, prog), extra)
+        except Http404:
+            return self.goToCore(tl) # XXX: more useful error here.
         content = classapp.get_teacher_view(prog)
         return HttpResponse(content)
 
@@ -145,12 +154,10 @@ class AdmissionsDashboard(ProgramModuleObj):
             except (ValueError, TypeError):
                 return {'success': 0, 'error': 'Invalid JSON data'}
 
+            classapps = self.reviewable_apps(request.user, prog)
             for app_id, change in changes.items():
-                try:
-                    classapp = StudentClassApp.objects.get(id=app_id)
-                except StudentClassApp.DoesNotExist:
-                    continue
-                if not (request.user.isAdmin(prog) or classapp.subject in request.user.getTaughtClassesFromProgram(prog)):
+                classapp = filter_by_id(classapps, app_id).first()
+                if classapp is None:
                     continue
 
                 classapp.teacher_rating = change.get('teacher_rating', classapp.teacher_rating)

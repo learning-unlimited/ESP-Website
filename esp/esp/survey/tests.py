@@ -6,13 +6,20 @@ Tests for esp.survey
 - View tests: Cross-program teacher survey responses page
 """
 import datetime
+from importlib import import_module
+from types import SimpleNamespace
 
+from django.apps import apps as django_apps
 from django.contrib.auth.models import Group
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
+from django.db import connection
+from django.http import HttpResponse
+from django.test import RequestFactory
 from unittest.mock import MagicMock, patch
 
-from esp.program.models import Program
+from esp.program.class_status import ClassStatus
+from esp.program.models import ClassSection, Program
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.modules.base import ProgramModuleObj
 from esp.survey.models import (
@@ -23,6 +30,9 @@ from esp.survey.models import (
     Survey,
     SurveyResponse,
 )
+from esp.survey.templatetags.survey import average, stdev
+from esp.survey.views import survey_review
+from esp.program.modules.forms.surveys import QuestionForm
 from esp.tests.util import CacheFlushTestCase as TestCase
 
 
@@ -139,6 +149,24 @@ class QuestionTypeTest(TestCase):
             is_countable=True,
         )
         self.assertTrue(qt.is_countable)
+
+    def test_clean_rejects_name_without_template(self):
+        qt = QuestionType(name='open response')
+        with self.assertRaises(ValidationError) as cm:
+            qt.full_clean()
+        self.assertIn('name', cm.exception.message_dict)
+
+    def test_clean_accepts_name_with_template(self):
+        QuestionType(name='Long Answer', _param_names='Rows').full_clean()
+
+    def test_migration_question_types_have_templates(self):
+        create_question_types = import_module(
+            'esp.survey.migrations.0002_auto_20200301_1048').create_question_types
+        # Re-run in case a TransactionTestCase flushed the migrated rows.
+        create_question_types(django_apps, SimpleNamespace(connection=connection))
+        for qt in QuestionType.objects.all():
+            with self.subTest(name=qt.name):
+                qt.full_clean()
 
 
 class QuestionTest(TestCase):
@@ -303,6 +331,133 @@ class AnswerTest(TestCase):
             ans_id_only.save()
 
 
+# ===== Choice / Rating Question Validation Tests =====
+
+class ChoiceAndRatingQuestionValidationTest(TestCase):
+    """Choice and rating questions store their choices / scale size in _param_values (#3858)."""
+
+    def setUp(self):
+        super().setUp()
+        _setup_roles()
+        self.program = Program.objects.create(grade_min=7, grade_max=12)
+        self.survey = Survey.objects.create(
+            name='Validation Test Survey',
+            program=self.program,
+            category='learn',
+        )
+        # Same definitions as the survey 0002 data migration
+        self.qt_mc, _ = QuestionType.objects.get_or_create(
+            name='Multiple Choice', defaults={'is_countable': True})
+        self.qt_cb, _ = QuestionType.objects.get_or_create(
+            name='Checkboxes', defaults={'is_countable': True})
+        self.qt_nr, _ = QuestionType.objects.get_or_create(
+            name='Numeric Rating',
+            defaults={
+                '_param_names': 'Number of ratings|Lower text|Middle text|Upper text',
+                'is_numeric': True,
+                'is_countable': True,
+            },
+        )
+        self.qt_lnr, _ = QuestionType.objects.get_or_create(
+            name='Labeled Numeric Rating',
+            defaults={
+                '_param_names': 'Number of ratings',
+                'is_numeric': True,
+                'is_countable': True,
+            },
+        )
+
+    def _question(self, qt, param_values):
+        return Question(
+            survey=self.survey,
+            name='Test Question',
+            question_type=qt,
+            _param_values=param_values,
+            seq=0,
+        )
+
+    def _assert_invalid(self, qt, param_values, message):
+        with self.assertRaisesMessage(ValidationError, message):
+            self._question(qt, param_values).full_clean()
+
+    def test_choices_valid(self):
+        for qt in (self.qt_mc, self.qt_cb):
+            self._question(qt, 'Choice 1|Choice 2|Choice 3').full_clean()
+            self._question(qt, 'Only choice').full_clean()
+
+    def test_choices_rejects_empty(self):
+        for qt in (self.qt_mc, self.qt_cb):
+            self._assert_invalid(qt, '', 'require at least one choice')
+            self._assert_invalid(qt, '   ', 'require at least one choice')
+
+    def test_choices_rejects_blank_choice(self):
+        for qt in (self.qt_mc, self.qt_cb):
+            self._assert_invalid(qt, '  |  ', 'Choices cannot be blank')
+            self._assert_invalid(qt, 'A||B', 'Choices cannot be blank')
+            self._assert_invalid(qt, 'A|B|', 'Choices cannot be blank')
+
+    def test_choices_type_name_case_insensitive(self):
+        qt = QuestionType.objects.create(name='checkboxes')
+        self._assert_invalid(qt, '', 'require at least one choice')
+
+    def test_ratings_valid(self):
+        self._question(self.qt_nr, '5|Bad|OK|Good').full_clean()
+        self._question(self.qt_nr, '2').full_clean()
+        self._question(self.qt_lnr, '3|Bad|OK|Good').full_clean()
+
+    def test_ratings_rejects_missing(self):
+        for qt in (self.qt_nr, self.qt_lnr):
+            self._assert_invalid(qt, '', 'require a Number of ratings')
+            self._assert_invalid(qt, ' |Bad|Good', 'require a Number of ratings')
+
+    def test_ratings_rejects_non_integer(self):
+        for qt in (self.qt_nr, self.qt_lnr):
+            self._assert_invalid(qt, 'f|Bad|Good', 'must be a whole number')
+            self._assert_invalid(qt, '2.5|Bad|Good', 'must be a whole number')
+
+    def test_ratings_rejects_below_minimum(self):
+        for qt in (self.qt_nr, self.qt_lnr):
+            for val in ('1', '0', '-3'):
+                self._assert_invalid(qt, val + '|Bad|Good', 'must be at least 2')
+
+    def test_labeled_ratings_require_label_per_rating(self):
+        self._assert_invalid(self.qt_lnr, '2', 'label for each of the 2 ratings')
+        self._assert_invalid(self.qt_lnr, '3|Bad|Good', 'label for each of the 3 ratings')
+        self._assert_invalid(self.qt_lnr, '3|Bad||Good', 'label for each of the 3 ratings')
+        self._assert_invalid(self.qt_lnr, '2|Bad|OK|Good', 'label for each of the 2 ratings')
+
+    def test_ratings_keyed_on_param_name_not_type_name(self):
+        qt = QuestionType.objects.create(
+            name='Custom Scale',
+            _param_names='Prompt|Number of ratings',
+            is_numeric=True,
+        )
+        self._question(qt, 'Rate it|4').full_clean()
+        self._assert_invalid(qt, 'Rate it|f', 'must be a whole number')
+        self._assert_invalid(qt, 'Rate it', 'require a Number of ratings')
+
+    def test_other_types_unaffected(self):
+        qt = QuestionType.objects.create(name='Free Response')
+        self._question(qt, '').full_clean()
+
+    def test_question_form_reports_error_on_param_values(self):
+        data = {
+            'name': 'Test Question',
+            'question_type': self.qt_nr.id,
+            'survey': self.survey.id,
+            '_param_values': 'f|Bad|OK|Good',
+            'seq': 1,
+        }
+        form = QuestionForm(data=data, cur_prog=self.program)
+        self.assertFalse(form.is_valid())
+        self.assertIn('_param_values', form.errors)
+        self.assertIn('must be a whole number', str(form.errors['_param_values']))
+
+        data['_param_values'] = '5|Bad|OK|Good'
+        form = QuestionForm(data=data, cur_prog=self.program)
+        self.assertTrue(form.is_valid(), form.errors)
+
+
 # ===== CSV Import Tests =====
 
 class CSVImportTest(TestCase):
@@ -398,16 +553,37 @@ class CSVImportTest(TestCase):
         from esp.program.modules.forms.surveys import parse_csv
 
         csv_content = (
-            'question_text,question_type,per_class,seq\n'
-            'Good question,yes-no response,false,1\n'
-            ',yes-no response,false,2\n'
-            'Another good one,numeric rating,true,3\n'
+            'question_text,question_type,per_class,seq,param_values\n'
+            'Good question,yes-no response,false,1,\n'
+            ',yes-no response,false,2,\n'
+            'Another good one,numeric rating,true,3,5|Low|Mid|High\n'
         )
         parsed_rows, errors = parse_csv(self._make_csv_file(csv_content))
         self.assertEqual(len(parsed_rows), 2)
         self.assertEqual(len(errors), 1)
         self.assertEqual(errors[0]['row_number'], 3)
         self.assertIn('question_text is empty', errors[0]['message'])
+
+    def test_csv_parse_invalid_param_values(self):
+        """param_values are checked with the same rules as the question form."""
+        from esp.program.modules.forms.surveys import parse_csv
+
+        csv_content = (
+            'question_text,question_type,param_values\n'
+            'Rate it,test numeric rating,f|Low|High\n'
+            'Rate it again,test numeric rating,1|Low|High\n'
+            'Pick one,multiple choice,\n'
+            'Pick some,checkboxes,A||C\n'
+            'Rate it well,test numeric rating,5|Low|High\n'
+        )
+        parsed_rows, errors = parse_csv(self._make_csv_file(csv_content))
+        self.assertEqual(len(parsed_rows), 1)
+        self.assertEqual(parsed_rows[0]['row_number'], 6)
+        self.assertEqual([e['row_number'] for e in errors], [2, 3, 4, 5])
+        self.assertIn('whole number', errors[0]['message'])
+        self.assertIn('at least 2', errors[1]['message'])
+        self.assertIn('at least one choice', errors[2]['message'])
+        self.assertIn('cannot be blank', errors[3]['message'])
 
 
 # ===== View Tests (cross-program teacher survey page, #3228) =====
@@ -658,3 +834,278 @@ class TeacherSurveyMultiSectionTest(ProgramFrameworkTest):
                          "Class should appear exactly once in summary table")
         # Should show total 2 responses in the summary table
         self.assertIn('>2<', summary_section)
+
+
+# ===== View Tests (regressions for #5991) =====
+
+class SurveyReviewSingleErrorHandlingTest(ProgramFrameworkTest):
+    """
+    Regression tests for #5991: `survey_review_single` used to pass an
+    unvalidated query-string key straight into `SurveyResponse.objects.filter
+    (id=...)`, raising an unhandled ValueError (-> 500 with no friendly
+    message) for a non-numeric key instead of falling through to the
+    existing "pick an individual response" ESPError message.
+    """
+
+    def setUp(self, *args, **kwargs):
+        kwargs.update({
+            'num_timeslots': 1, 'timeslot_length': 50, 'timeslot_gap': 10,
+            'num_teachers': 1, 'classes_per_teacher': 1, 'sections_per_class': 1,
+            'num_rooms': 1,
+        })
+        super().setUp(*args, **kwargs)
+
+        self.survey, _ = Survey.objects.get_or_create(
+            name='Review Single Survey', program=self.program, category='learn')
+        self.response = SurveyResponse.objects.create(survey=self.survey)
+
+        self.admin = self.admins[0]
+        self.review_single_url = '/manage/%s/surveys/review_single' % self.program.getUrlBase()
+
+    def test_non_numeric_key_shows_friendly_error(self):
+        """A non-numeric query-string key no longer raises an unhandled ValueError."""
+        self.client.login(username=self.admin.username, password='password')
+        response = self.client.get('%s?not-a-number=' % self.review_single_url)
+        self.assertEqual(response.status_code, 500)
+        content = str(response.content, encoding='UTF-8')
+        self.assertIn('reviewing the whole survey', content)
+
+    def test_valid_response_id_still_works(self):
+        """A valid numeric response id still resolves to that response's page."""
+        self.client.login(username=self.admin.username, password='password')
+        response = self.client.get('%s?%d=' % (self.review_single_url, self.response.id))
+        self.assertEqual(response.status_code, 200)
+
+    def test_missing_response_id_shows_friendly_error(self):
+        """No query string at all still hits the pre-existing friendly error path."""
+        self.client.login(username=self.admin.username, password='password')
+        response = self.client.get(self.review_single_url)
+        self.assertEqual(response.status_code, 500)
+        content = str(response.content, encoding='UTF-8')
+        self.assertIn('reviewing the whole survey', content)
+
+
+class SurveyViewsContextIsolationTest(ProgramFrameworkTest):
+    """
+    Regression tests for #5991: `context = {}` as a default argument is a
+    single dict created once at function-definition time, so every call
+    that doesn't pass its own `context` used to mutate and reuse the exact
+    same shared dict across requests. This class asserts each call now gets
+    its own fresh dict.
+    """
+
+    def setUp(self, *args, **kwargs):
+        kwargs.update({
+            'num_timeslots': 1, 'timeslot_length': 50, 'timeslot_gap': 10,
+            'num_teachers': 1, 'classes_per_teacher': 1, 'sections_per_class': 1,
+            'num_rooms': 1,
+        })
+        super().setUp(*args, **kwargs)
+
+        Survey.objects.get_or_create(
+            name='Context Isolation Survey', program=self.program, category='learn')
+
+        self.admin = self.admins[0]
+        self.factory = RequestFactory()
+
+    def _manage_request(self):
+        request = self.factory.get('/')
+        request.user = self.admin
+        request.session = {}
+        return request
+
+    @patch('esp.survey.views.render_to_response')
+    def test_context_dict_not_shared_across_calls(self, mock_render):
+        """Two calls to survey_review get two distinct context dict objects."""
+        mock_render.return_value = HttpResponse('')
+
+        survey_review(self._manage_request(), 'manage', self.program.program_type, self.program.program_instance)
+        first_context = mock_render.call_args[0][2]
+
+        # Simulate data one request left behind in its context dict.
+        first_context['leaked_from_first_request'] = True
+
+        survey_review(self._manage_request(), 'manage', self.program.program_type, self.program.program_instance)
+        second_context = mock_render.call_args[0][2]
+
+        self.assertIsNot(first_context, second_context)
+        self.assertNotIn('leaked_from_first_request', second_context)
+
+
+# ===== Template Filter Tests =====
+
+class SurveyTemplateFiltersTest(TestCase):
+    """Tests for the average and stdev template filters in esp.survey.templatetags.survey."""
+
+    def test_average_fractional_result(self):
+        self.assertEqual(average([3, 4, 4]), '3.67')
+        self.assertEqual(average(['3', '4', '4']), '3.67')
+
+    def test_average_exact_result(self):
+        self.assertEqual(average([2, 4, 6]), '4.0')
+        self.assertEqual(average([5]), '5.0')
+
+    def test_average_empty_list(self):
+        self.assertEqual(average([]), 'N/A')
+
+    def test_average_non_numeric_input(self):
+        self.assertEqual(average(['3', 'invalid', '4']), 'N/A')
+        self.assertEqual(average([None]), 'N/A')
+
+    def test_stdev_fractional_result(self):
+        # Population stdev of [3, 4, 4]: mean = 11/3, variance = 2/9, stdev = sqrt(2)/3 ≈ 0.4714 -> '0.47'
+        self.assertEqual(stdev([3, 4, 4]), '0.47')
+        self.assertEqual(stdev(['3', '4', '4']), '0.47')
+
+    def test_stdev_distinguishes_from_mean_absolute_deviation(self):
+        # For [1, 2, 3, 4]: mean = 2.5
+        # Mean absolute deviation = (1.5 + 0.5 + 0.5 + 1.5) / 4 = 1.0
+        # Population stdev = sqrt((2.25 + 0.25 + 0.25 + 2.25) / 4) = sqrt(1.25) ≈ 1.118 -> '1.12'
+        self.assertEqual(stdev([1, 2, 3, 4]), '1.12')
+
+    def test_stdev_identical_values(self):
+        self.assertEqual(stdev([4, 4, 4]), '0.0')
+        self.assertEqual(stdev([5]), '0.0')
+
+    def test_stdev_empty_list(self):
+        self.assertEqual(stdev([]), 'N/A')
+
+    def test_stdev_non_numeric_input(self):
+        self.assertEqual(stdev(['3', 'invalid', '4']), 'N/A')
+        self.assertEqual(stdev([None]), 'N/A')
+
+
+class SurveyResultsMalformedIdTest(ProgramFrameworkTest):
+    """The survey results pages must ignore a non-numeric teacher_id,
+    classsection_id or classsubject_id instead of raising ValueError
+    (issue #6290)."""
+
+    def setUp(self):
+        super().setUp(num_students=0)
+        self.survey = Survey.objects.create(
+            name='Learn Survey', program=self.program, category='learn')
+        Survey.objects.create(
+            name='Teach Survey', program=self.program, category='teach')
+        self.factory = RequestFactory()
+        self.admin = self.admins[0]
+        self.one, self.two = self.program.url.split('/')
+
+    def call(self, method, data):
+        from esp.survey.views import get_survey_info
+        request = getattr(self.factory, method)('/manage/survey', data)
+        request.user = self.admin
+        return get_survey_info(request, 'manage', self.one, self.two)
+
+    def test_non_numeric_get_teacher_id_is_ignored(self):
+        for value in ['abc', '', '1.5']:
+            user, prog, surveys = self.call('get', {'teacher_id': value})
+            self.assertEqual(user, self.admin)
+            self.assertEqual(prog, self.program)
+            self.assertEqual(surveys.count(), 2)
+
+    def test_non_numeric_post_teacher_id_is_ignored(self):
+        user, prog, surveys = self.call('post', {'teacher_id': 'abc'})
+        self.assertEqual(user, self.admin)
+        self.assertEqual(surveys.count(), 2)
+
+    def test_valid_teacher_id_still_selects_teacher(self):
+        teacher = self.teachers[0]
+        user, prog, surveys = self.call('get', {'teacher_id': str(teacher.id)})
+        self.assertEqual(user, teacher)
+        self.assertEqual(list(surveys), [self.survey])
+
+    def test_searched_teacher_used_when_url_teacher_id_malformed(self):
+        # The teacher search form posts back to the current URL, query string included.
+        from esp.survey.views import get_survey_info
+        teacher = self.teachers[0]
+        request = self.factory.post('/manage/survey?teacher_id=abc', {'target_user': teacher.id})
+        request.user = self.admin
+        user, prog, surveys = get_survey_info(request, 'manage', self.one, self.two)
+        self.assertEqual(user, teacher)
+        self.assertEqual(list(surveys), [self.survey])
+
+    def test_pages_render_with_malformed_ids(self):
+        teacher = self.teachers[0]
+        pages = [
+            (self.admin, f'/manage/{self.program.url}/surveys/review'),
+            (self.admin, f'/manage/{self.program.url}/surveys/review_pdf'),
+            (self.admin, f'/manage/{self.program.url}/surveys/dump'),
+            (teacher, f'/teach/{self.program.url}/survey/review'),
+        ]
+        with patch('esp.survey.views.render_to_latex', return_value=HttpResponse()):
+            for user, url in pages:
+                self.client.force_login(user)
+                for key in ['teacher_id', 'classsection_id', 'classsubject_id']:
+                    for value in ['abc', '', '1.5']:
+                        for method in [self.client.get, self.client.post]:
+                            with self.subTest(url=url, key=key, value=value, method=method.__name__):
+                                response = method(url, {key: value})
+                                self.assertEqual(response.status_code, 200)
+
+    def test_review_selects_requested_teacher(self):
+        teacher = self.teachers[0]
+        self.client.force_login(self.admin)
+        url = f'/manage/{self.program.url}/surveys/review'
+        for method in [self.client.get, self.client.post]:
+            response = method(url, {'teacher_id': teacher.id})
+            self.assertEqual(response.context['teacher'], teacher)
+            self.assertEqual(
+                set(response.context['sections']),
+                set(teacher.getTaughtSections(self.program)))
+
+
+class TeacherSurveyReviewAccessTest(ProgramFrameworkTest):
+    """Teachers can only see survey results for classes they teach."""
+
+    def setUp(self):
+        super().setUp(num_students=0)
+        self.me, self.other = self.teachers[0], self.teachers[1]
+        mine = set(self.me.getTaughtSections(self.program))
+        self.my_sec = next(iter(mine))
+        self.other_sec = next(sec for sec in self.other.getTaughtSections(self.program) if sec not in mine)
+        survey = Survey.objects.create(name='Learn Survey', program=self.program, category='learn')
+        qtype, _ = QuestionType.objects.get_or_create(name='Long Answer', defaults={'_param_names': 'Rows'})
+        question = Question.objects.create(
+            survey=survey, name='Comments?', question_type=qtype, per_class=True, seq=0)
+        response = SurveyResponse.objects.create(survey=survey)
+        Answer.objects.create(
+            survey_response=response, question=question,
+            content_type=ContentType.objects.get_for_model(ClassSection), object_id=self.other_sec.id,
+            value='OTHER TEACHER FEEDBACK', value_type="<class 'str'>")
+        self.url = f'/teach/{self.program.url}/survey/review'
+
+    def get(self, user, data):
+        self.client.force_login(user)
+        with patch('esp.survey.views.render_to_latex', return_value=HttpResponse()):
+            return self.client.get(self.url, data)
+
+    def test_other_teachers_classes_are_refused(self):
+        for data in [{'teacher_id': self.other.id},
+                     {'classsection_id': self.other_sec.id},
+                     {'classsubject_id': self.other_sec.parent_class_id}]:
+            with self.subTest(data=data):
+                response = self.get(self.me, data)
+                self.assertNotContains(response, 'OTHER TEACHER FEEDBACK', status_code=500)
+                self.assertContains(response, 'classes you teach', status_code=500)
+
+    def test_own_classes_are_allowed(self):
+        for data in [{}, {'teacher_id': self.me.id},
+                     {'classsection_id': self.my_sec.id},
+                     {'classsubject_id': self.my_sec.parent_class_id}]:
+            with self.subTest(data=data):
+                self.assertEqual(self.get(self.me, data).status_code, 200)
+
+    def test_own_unapproved_classes_are_allowed(self):
+        cls = self.my_sec.parent_class
+        for status in [ClassStatus.DRAFT, ClassStatus.REJECTED, ClassStatus.CANCELLED]:
+            for obj in [cls, self.my_sec]:
+                obj.status = status
+                obj.save()
+            for data in [{'classsection_id': self.my_sec.id}, {'classsubject_id': cls.id}]:
+                with self.subTest(status=status, data=data):
+                    self.assertEqual(self.get(self.me, data).status_code, 200)
+
+
+    def test_admin_can_view_any_class(self):
+        response = self.get(self.admins[0], {'classsection_id': self.other_sec.id})
+        self.assertContains(response, 'OTHER TEACHER FEEDBACK')

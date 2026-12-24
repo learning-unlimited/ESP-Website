@@ -1,6 +1,7 @@
+import copy
+
 from django import forms
 from django.conf import settings
-from django.contrib import admin
 from django.template import Template, Context
 from django.template.loader import select_template
 from django.utils.safestring import mark_safe
@@ -10,8 +11,9 @@ from esp.cal.models import Event
 from esp.program.controllers.lunch_constraints import LunchConstraintGenerator
 from esp.program.forms import ProgramCreationForm
 from esp.program.models import RegistrationType, Program, ScheduleConstraint, BooleanToken
-from esp.program.modules.module_ext import ClassRegModuleInfo, StudentClassRegModuleInfo, DBReceipt
-from esp.tagdict import all_program_tags, tag_categories
+from esp.program.modules.program_settings import ClassRegModuleInfo, StudentClassRegModuleInfo, DBReceipt
+from esp.tagdict import (all_program_tags, tag_categories, initial_choices,
+                         is_visible, join_choices, preserve_current_choice)
 from esp.tagdict.models import Tag
 from esp.utils.models import TemplateOverride
 
@@ -47,22 +49,27 @@ class LunchConstraintsForm(forms.Form):
         # If there are any schedule constraints for this program, check that box
         if sched_constraints.exists():
             self.fields['generate_constraints'].initial = True
-            # If any schedule constraints have an 'on_failure' function, check the autocorrect box
-            if sched_constraints.exclude(on_failure='').exists():
+            # If any schedule constraints are binding, check the enforce box
+            if sched_constraints.filter(enforce=True).exists():
+                self.fields['enforce'].initial = True
+            # If any schedule constraints correct themselves, check the autocorrect box
+            if sched_constraints.filter(autocorrect=True).exists():
                 self.fields['autocorrect'].initial = True
             # If any BooleanTokens associated with the schedule constraints have text other than '1', check the include_conditions box
-            if BooleanToken.objects.filter(exp__condition_constraint__program=2).exclude(text='1').exists():
+            if BooleanToken.objects.filter(exp__condition_constraint__program=self.program).exclude(text='1').exists():
                 self.fields['include_conditions'].initial = True
 
     def save_data(self):
         timeslots = Event.objects.filter(id__in=self.cleaned_data['timeslots']).order_by('start')
-        cg = LunchConstraintGenerator(self.program, timeslots, generate_constraints=(self.cleaned_data['generate_constraints'] is True), autocorrect=(self.cleaned_data['autocorrect'] is True), include_conditions=(self.cleaned_data['include_conditions'] is True))
+        cg = LunchConstraintGenerator(self.program, timeslots, generate_constraints=(self.cleaned_data['generate_constraints'] is True), include_conditions=(self.cleaned_data['include_conditions'] is True), enforce=(self.cleaned_data['enforce'] is True), autocorrect=(self.cleaned_data['autocorrect'] is True))
         cg.generate_all_constraints()
+        return cg.undeleted_sections
 
     timeslots = forms.MultipleChoiceField(choices=[], required=False, widget=forms.CheckboxSelectMultiple)
 
-    generate_constraints=forms.BooleanField(initial=False, required=False, help_text="Check this box to generate lunch scheduling constraints. If unchecked, only lunch sections will be generated, and the other two check boxes will have no effect.")
-    autocorrect = forms.BooleanField(initial=False, required=False, help_text="Check this box to attempt automatically adding lunch to a student's schedule so that they are less likely to violate the schedule constraint.")
+    generate_constraints=forms.BooleanField(initial=False, required=False, help_text="Check this box to generate lunch scheduling constraints. If unchecked, only lunch sections will be generated, and the other check boxes will have no effect.")
+    enforce = forms.BooleanField(initial=False, required=False, help_text="Check this box to prevent students from making a schedule change that would newly violate the lunch constraints. If unchecked, students see a warning on their schedule instead and are never blocked. Either way, a student whose schedule already violates the constraints can still change it, and admins can override in the class changes grid.")
+    autocorrect = forms.BooleanField(initial=False, required=False, help_text="Check this box to add a lunch period to a student's schedule automatically when they would otherwise violate the constraints, instead of warning or blocking them. This only works while the student still has a lunch block free; if they do not, they are blocked (or warned) as usual. Requires the enforce box.")
     include_conditions = forms.BooleanField(initial=False, required=False, help_text="Check this box to allow students to schedule classes through lunch if they do not have morning or afternoon classes.")
 
 class ProgramSettingsForm(ProgramCreationForm):
@@ -93,11 +100,10 @@ class ProgramSettingsForm(ProgramCreationForm):
         }
         model = Program
 _ESCAPED_SITE_DOMAIN = settings.SITE_INFO[1].replace('.', r'\.')
-ProgramSettingsForm.base_fields["director_email"].widget = forms.EmailInput(attrs={"pattern": rf"(^.+@{_ESCAPED_SITE_DOMAIN}$)|(^.+@(\w+\.)?learningu\.org$)"})
+ProgramSettingsForm.base_fields["director_email"].widget = forms.EmailInput(attrs={"pattern": rf"(^.+@{_ESCAPED_SITE_DOMAIN}$)|(^.+@(\w+\.)*learningu\.org$)"})
 
 class TeacherRegSettingsForm(BetterModelForm):
     """ Form for changing teacher class registration settings. """
-    progress_mode = forms.IntegerField( min_value=0, max_value=2, help_text=ClassRegModuleInfo._meta.get_field('progress_mode').help_text)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -108,7 +114,7 @@ class TeacherRegSettingsForm(BetterModelForm):
                      ('Class Duration and Size Options', {'fields': ['class_max_duration', 'class_min_cap', 'class_max_size', 'class_size_step', 'class_other_sizes']}),
                      ('Section Options', {'fields': ['allowed_sections', 'session_counts']}),
                      ('Other Options', {'fields': ['allow_lateness', 'ask_for_room', 'use_class_size_max', 'use_class_size_optimal', 'use_optimal_class_size_range', 'use_allowable_class_size_ranges', 'open_class_registration']}),
-                     ('Visual Options', {'fields': ['color_code', 'progress_mode']}),
+                     ('Visual Options', {'fields': ['color_code', 'show_checklist']}),
                     ]# Here you can also add description for each fieldset.
         model = ClassRegModuleInfo
 
@@ -117,7 +123,6 @@ class StudentRegSettingsForm(BetterModelForm):
     class_cap_multiplier = forms.DecimalField(min_value=0, max_digits=3, decimal_places=2, help_text=StudentClassRegModuleInfo._meta.get_field('class_cap_multiplier').help_text)
     class_cap_offset = forms.IntegerField(min_value=0, help_text=StudentClassRegModuleInfo._meta.get_field('class_cap_offset').help_text)
     priority_limit = forms.IntegerField(min_value=0, help_text=StudentClassRegModuleInfo._meta.get_field('priority_limit').help_text)
-    progress_mode = forms.IntegerField(min_value=0,max_value=2, help_text=StudentClassRegModuleInfo._meta.get_field('progress_mode').help_text)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -128,7 +133,7 @@ class StudentRegSettingsForm(BetterModelForm):
                      ('Priority Registration Settings', {'fields': ['priority_limit']}), # use_priority is not included here to prevent confusion; to my knowledge, only HSSP uses this setting - WG
                      ('Enrollment Settings', {'fields': ['register_from_catalog', 'visible_enrollments', 'visible_meeting_times', 'show_emailcodes']}), # use_grade_range_exceptions is excluded until there is an interface for it - WG 5/25/23
                      ('Button Settings', {'fields': ['confirm_button_text', 'view_button_text', 'cancel_button_text', 'temporarily_full_text', 'cancel_button_dereg', 'send_confirmation']}),
-                     ('Visual Options', {'fields': ['progress_mode', 'force_show_required_modules']}),
+                     ('Visual Options', {'fields': ['show_checklist', 'force_show_required_modules']}),
                     ]# Here you can also add description for each fieldset.
         model = StudentClassRegModuleInfo
 
@@ -169,7 +174,7 @@ class ReceiptsForm(BetterForm):
                 receipt_text = get_template_source(['program/confemails/%s_confemail_pretext.html' %(self.program.id), 'program/confemails/default_pretext.html'])
             else:
                 receipt_text = ""
-            self.fields[action].initial = receipt_text.encode('UTF-8')
+            self.fields[action].initial = receipt_text
 
     def save(self):
         for action in ['confirm', 'confirmemail', 'cancel']:
@@ -205,38 +210,40 @@ class ProgramTagSettingsForm(BetterForm):
         for key in all_program_tags:
             # generate field for each tag
             tag_info = all_program_tags[key]
-            if tag_info.get('is_setting', False):
+            if tag_info.get('is_setting', False) and is_visible(tag_info, key, self.program):
                 self.categories.add(tag_info.get('category'))
                 field = tag_info.get('field')
-                if key == 'teacherreg_hide_fields':
-                    self.fields[key] = forms.MultipleChoiceField(choices=[(field[0], field[1].label if field[1].label else field[0]) for field in TeacherClassRegForm.declared_fields.items() if not field[1].required])
-                elif key in ['student_reg_records', 'teacher_reg_records']:
-                    from esp.users.models import RecordType
-                    self.fields[key] = forms.MultipleChoiceField(choices=list(RecordType.desc()))
+                if callable(field):
+                    # A field whose choices aren't known at import time
+                    field = field(key, self.program)
                 elif field is not None:
-                    self.fields[key] = field
+                    # Copy it, since the form mutates the field (and the tag
+                    # dict's instance is shared by every program's form)
+                    field = copy.deepcopy(field)
                 elif tag_info.get('is_boolean', False):
-                    self.fields[key] = forms.BooleanField()
+                    field = forms.BooleanField()
                 else:
-                    self.fields[key] = forms.CharField()
+                    field = forms.CharField()
+                self.fields[key] = field
                 # some help texts need to be rendered
                 if key in ['student_self_checkin']:
                     template = Template(tag_info.get('help_text', ''))
-                    self.fields[key].help_text = template.render(Context({'program': self.program}))
+                    field.help_text = template.render(Context({'program': self.program}))
                 else:
-                    self.fields[key].help_text = tag_info.get('help_text', '')
-                self.fields[key].initial = self.fields[key].default = tag_info.get('default')
-                self.fields[key].required = False
+                    field.help_text = tag_info.get('help_text', '')
+                field.initial = field.default = tag_info.get('default')
+                field.required = False
                 set_val = Tag.getBooleanTag(key, program = self.program) if tag_info.get('is_boolean', False) else Tag.getProgramTag(key, program = self.program)
-                if set_val != None and set_val != self.fields[key].initial:
-                    if isinstance(self.fields[key], forms.MultipleChoiceField):
-                        set_val = set_val.split(",")
-                    self.fields[key].initial = set_val
+                if set_val != None and set_val != field.initial:
+                    if isinstance(field, forms.MultipleChoiceField):
+                        set_val = initial_choices(set_val, tag_info.get('json_list', False))
+                    preserve_current_choice(field, set_val)
+                    field.initial = set_val
                 # For class reg tags, hide them if the fields are not in the form
                 if key.startswith("teacherreg_label") and key.partition("teacherreg_label_")[2] not in classreg_fields:
-                    self.fields[key].widget = forms.HiddenInput()
+                    field.widget = forms.HiddenInput()
                 elif key.startswith("teacherreg_help_text") and key.partition("teacherreg_help_text_")[2] not in classreg_fields:
-                    self.fields[key].widget = forms.HiddenInput()
+                    field.widget = forms.HiddenInput()
 
     def save(self):
         prog = self.program
@@ -244,9 +251,12 @@ class ProgramTagSettingsForm(BetterForm):
             # Update tags if necessary
             tag_info = all_program_tags[key]
             if tag_info.get('is_setting', False):
+                if key not in self.fields:
+                    # Not shown, so not submitted; leave the tag as it is
+                    continue
                 set_val = self.cleaned_data[key]
                 if isinstance(set_val, list):
-                    set_val = ",".join(set_val)
+                    set_val = join_choices(set_val, tag_info.get('json_list', False))
                 global_val = Tag.getBooleanTag(key, default = tag_info.get('default')) if tag_info.get('is_boolean', False) else Tag.getProgramTag(key, default = tag_info.get('default'))
                 if not set_val in ("", "None", None, global_val):
                     # Set a [new] tag if a value was provided and the value is not the default (or if it is but there is also a global tag set)

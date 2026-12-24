@@ -52,7 +52,7 @@ from localflavor.us.forms import USStateSelect
 
 from django.contrib.sites.models import Site
 from django.core.cache import cache
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import FieldError, PermissionDenied
 from django.db import models
 from django.db.models import signals, Min
 from django.db.models.base import ModelState
@@ -73,8 +73,10 @@ from esp.cal.models import Event, EventType
 from argcache import cache_function, wildcard
 from esp.customforms.linkfields import CustomFormsLinkModel
 from esp.customforms.forms import AddressWidget, NameWidget
+from esp.db.autocomplete import allow_non_staff_autocomplete
 from esp.db.fields import AjaxForeignKey
 from esp.middleware import ESPError
+from esp.middleware.esperrormiddleware import ESPError_Log, ESPError_NoLog
 from esp.middleware.threadlocalrequest import get_current_request, AutoRequestContext as Context
 from esp.tagdict.models import Tag
 from esp.utils.decorators import enable_with_setting
@@ -468,6 +470,9 @@ class BaseESPUser(object):
         login(request, user)
 
         request.session['user_morph'] = user_morph
+        #   The auth middleware sets the welcome-box cookies from the cached user
+        user.updateOnsite(request)
+        request._cached_user = user
 
     def is_morphed(self, request=None):
         if not request:
@@ -496,6 +501,8 @@ class BaseESPUser(object):
         old_user.backend = 'esp.utils.auth_backend.ESPAuthBackend'
 
         login(request, old_user)
+        old_user.updateOnsite(request)
+        request._cached_user = old_user
 
         return retUrl
 
@@ -534,16 +541,16 @@ class BaseESPUser(object):
         taught_programs = taught_programs.distinct()
         return taught_programs
 
-    def getTaughtClasses(self, program = None, include_rejected = False, include_cancelled = True):
+    def getTaughtClasses(self, program = None, include_rejected = False, include_cancelled = True, include_drafts = False):
         """ Return all the taught classes for this user. If program is specified, return all the classes under
             that class. For most users this will return an empty queryset. """
         if program is None:
-            return self.getTaughtClassesAll(include_rejected = include_rejected, include_cancelled = include_cancelled)
+            return self.getTaughtClassesAll(include_rejected = include_rejected, include_cancelled = include_cancelled, include_drafts = include_drafts)
         else:
-            return self.getTaughtClassesFromProgram(program, include_rejected = include_rejected, include_cancelled = include_cancelled)
+            return self.getTaughtClassesFromProgram(program, include_rejected = include_rejected, include_cancelled = include_cancelled, include_drafts = include_drafts)
 
     @cache_function
-    def getTaughtClassesFromProgram(self, program, include_rejected = False, include_cancelled = True):
+    def getTaughtClassesFromProgram(self, program, include_rejected = False, include_cancelled = True, include_drafts = False):
         from esp.program.models import Program # Need the Class object.
         if not isinstance(program, Program): # if we did not receive a program
             raise ESPError("getTaughtClassesFromProgram expects a Program, not a `"+str(type(program))+"'.")
@@ -553,6 +560,8 @@ class BaseESPUser(object):
                 classes = classes.exclude(status=ClassStatus.REJECTED)
             if not include_cancelled:
                 classes = classes.exclude(status=ClassStatus.CANCELLED)
+            if not include_drafts:
+                classes = classes.exclude(status=ClassStatus.DRAFT)
             return classes
     getTaughtClassesFromProgram.get_or_create_token(('self',))
     getTaughtClassesFromProgram.get_or_create_token(('program',))
@@ -588,18 +597,20 @@ class BaseESPUser(object):
             return times
 
     @cache_function
-    def getTaughtOrModeratingSectionsFromProgram(self, program, include_rejected = False, include_cancelled = True):
+    def getTaughtOrModeratingSectionsFromProgram(self, program, include_rejected = False, include_cancelled = True, include_drafts = False):
         from esp.program.models import Program
         from esp.program.models import ClassSection
         if not isinstance(program, Program): # if we did not receive a program
             raise ESPError("getTaughtOrModeratingSectionsFromProgram expects a Program, not a `" + str(type(program)) + "'.")
         else:
-            classes = list(self.getTaughtClasses(program, include_rejected = include_rejected, include_cancelled = include_cancelled))
+            classes = list(self.getTaughtClasses(program, include_rejected = include_rejected, include_cancelled = include_cancelled, include_drafts = include_drafts))
             sections = ClassSection.objects.filter(parent_class__in=classes)
             if not include_rejected:
                 sections = sections.exclude(status=ClassStatus.REJECTED)
             if not include_cancelled:
                 sections = sections.exclude(status=ClassStatus.CANCELLED)
+            if not include_drafts:
+                sections = sections.exclude(status=ClassStatus.DRAFT)
             return self.moderating_sections.filter(parent_class__parent_program = program) | sections
     getTaughtOrModeratingSectionsFromProgram.get_or_create_token(('self',))
     getTaughtOrModeratingSectionsFromProgram.get_or_create_token(('program',))
@@ -608,12 +619,14 @@ class BaseESPUser(object):
     getTaughtOrModeratingSectionsFromProgram.depend_on_row('program.ClassSection', lambda instance: {'program': instance.parent_program})
 
     @cache_function
-    def getTaughtClassesAll(self, include_rejected = False, include_cancelled = True):
+    def getTaughtClassesAll(self, include_rejected = False, include_cancelled = True, include_drafts = False):
         classes = self.classsubject_set.all()
         if not include_rejected:
             classes = classes.exclude(status=ClassStatus.REJECTED)
         if not include_cancelled:
             classes = classes.exclude(status=ClassStatus.CANCELLED)
+        if not include_drafts:
+            classes = classes.exclude(status=ClassStatus.DRAFT)
         return classes
     getTaughtClassesAll.get_or_create_token(('self',))
     getTaughtClassesAll.depend_on_row('program.ClassSubject', lambda cls: {})
@@ -636,21 +649,23 @@ class BaseESPUser(object):
     getFullClasses_pretty.depend_on_row('tagdict.Tag', lambda tag: {},
                                         lambda tag: tag.key == 'nearly_full_threshold')
 
-    def getTaughtSections(self, program = None, include_rejected = False, include_cancelled = True):
+    def getTaughtSections(self, program = None, include_rejected = False, include_cancelled = True, include_drafts = False):
         if program is None:
-            return self.getTaughtSectionsAll(include_rejected = include_rejected, include_cancelled = include_cancelled)
+            return self.getTaughtSectionsAll(include_rejected = include_rejected, include_cancelled = include_cancelled, include_drafts = include_drafts)
         else:
-            return self.getTaughtSectionsFromProgram(program, include_rejected = include_rejected, include_cancelled = include_cancelled)
+            return self.getTaughtSectionsFromProgram(program, include_rejected = include_rejected, include_cancelled = include_cancelled, include_drafts = include_drafts)
 
     @cache_function
-    def getTaughtSectionsAll(self, include_rejected = False, include_cancelled = True):
+    def getTaughtSectionsAll(self, include_rejected = False, include_cancelled = True, include_drafts = False):
         from esp.program.models import ClassSection
-        classes = list(self.getTaughtClassesAll(include_rejected = include_rejected, include_cancelled = include_cancelled))
+        classes = list(self.getTaughtClassesAll(include_rejected = include_rejected, include_cancelled = include_cancelled, include_drafts = include_drafts))
         sections = ClassSection.objects.filter(parent_class__in=classes)
         if not include_rejected:
             sections = sections.exclude(status=ClassStatus.REJECTED)
         if not include_cancelled:
             sections = sections.exclude(status=ClassStatus.CANCELLED)
+        if not include_drafts:
+            sections = sections.exclude(status=ClassStatus.DRAFT)
         return sections
     getTaughtSectionsAll.get_or_create_token(('self',))
     getTaughtSectionsAll.depend_on_model('program.ClassSection')
@@ -658,14 +673,16 @@ class BaseESPUser(object):
                                                               {'self':self})
 
     @cache_function
-    def getTaughtSectionsFromProgram(self, program, include_rejected = False, include_cancelled = True):
+    def getTaughtSectionsFromProgram(self, program, include_rejected = False, include_cancelled = True, include_drafts = False):
         from esp.program.models import ClassSection
-        classes = list(self.getTaughtClasses(program, include_rejected = include_rejected, include_cancelled = include_cancelled))
+        classes = list(self.getTaughtClasses(program, include_rejected = include_rejected, include_cancelled = include_cancelled, include_drafts = include_drafts))
         sections = ClassSection.objects.filter(parent_class__in=classes)
         if not include_rejected:
             sections = sections.exclude(status=ClassStatus.REJECTED)
         if not include_cancelled:
             sections = sections.exclude(status=ClassStatus.CANCELLED)
+        if not include_drafts:
+            sections = sections.exclude(status=ClassStatus.DRAFT)
         return sections
     getTaughtSectionsFromProgram.get_or_create_token(('program',))
     getTaughtSectionsFromProgram.get_or_create_token(('self', 'program',))
@@ -749,10 +766,13 @@ class BaseESPUser(object):
             return ESPUser.objects.filter(Q_useroftype)
 
     @cache_function
-    def getAvailableTimes(self, program, ignore_classes=False, ignore_moderation=False, ignore_sections=[]):
+    def getAvailableTimes(self, program, ignore_classes=False, ignore_moderation=False, ignore_sections=None):
         """ Return a list of the Event objects representing the times that a particular user
             can teach for a particular program. """
         from esp.cal.models import Event, EventType
+
+        if ignore_sections is None:
+            ignore_sections = []
 
         #   Detect whether the program has the availability module, and assume
         #   the user is always available if it isn't there.
@@ -1050,7 +1070,6 @@ class BaseESPUser(object):
         send_mail(subject, msgtext, from_email, to_email)
 
 
-    @cache_function
     def isAdministrator(self, program=None):
         """Determine if the user is an admin for the program.
 
@@ -1060,10 +1079,26 @@ class BaseESPUser(object):
         :type program:
             `Program` or None
         """
+        if self._isAdministrator(program):
+            return True
+        if self.is_anonymous or self.id is None or not Permission.any_role_filter_administer(): return False
+        # Members of the filter on a role permission are administrators too. Filter membership can change with data
+        # the cache below doesn't track, so it's checked here, on each call.
+        role_filter_perms = Permission.objects.filter(
+                        (Q(program=None) | Q(program=program)) & Permission.is_valid_qobject(),
+                        permission_type="Administer", user=None, role__in=self.groups.all(),
+                        user_filter__isnull=False,
+        ).select_related('user_filter')
+        return any(Permission.matches_filter(self, perm.user_filter) for perm in role_filter_perms)
+
+    @cache_function
+    def _isAdministrator(self, program=None):
+        """isAdministrator, without role permissions that have a user filter."""
         if self.is_anonymous or self.id is None: return False
         is_admin_role = self.groups.filter(name="Administrator").exists()
         if is_admin_role: return True
-        quser = Q(user=self) | Q(user=None, role__in=self.groups.all())
+        # A role permission that also has a user filter applies only to the filter's members, not the whole role
+        quser = Q(user=self) | Q(user=None, role__in=self.groups.all(), user_filter__isnull=True)
         # Unexpectedly and unfortunately, program__in=[None, program] doesn't
         # find objects with program=None.
         qprogram = Q(program=None) | Q(program=program)
@@ -1071,13 +1106,13 @@ class BaseESPUser(object):
                         quser & qprogram & Permission.is_valid_qobject(),
                         permission_type="Administer",
         ).exists()
-    isAdministrator.get_or_create_token(('self',))
-    isAdministrator.get_or_create_token(('program',))
-    isAdministrator.depend_on_row('users.ESPUser', lambda user: {'self': user})
-    isAdministrator.depend_on_m2m('users.ESPUser', 'groups', lambda user, group: {'self': user})
+    _isAdministrator.get_or_create_token(('self',))
+    _isAdministrator.get_or_create_token(('program',))
+    _isAdministrator.depend_on_row('users.ESPUser', lambda user: {'self': user})
+    _isAdministrator.depend_on_m2m('users.ESPUser', 'groups', lambda user, group: {'self': user})
     # if the permission has null user and non-null group, expire all caches,
     # otherwise expire only the one for the relevant user.
-    isAdministrator.depend_on_row('users.Permission', lambda perm:
+    _isAdministrator.depend_on_row('users.Permission', lambda perm:
                                   {'self': perm.user}
                                   if perm.user is not None
                                   or perm.role is None
@@ -1344,7 +1379,7 @@ class BaseESPUser(object):
         for sar in StudentAppResponse.objects.filter(question__subject=subject, studentapplication__user=student):
             if not len(sar.response.strip()):
                 return 1
-        rank = max(list(StudentAppReview.objects.filter(studentapplication__user=student, studentapplication__program__classsubject=subject, reviewer__in=subject.teachers()).values_list('score', flat=True)) + [-1])
+        rank = max(list(StudentAppReview.objects.filter(studentapplication__user=student, class_subject=subject, reviewer__in=subject.get_teachers(), score__isnull=False).values_list('score', flat=True)) + [-1])
         if rank == -1:
             rank = default
         return rank
@@ -2113,10 +2148,24 @@ class ContactInfo(models.Model, CustomFormsLinkModel):
         Uses the request object to return the appropriate instance for this model,
         for use by custom-forms.
         It should either return the instance, or 'None', if the corresponding instance doesn't exist.
+
+        This is the user's own contact info: the contact_user of their latest
+        registration profile. A student's guardian and emergency contacts are
+        also stored with user=request.user, so the user's newest ContactInfo
+        may not be their own.
         """
-        queryset=cls.objects.filter(user=request.user).order_by('-id')
-        if queryset: return queryset[0]
-        else: return None
+        from esp.program.models import RegistrationProfile
+        profile = RegistrationProfile.getLastProfile(request.user)
+        if profile.contact_user_id is not None:
+            #   Re-fetch, since the profile (and its contact_user) may be cached;
+            #   only use it if it really belongs to this user
+            own = cls.objects.filter(id=profile.contact_user_id, user=request.user).first()
+            if own is not None:
+                return own
+        #   No usable profile contact info, e.g. one created by a custom form: use
+        #   the newest record that isn't someone's guardian or emergency contact
+        return cls.objects.filter(user=request.user, as_guardian__isnull=True,
+                                  as_emergency__isnull=True).order_by('-id').first()
 
     user = AjaxForeignKey(ESPUser, blank=True, null=False, on_delete=models.CASCADE)
     first_name = models.CharField(max_length=64)
@@ -2245,6 +2294,7 @@ class K12School(models.Model):
     AJAX_AUTOCOMPLETE_MAX_RESULTS = 25
 
     @classmethod
+    @allow_non_staff_autocomplete
     def ajax_autocomplete(cls, data, allow_non_staff=True, request=None, **kwargs):
         """
         Server-side autocomplete for K12 schools. Requires a minimum query length
@@ -2477,6 +2527,7 @@ class RecordType(models.Model):
         "paid", "med", "med_bypass", "liab", "onsite", "schedule_printed", "teacheracknowledgement", "studentacknowledgement",
         "lunch_selected", "student_extra_form_done", "teacher_extra_form_done", "extra_costs_done", "donation_done", "waitlist",
         "interview", "teacher_training", "teacher_checked_in", "twophase_reg_done", "opt_out_paper_schedule",
+        "finaid_declined",
     ]
 
     @classmethod
@@ -2657,6 +2708,7 @@ class Permission(ExpirableModel):
             ("Teacher/Classes/View", "View registered classes"),
             ("Teacher/Classes/Edit", "Edit registered classes"),
             ("Teacher/Classes/CancelReq", "Request class cancellation"),
+            ("Teacher/Classes/Schedule", "View class schedule (room/time assignments)"),
             ("Teacher/Classes/Coteachers", "Add or remove coteachers"),
             ("Teacher/Classes/Create", "Create classes of all types"),
             ("Teacher/Classes/Create/Class", "Create standard classes"),
@@ -2703,8 +2755,25 @@ class Permission(ExpirableModel):
 
     @classmethod
     def null_user_has_perm(cls, permission_type, program):
+        # A permission with a user filter applies only to the filter's members, so never to anonymous users
         return cls.valid_objects().filter(permission_type=permission_type,
-                program=program, user__isnull=True).exists()
+                program=program, user__isnull=True, user_filter__isnull=True).exists()
+
+    @cache_function
+    def any_role_filter_administer():
+        """Whether any role's Administer permission has a user filter, so most admin checks can skip looking."""
+        return Permission.objects.filter(permission_type='Administer', user=None, role__isnull=False,
+                                         user_filter__isnull=False).exists()
+    any_role_filter_administer.depend_on_model('users.Permission')
+    any_role_filter_administer = staticmethod(any_role_filter_administer)
+
+    @staticmethod
+    def matches_filter(user, user_filter):
+        """Whether user matches user_filter; an invalid filter (wrong model, or a field that no longer exists) matches no one."""
+        try:
+            return user_filter.getList(ESPUser).filter(pk=user.pk).exists()
+        except (ESPError_Log, ESPError_NoLog, FieldError):
+            return False
 
     @classmethod
     def q_permissions_on_program(cls, perm_q, name, program=None, when=None, program_is_none_implies_all=False, is_valid=True):
@@ -2781,7 +2850,7 @@ class Permission(ExpirableModel):
         :rtype:
             `datetime`
         """
-        quser = Q(user=user) | Q(user=None, role__in=user.groups.all())
+        quser = Q(user=user) | Q(user=None, role__in=user.groups.all(), user_filter__isnull=True)
         direct_qs = cls.q_permissions_on_program(
             quser, name, program, None, program_is_none_implies_all, is_valid=False
         )
@@ -2810,7 +2879,7 @@ class Permission(ExpirableModel):
             else:
                 try:
                     is_member = uf.getList(ESPUser).filter(pk=user.pk).exists()
-                except ESPError:
+                except (ESPError_Log, ESPError_NoLog, FieldError):
                     # Ignore invalid filters when computing deadlines
                     if cache_key is not None:
                         membership_cache[cache_key] = False
@@ -2888,8 +2957,8 @@ class Permission(ExpirableModel):
         if user.isAdministrator(program=program):
             return True
 
-        # Direct user / role-based permissions
-        quser = Q(user=user) | Q(user=None, role__in=user.groups.all())
+        # Direct user / role-based permissions; a role permission with a user filter is checked with the filters below
+        quser = Q(user=user) | Q(user=None, role__in=user.groups.all(), user_filter__isnull=True)
         if cls.q_permissions_on_program(
             quser, name, program, when, program_is_none_implies_all
         ).exists():
@@ -2904,13 +2973,10 @@ class Permission(ExpirableModel):
             program_is_none_implies_all,
         ).select_related('user_filter')
 
-        # Per-request cache for user filter membership checks, keyed by
-        # (user_id, user_filter_id) to avoid repeated DB queries.
-        cache_attr = '_user_filter_membership_cache'
-        membership_cache = getattr(user, cache_attr, None)
-        if membership_cache is None:
-            membership_cache = {}
-            setattr(user, cache_attr, membership_cache)
+        # Cache for user filter membership checks within this call, keyed by
+        # (user_id, user_filter_id) to avoid repeated DB queries. It isn't kept on
+        # the user object, since membership can change between calls.
+        membership_cache = {}
 
         for perm in filter_qs:
             uf = perm.user_filter
@@ -2926,7 +2992,7 @@ class Permission(ExpirableModel):
 
             try:
                 is_member = uf.getList(ESPUser).filter(pk=user.pk).exists()
-            except ESPError:
+            except (ESPError_Log, ESPError_NoLog, FieldError):
                 # Ignore invalid filters when checking permissions
                 membership_cache[key] = False
                 continue
@@ -3027,8 +3093,15 @@ class Permission(ExpirableModel):
         role = Program.objects.filter(nest_Q(Permission.is_valid_qobject(), 'permission'),
                                       permission__permission_type__in=implies,
                                       permission__user__isnull=True,
+                                      permission__user_filter__isnull=True,
                                       permission__role__in=user.groups.all())
-        return direct | role
+        # Role permissions with a user filter count for the filter's members
+        role_filter_perms = Permission.objects.filter(Permission.is_valid_qobject(), permission_type__in=implies,
+                                                      user=None, role__in=user.groups.all(),
+                                                      user_filter__isnull=False).select_related('user_filter')
+        filtered = Program.objects.filter(id__in={perm.program_id for perm in role_filter_perms
+                                                  if perm.program_id and Permission.matches_filter(user, perm.user_filter)})
+        return direct | role | filtered
 
     @staticmethod
     def user_can_edit_qsd(user, url):
@@ -3183,9 +3256,11 @@ class GradeChangeRequest(TimeStampedModel):
         This email is sent when the administrator confirms a change grade change request.
         """
         subject, message = self._confirmation_email_content()
+        from_name = Tag.getTag('full_group_name') or f'{settings.INSTITUTION_NAME} {settings.ORGANIZATION_SHORT_NAME}'
+        from_email = f'{from_name} <info@{settings.SITE_INFO[1]}>'
         send_mail(subject,
                   message,
-                  Tag.getTag('full_group_name') or f'{settings.INSTITUTION_NAME} {settings.ORGANIZATION_SHORT_NAME}' + ' <info@' + settings.SITE_INFO[1] + '>',
+                  from_email,
                   [self.requesting_student.email, ])
 
     def get_admin_url(self):

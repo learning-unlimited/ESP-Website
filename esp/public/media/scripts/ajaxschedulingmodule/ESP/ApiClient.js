@@ -38,11 +38,7 @@ function ApiClient() {
         if(locked) {
             params['locked'] = 'yes';
         }
-        $j.post('ajax_set_comment', params).done(function() {
-            callback();
-        }).fail(function() {
-            errorReporter('An error occurred setting comment.');
-        });
+        this.send_request('ajax_set_comment', params, callback, errorReporter);
     };
 
     /**

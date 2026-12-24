@@ -31,32 +31,35 @@
 
 <div id="shortcuts-box">
     <input type="text" />
-    <p class="message" hidden></p>
+    <p class="message" style="display: none;"></p>
     <p>Type to search by teacher or class (supports regex)</p>
     <p>Up/Down/PgUp/PgDown to select teacher</p>
     <p>'?' to view information about teacher</p>
     <p>'Shift-Enter' to check in teacher</p>
     <p>Type a user ID and hit 'Enter' to check in teacher</p>
-    <p hidden>'Ctrl-Z' to un-check-in <span id='last_checkin'></span></p>
+    <p style="display: none;">'Ctrl-Z' to un-check-in <span id='last_checkin'></span></p>
     <p>Click a class title for more info</p>
 </div>
 
 <div id='program_form'>
 
 <br/>
-<a class="btn" style="float: left" href="teachercheckin{% if url_when %}?when={{ url_when }}{% endif %}">&lt;&lt;Back</a>
+<a class="btn btn-secondary" style="float: left" href="teachercheckin{% if url_when %}?when={{ url_when }}{% endif %}">&lt;&lt;Back</a>
 {% if previous or next %}
 <div style="text-align:right">
 {% if start_time %}
-{% if previous %}<a class="btn" href="missingteachers?start={{ previous.id }}{% if url_when %}&when={{ url_when }}{% endif %}">&lt;&lt;Previous time slot</a>{% endif %}
-{% if next %}<a class="btn" href="missingteachers?start={{ next.id }}{% if url_when %}&when={{ url_when }}{% endif %}">Next time slot&gt;&gt;</a>{% endif %}
+{% if previous %}<a class="btn btn-secondary" href="missingteachers?start={{ previous.id }}{% if url_when %}&when={{ url_when }}{% endif %}">&lt;&lt;Previous time slot</a>{% endif %}
+{% if next %}<a class="btn btn-secondary" href="missingteachers?start={{ next.id }}{% if url_when %}&when={{ url_when }}{% endif %}">Next time slot&gt;&gt;</a>{% endif %}
 {% elif date %}
-{% if previous %}<a class="btn" href="missingteachers?date={{ previous }}{% if url_when %}&when={{ url_when }}{% endif %}">&lt;&lt;Previous day</a>{% endif %}
-{% if next %}<a class="btn" href="missingteachers?date={{ next }}{% if url_when %}&when={{ url_when }}{% endif %}">Next day&gt;&gt;</a>{% endif %}
+{% if previous %}<a class="btn btn-secondary" href="missingteachers?date={{ previous }}{% if url_when %}&when={{ url_when }}{% endif %}">&lt;&lt;Previous day</a>{% endif %}
+{% if next %}<a class="btn btn-secondary" href="missingteachers?date={{ next }}{% if url_when %}&when={{ url_when }}{% endif %}">Next day&gt;&gt;</a>{% endif %}
 {% endif %}
 </div>
 {% endif %}
 <div style="clear: both;"></div>
+{% if ignored_date %}
+<div class="alert alert-warning" role="alert">&quot;{{ ignored_date }}&quot; is not a date of this program, so all days are shown.</div>
+{% endif %}
 <br>
 
 <div style="text-align:right; float: right; width: 225px; padding-bottom: 10px;">
@@ -310,14 +313,14 @@
                     {% endfor %}
                 </div>
                 <br />
-                <button class="add-flag btn">add flag</button>
+                <button class="add-flag btn btn-secondary">add flag</button>
             {% endif %}
             <div class="assignment-name-list fqr-class-assignments">
                 {% for assignment in section.unique_resources %}
                     {% include "program/modules/resourcemodule/assignment_name.html" %}
                 {% endfor %}
             </div>
-            <button class="add-assignment btn" data-section="{{ section.id }}" data-geturl="/manage/{{program.getUrlBase}}/getavailableequipment/">checkout resource</button>
+            <button class="add-assignment btn btn-secondary" data-section="{{ section.id }}" data-geturl="/manage/{{program.getUrlBase}}/getavailableequipment/">checkout resource</button>
             <div class="section-detail-info"
                  style="display: none;"
                  data-class-id="{{section.parent_class.id}}"
@@ -345,7 +348,7 @@
 {% endfor %}
 </table>
 
-<br/><a class="btn" style="float: left" href="teachercheckin{% if url_when %}?when={{ url_when }}{% endif %}">&lt;&lt;Back</a><br/>
+<br/><a class="btn btn-secondary" style="float: left" href="teachercheckin{% if url_when %}?when={{ url_when }}{% endif %}">&lt;&lt;Back</a><br/>
 
 <br />
 {% load render_qsd %}

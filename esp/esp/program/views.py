@@ -67,15 +67,15 @@ from django.template.loader import render_to_string
 from django.http import HttpResponse
 from django import forms
 
-from esp.program.modules.module_ext import ClassRegModuleInfo, StudentClassRegModuleInfo
-from esp.program.models import Program, TeacherBio, RegistrationType, ClassSection, StudentRegistration, VolunteerOffer, RegistrationProfile, ClassCategories, ClassFlagType, StudentSubjectInterest
+from esp.program.modules.program_settings import ClassRegModuleInfo, StudentClassRegModuleInfo
+from esp.program.models import Program, TeacherBio, RegistrationType, ClassSection, ClassSubject, StudentRegistration, VolunteerOffer, RegistrationProfile, ClassCategories, ClassFlagType, StudentSubjectInterest
 from esp.program.forms import ProgramCreationForm, StatisticsQueryForm, TagSettingsForm, CategoryForm, FlagTypeForm, RecordTypeForm, RedirectForm, PlainRedirectForm
 from esp.program.setup import prepare_program, commit_program
 from esp.program.controllers.confirmation import ConfirmationEmailController
 from esp.program.controllers.studentclassregmodule import RegistrationTypeController as RTC
 from esp.program.modules.handlers.studentregcore import StudentRegCore
 from esp.program.modules.handlers.commmodule import CommModule
-from esp.users.models import ESPUser, Permission, admin_required, ZipCode, UserAvailability, GradeChangeRequest, RecordType, PendingActivation
+from esp.users.models import ESPUser, Permission, admin_required, ZipCode, UserAvailability, GradeChangeRequest, Record, RecordType, PendingActivation
 from esp.middleware import ESPError
 from esp.accounting.controllers import ProgramAccountingController, IndividualAccountingController
 from esp.accounting.models import CybersourcePostback
@@ -254,40 +254,6 @@ def _latest_release():
     return label, _rst_to_html("\n".join(preview_lines))
 
 # ---------------------------------------------------------------------------
-
-@login_required
-def lottery_student_reg(request, program = None):
-    """
-    Serve the student reg page.
-
-    This is just a static page;
-    it gets all of its content from AJAX callbacks.
-    """
-
-    # First check whether the user is actually a student.
-    if not request.user.isStudent():
-        raise ESPError("You must be a student in order to access Splash student registration.", log=False)
-
-    context = {}
-
-    return render_to_response('program/modules/lotterystudentregmodule/student_reg.html', request, {})
-
-@login_required
-def lottery_student_reg_simple(request, program = None):
-    """
-    Serve the student reg page.
-
-    This is just a static page;
-    it gets all of its content from AJAX callbacks.
-    """
-
-    # First check whether the user is actually a student.
-    if not request.user.isStudent():
-        raise ESPError("You must be a student in order to access Splash student registration.", log=False)
-
-    context = {}
-
-    return render_to_response('program/modules/lotterystudentregmodule/student_reg_simple.html', request, {})
 
 @transaction.atomic
 @login_required
@@ -547,14 +513,40 @@ def usersearch(request):
 
 @admin_required
 def userview(request):
-    """ Render a template displaying all the information about the specified user """
-    username = request.GET.get('username')
+    """ Render a template displaying all the information about the specified user. """
+    params = request.POST if request.method == 'POST' else request.GET
+    username = params.get('username')
     if not username:
         raise ESPError("You must specify a username to view.", log=False)
     try:
         user = ESPUser.objects.get(username=username)
     except ESPUser.DoesNotExist:
         raise ESPError("Sorry, can't find anyone with that username.", log=False)
+
+    # Grade changes and grade change request approvals/rejections must be
+    # submitted via POST
+    if request.method == 'POST':
+        if 'approve_request' in request.POST:
+            gcr = GradeChangeRequest.objects.filter(id=request.POST['approve_request'], requesting_student=user).first()
+            if gcr:
+                gcr.approved = True
+                gcr.acknowledged_by = request.user
+                gcr.save()
+        if 'reject_request' in request.POST:
+            gcr = GradeChangeRequest.objects.filter(id=request.POST['reject_request'], requesting_student=user).first()
+            if gcr:
+                gcr.approved = False
+                gcr.acknowledged_by = request.user
+                gcr.save()
+
+        if 'graduation_year' in request.POST:
+            user.set_student_grad_year(request.POST['graduation_year'])
+
+        from urllib.parse import urlencode
+        query = {'username': user.username}
+        if request.POST.get('program'):
+            query['program'] = request.POST['program']
+        return HttpResponseRedirect('/manage/userview?%s' % urlencode(query))
 
     if 'program' in request.GET:
         try:
@@ -588,24 +580,6 @@ def userview(request):
         teacherbio.picture = 'images/not-available.jpg'
 
     from esp.users.forms.user_profile import StudentInfoForm
-
-    if 'approve_request' in request.GET:
-        gcrs = GradeChangeRequest.objects.filter(id=request.GET['approve_request'])
-        if gcrs.count() == 1:
-            gcr = gcrs[0]
-            gcr.approved = True
-            gcr.acknowledged_by = request.user
-            gcr.save()
-    if 'reject_request' in request.GET:
-        gcrs = GradeChangeRequest.objects.filter(id=request.GET['reject_request'])
-        if gcrs.count() == 1:
-            gcr = gcrs[0]
-            gcr.approved = False
-            gcr.acknowledged_by = request.user
-            gcr.save()
-
-    if 'graduation_year' in request.GET:
-        user.set_student_grad_year(request.GET['graduation_year'])
 
     change_grade_form = StudentInfoForm(user=user)
     if 'disabled' in change_grade_form.fields['graduation_year'].widget.attrs:
@@ -713,11 +687,10 @@ def activate_user(request):
 def unenroll_student(request):
     if request.method != 'POST' or 'user_id' not in request.POST or 'program' not in request.POST:
         return HttpResponseBadRequest('')
-    users = ESPUser.objects.filter(id=request.POST['user_id'])
-    if users.count() != 1:
+    user = ESPUser.objects.filter(id=request.POST['user_id']).first()
+    if user is None:
         return HttpResponseBadRequest('')
     else:
-        user = users[0]
         sections = user.getSections(program = request.POST['program'])
         verbs = RTC.getVisibleRegistrationTypeNames(request.POST['program'])
         for sec in sections:
@@ -730,11 +703,10 @@ def activate_or_deactivate_user(request, activate):
     if request.method != 'POST' or 'user_id' not in request.POST:
         return HttpResponseBadRequest('')
     else:
-        users = ESPUser.objects.filter(id=request.POST['user_id'])
-        if users.count() != 1:
+        user = ESPUser.objects.filter(id=request.POST['user_id']).first()
+        if user is None:
             return HttpResponseBadRequest('')
         else:
-            user = users[0]
             user.is_active = activate
             user.save()
             if activate:
@@ -757,7 +729,6 @@ def newprogram(request):
     if 'template_prog' in request.GET and (int(request.GET["template_prog"])) != 0:  # user might select `None` whose value is 0, we need to check for 0.
         template_prog_id = int(request.GET["template_prog"])
         tprogram = Program.objects.get(id=template_prog_id)
-        request.session['template_prog'] = template_prog_id
         template_prog = {}
         template_prog.update(model_to_dict(tprogram))
         del template_prog["id"]
@@ -1097,24 +1068,21 @@ def redirects(request, section=""):
                     redirect_form = RedirectForm()
             elif request.POST.get('command') == 'load': # Load existing redirect into form
                 redirect_id = request.POST.get('id')
-                redirects = Redirect.objects.filter(id = redirect_id)
-                if redirects.count() == 1:
-                    redirect = redirects[0]
+                redirect = Redirect.objects.filter(id = redirect_id).first()
+                if redirect:
                     redirect_form = RedirectForm(instance = redirect)
             elif request.POST.get('command') == 'edit': # Edit existing redirect
                 redirect_id = request.POST.get('id')
-                redirects = Redirect.objects.filter(id = redirect_id)
-                if redirects.count() == 1:
-                    redirect = redirects[0]
+                redirect = Redirect.objects.filter(id = redirect_id).first()
+                if redirect:
                     redirect_form = RedirectForm(request.POST, instance = redirect)
                     if redirect_form.is_valid():
                         redirect_form.save()
                         redirect_form = RedirectForm()
             elif request.POST.get('command') == 'delete': # Delete redirect
                 redirect_id = request.POST.get('id')
-                redirects = Redirect.objects.filter(id = redirect_id)
-                if redirects.count() == 1:
-                    redirect = redirects[0]
+                redirect = Redirect.objects.filter(id = redirect_id).first()
+                if redirect:
                     redirect.delete()
         elif request.POST.get('object') == 'email_redirect':
             section = 'email_redirects'
@@ -1125,24 +1093,21 @@ def redirects(request, section=""):
                     email_redirect_form = PlainRedirectForm()
             elif request.POST.get('command') == 'load': # Load existing email redirect into form
                 redirect_id = request.POST.get('id')
-                redirects = PlainRedirect.objects.filter(id = redirect_id)
-                if redirects.count() == 1:
-                    redirect = redirects[0]
+                redirect = PlainRedirect.objects.filter(id = redirect_id).first()
+                if redirect:
                     email_redirect_form = PlainRedirectForm(instance = redirect)
             elif request.POST.get('command') == 'edit': # Edit existing email redirect
                 redirect_id = request.POST.get('id')
-                redirects = PlainRedirect.objects.filter(id = redirect_id)
-                if redirects.count() == 1:
-                    redirect = redirects[0]
+                redirect = PlainRedirect.objects.filter(id = redirect_id).first()
+                if redirect:
                     email_redirect_form = PlainRedirectForm(request.POST, instance = redirect)
                     if email_redirect_form.is_valid():
                         email_redirect_form.save()
                         email_redirect_form = PlainRedirectForm()
             elif request.POST.get('command') == 'delete': # Delete email redirect
                 redirect_id = request.POST.get('id')
-                redirects = PlainRedirect.objects.filter(id = redirect_id)
-                if redirects.count() == 1:
-                    redirect = redirects[0]
+                redirect = PlainRedirect.objects.filter(id = redirect_id).first()
+                if redirect:
                     redirect.delete()
     context['open_section'] = section
     context['redirect_form'] = redirect_form
@@ -1172,24 +1137,21 @@ def catsflagsrecs(request, section=""):
                     cat_form = CategoryForm()
             elif request.POST.get('command') == 'load': # Load existing category into form
                 cat_id = request.POST.get('id')
-                cats = ClassCategories.objects.filter(id = cat_id)
-                if cats.count() == 1:
-                    cat = cats[0]
+                cat = ClassCategories.objects.filter(id = cat_id).first()
+                if cat:
                     cat_form = CategoryForm(instance = cat)
             elif request.POST.get('command') == 'edit': # Edit existing category
                 cat_id = request.POST.get('id')
-                cats = ClassCategories.objects.filter(id = cat_id)
-                if cats.count() == 1:
-                    cat = cats[0]
+                cat = ClassCategories.objects.filter(id = cat_id).first()
+                if cat:
                     cat_form = CategoryForm(request.POST, instance = cat)
                     if cat_form.is_valid():
                         cat_form.save()
                         cat_form = CategoryForm()
             elif request.POST.get('command') == 'delete': # Delete category
                 cat_id = request.POST.get('id')
-                cats = ClassCategories.objects.filter(id = cat_id)
-                if cats.count() == 1:
-                    cat = cats[0]
+                cat = ClassCategories.objects.filter(id = cat_id).first()
+                if cat:
                     cat.delete()
         elif request.POST.get('object') == 'flag_type':
             section = 'flagtypes'
@@ -1200,24 +1162,21 @@ def catsflagsrecs(request, section=""):
                     flag_form = FlagTypeForm()
             elif request.POST.get('command') == 'load': # Load existing flag type into form
                 ft_id = request.POST.get('id')
-                fts = ClassFlagType.objects.filter(id = ft_id)
-                if fts.count() == 1:
-                    ft = fts[0]
+                ft = ClassFlagType.objects.filter(id = ft_id).first()
+                if ft:
                     flag_form = FlagTypeForm(instance = ft)
             elif request.POST.get('command') == 'edit': # Edit existing flag type
                 ft_id = request.POST.get('id')
-                fts = ClassFlagType.objects.filter(id = ft_id)
-                if fts.count() == 1:
-                    ft = fts[0]
+                ft = ClassFlagType.objects.filter(id = ft_id).first()
+                if ft:
                     flag_form = FlagTypeForm(request.POST, instance = ft)
                     if flag_form.is_valid():
                         flag_form.save()
                         flag_form = FlagTypeForm()
             elif request.POST.get('command') == 'delete': # Delete flag type
                 ft_id = request.POST.get('id')
-                fts = ClassFlagType.objects.filter(id = ft_id)
-                if fts.count() == 1:
-                    ft = fts[0]
+                ft = ClassFlagType.objects.filter(id = ft_id).first()
+                if ft:
                     ft.delete()
         elif request.POST.get('object') == 'record_type':
             section = 'recordtypes'
@@ -1228,24 +1187,21 @@ def catsflagsrecs(request, section=""):
                     rec_form = RecordTypeForm()
             elif request.POST.get('command') == 'load': # Load existing record type into form
                 ft_id = request.POST.get('id')
-                fts = RecordType.objects.filter(id = ft_id)
-                if fts.count() == 1:
-                    ft = fts[0]
+                ft = RecordType.objects.filter(id = ft_id).first()
+                if ft:
                     rec_form = RecordTypeForm(instance = ft)
             elif request.POST.get('command') == 'edit': # Edit existing record type
                 rt_id = request.POST.get('id')
-                rts = RecordType.objects.filter(id = rt_id)
-                if rts.count() == 1:
-                    rt = rts[0]
+                rt = RecordType.objects.filter(id = rt_id).first()
+                if rt:
                     rec_form = RecordTypeForm(request.POST, instance = rt)
                     if rec_form.is_valid():
                         rec_form.save()
                         rec_form = RecordTypeForm()
             elif request.POST.get('command') == 'delete': # Delete record type
                 rt_id = request.POST.get('id')
-                rts = RecordType.objects.filter(id = rt_id)
-                if rts.count() == 1:
-                    rt = rts[0]
+                rt = RecordType.objects.filter(id = rt_id).first()
+                if rt:
                     rt.delete()
     context['open_section'] = section
     context['cat_form'] = cat_form
@@ -1257,6 +1213,53 @@ def catsflagsrecs(request, section=""):
     context['record_types'] = sorted(rec_types, key = lambda x:x.is_custom(), reverse=True)
 
     return render_to_response('program/categories_and_flags.html', request, context)
+
+#   Registration categories offered on StatisticsQueryForm, mapped to the program
+#   module that defines them (in its students()/teachers()) and a function building
+#   the equivalent Q object for a list of program IDs. The statistics view uses these
+#   instead of program.students()/teachers(QObjects=True), which build every category
+#   of every enabled module per program (e.g. evaluating the whole class catalog).
+STATISTICS_REG_TYPE_QS = {
+    'student_profile': ('StudentRegProfileModule', lambda program_ids: Q(id__in=RegistrationProfile.objects.filter(
+        program__in=program_ids, student_info__isnull=False).values('user_id'))),
+    'confirmed': ('StudentRegCore', lambda program_ids: Q(id__in=Record.objects.filter(
+        event__name='reg_confirmed', program__in=program_ids).values('user_id'))),
+    'attended': ('StudentRegCore', lambda program_ids: Q(id__in=Record.objects.filter(
+        event__name='attended', program__in=program_ids).values('user_id'))),
+    'classreg': ('StudentClassRegModule', lambda program_ids: Q(id__in=StudentRegistration.valid_objects().filter(
+        section__parent_class__parent_program__in=program_ids).values('user_id')) | Q(id__in=StudentSubjectInterest.valid_objects().filter(
+        subject__parent_program__in=program_ids).values('user_id'))),
+    'student_survey': ('StudentSurveyModule', lambda program_ids: Q(id__in=Record.objects.filter(
+        event__name='student_survey', program__in=program_ids).values('user_id'))),
+    'teacher_profile': ('TeacherRegProfileModule', lambda program_ids: Q(id__in=RegistrationProfile.objects.filter(
+        program__in=program_ids, teacher_info__isnull=False).values('user_id'))),
+    'class_proposed': ('TeacherClassRegModule', lambda program_ids: Q(id__in=ClassSubject.objects.filter(
+        parent_program__in=program_ids, status=0).values('teachers'))),
+    'class_approved': ('TeacherClassRegModule', lambda program_ids: Q(id__in=ClassSubject.objects.filter(
+        parent_program__in=program_ids, status__gt=0, sections__status__gt=0).values('teachers'))),
+    'class_rejected': ('TeacherClassRegModule', lambda program_ids: Q(id__in=ClassSubject.objects.filter(
+        parent_program__in=program_ids, status__lt=0).values('teachers'))),
+    'teacher_survey': ('TeacherSurveyModule', lambda program_ids: Q(id__in=Record.objects.filter(
+        event__name='teacher_survey', program__in=program_ids).values('user_id'))),
+}
+
+def statistics_users_q(programs, reg_types):
+    """ Q object for users in any of reg_types (keys of STATISTICS_REG_TYPE_QS)
+        in any of programs, counting a category only for programs that have
+        the module defining it enabled (as program.students()/teachers() do).
+    """
+    program_ids_by_handler = defaultdict(list)
+    for program_id, handler in Program.program_modules.through.objects.filter(
+            program__in=programs).values_list('program_id', 'programmodule__handler').distinct():
+        program_ids_by_handler[handler].append(program_id)
+    users_q = Q(pk__in=[])
+    for reg_type in reg_types:
+        if reg_type not in STATISTICS_REG_TYPE_QS:
+            continue
+        handler, reg_type_q = STATISTICS_REG_TYPE_QS[reg_type]
+        if program_ids_by_handler[handler]:
+            users_q |= reg_type_q(program_ids_by_handler[handler])
+    return users_q
 
 @admin_required
 def statistics(request, program=None):
@@ -1313,11 +1316,13 @@ def statistics(request, program=None):
             context = {}
 
             #   Get list of programs the query applies to
+            #   (instances are only selectable once a program type is chosen)
             programs = Program.objects.all()
             if not form.cleaned_data['program_type_all']:
-                programs = programs.filter(url__startswith=form.cleaned_data['program_type'])
-            if not form.cleaned_data['program_instance_all']:
-                programs = programs.filter(url__in=form.cleaned_data['program_instances'])
+                program_type = form.cleaned_data['program_type']
+                programs = programs.filter(Q(url=program_type) | Q(url__startswith=program_type + '/'))
+                if not form.cleaned_data['program_instance_all']:
+                    programs = programs.filter(url__in=form.cleaned_data['program_instances'])
             result_dict['programs'] = programs
 
             #   Which registration dimension applies matches StatisticsQueryForm.hide_unwanted_fields:
@@ -1326,81 +1331,18 @@ def statistics(request, program=None):
             #   which used to OR in teachers_union() for zipcodes etc. and produced enormous SQL.
             stats_query = form.cleaned_data['query']
             teacher_only = stats_query in ('teacher_reg', 'class_reg')
+            role = 'teacher' if teacher_only else 'student'
 
             #   Get list of users the query applies to.
-            #   Accumulate per-program registration Q objects, then apply each role
-            #   filter once (Student / Teacher). Doing (prog_q & role) for every
-            #   program duplicates the groups join on each OR branch and is very
-            #   slow; (prog_q1 | prog_q2 | ...) & role is equivalent for students
-            #   and avoids that.
-            student_reg_types_on_form = [
-                choice[0] for choice in form.fields.get('student_reg_types').choices
-            ] if 'student_reg_types' in form.fields else []
-            teacher_reg_types_on_form = [
-                choice[0] for choice in form.fields.get('teacher_reg_types').choices
-            ] if 'teacher_reg_types' in form.fields else []
-            student_users_q = None
-            teacher_users_q = None
-
-            for program in programs:
-                student_q = None
-                if not teacher_only:
-                    if form.cleaned_data.get('student_reg_type_all'):
-                        # "All" should be limited to the registration types shown
-                        # on the statistics form. `program.students_union()`
-                        # includes extra categories like attended_past/enrolled_past
-                        # which can be very expensive and are not part of this query.
-                        students_objects = program.students(QObjects=True)
-                        student_q = Q(pk__in=[])
-                        for reg_type in student_reg_types_on_form:
-                            if reg_type in students_objects:
-                                student_q |= students_objects[reg_type]
-                    elif form.cleaned_data.get('student_reg_types'):
-                        students_objects = program.students(QObjects=True)
-                        student_q = Q(pk__in=[])
-                        for reg_type in form.cleaned_data['student_reg_types']:
-                            if reg_type in students_objects:
-                                student_q |= students_objects[reg_type]
-
-                    if student_q:
-                        if student_users_q is None:
-                            student_users_q = student_q
-                        else:
-                            student_users_q |= student_q
-
-                teacher_q = None
-                if teacher_only:
-                    if form.cleaned_data.get('teacher_reg_type_all'):
-                        # Same restriction as the student side.
-                        teachers_objects = program.teachers(QObjects=True)
-                        teacher_q = Q(pk__in=[])
-                        for reg_type in teacher_reg_types_on_form:
-                            if reg_type in teachers_objects:
-                                teacher_q |= teachers_objects[reg_type]
-                    elif form.cleaned_data.get('teacher_reg_types'):
-                        teachers_objects = program.teachers(QObjects=True)
-                        teacher_q = Q(pk__in=[])
-                        for reg_type in form.cleaned_data['teacher_reg_types']:
-                            if reg_type in teachers_objects:
-                                teacher_q |= teachers_objects[reg_type]
-
-                    if teacher_q:
-                        if teacher_users_q is None:
-                            teacher_users_q = teacher_q
-                        else:
-                            teacher_users_q |= teacher_q
-
-            users_q = None
-            if student_users_q is not None:
-                # Restrict to students so teachers/volunteers with registration-like
-                # records are not counted as students.
-                users_q = student_users_q & ESPUser.getAllOfType('Student')
-            if teacher_users_q is not None:
-                tq = teacher_users_q & ESPUser.getAllOfType('Teacher')
-                users_q = tq if users_q is None else (users_q | tq)
-
-            if users_q is None:
-                users_q = Q(pk__in=[])
+            #   "All" is limited to the registration types shown on the statistics form.
+            #   Each type becomes one id__in subquery covering every selected program,
+            #   and the role filter (Student / Teacher) is applied once, so that
+            #   teachers/volunteers with registration-like records are not counted as students.
+            if form.cleaned_data.get('%s_reg_type_all' % role):
+                reg_types = [choice[0] for choice in form.fields['%s_reg_types' % role].choices]
+            else:
+                reg_types = form.cleaned_data.get('%s_reg_types' % role) or []
+            users_q = statistics_users_q(programs, reg_types) & ESPUser.getAllOfType(role.capitalize())
 
             #   Narrow down by school (perhaps not ideal results, but faster)
             if form.cleaned_data['school_query_type'] == 'name':
@@ -1432,18 +1374,20 @@ def statistics(request, program=None):
             )
             result_dict['num_users'] = len(user_ids)
             users = ESPUser.objects.filter(pk__in=user_ids)
-            user_list = list(users)
-            # Batch-fetch latest profile per user to avoid N+1
-            profile_by_user = {}
-            if user_list:
-                for p in RegistrationProfile.objects.filter(user__in=user_list).select_related('user', 'contact_user', 'student_info', 'student_info__k12school').order_by('user_id', '-last_ts'):
-                    if p.user_id not in profile_by_user:
-                        profile_by_user[p.user_id] = p
-            profiles = [profile_by_user.get(u.id) or RegistrationProfile(user=u) for u in user_list]
+            #   Batch-fetch latest profile per user to avoid N+1, only for the queries that read profiles.
+            #   DISTINCT ON keeps just the latest profile per user in SQL.
+            profiles = []
+            if stats_query in ('zipcodes', 'demographics', 'schools', 'heardabout') and user_ids:
+                profile_by_user = {
+                    p.user_id: p for p in RegistrationProfile.objects.filter(user__in=users)
+                    .select_related('contact_user', 'student_info', 'student_info__k12school')
+                    .order_by('user_id', '-last_ts').distinct('user_id')
+                }
+                profiles = [profile_by_user.get(user_id) or RegistrationProfile(user_id=user_id) for user_id in sorted(user_ids)]
 
             #   Accumulate desired information for selected query
             from esp.program import statistics as statistics_functions
-            if hasattr(statistics_functions, form.cleaned_data['query']):
+            if not stats_query.startswith('_') and hasattr(statistics_functions, stats_query):
                 context['result'] = getattr(statistics_functions, form.cleaned_data['query'])(form, programs, users, profiles, result_dict)
             else:
                 context['result'] = 'Unsupported query'

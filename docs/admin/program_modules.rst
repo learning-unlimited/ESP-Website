@@ -60,6 +60,8 @@ Financial Aid Application (FinancialAidAppModule)
 
 We recommend that you include this module in all programs.  It will add a step to registration for students so that they can request financial aid.  You will be emailed whenever someone submits the form.  Students indicating that they receive free or reduced price lunch at school will automatically be granted financial aid.
 
+Students who don't need financial aid can click "I don't need financial aid" at the top of the application page instead. That completes the step without an application, so the module can be required (for example, to have students see it before a lottery) without every student having to apply. Students can still apply later; completing an application replaces their earlier answer.
+
 To review financial aid applications, go to /admin/ and click "Financial aid requests" under
 "Program"; if you would like to grant financial aid, fill out the form at the
 bottom of the page under "Financial aid grant."  You can specify the grant as either a dollar amount or a percentage of the program cost.  Typically you will specify 100% of the program cost so that the student does not have to pay for the program regardless of their choices.
@@ -99,6 +101,13 @@ Also provides various situational templates (e.g. to explain if students didn't
 win the lottery).  To enable these, this module should NOT be disabled upon the
 conclusion of the student lottery.
 
+While "Force show required modules" is on, the module holds students until they
+are selected in the lottery (the ``OverridePhaseZero`` permission, which the
+lottery gives the winners), even after it closes on the module schedule.  The
+registration checklist tells students that they're entered in the lottery, or
+that they weren't selected; students who weren't selected don't see the later
+steps.
+
 Student Profile Editor (RegProfileModule)
 -----------------------------------------
 
@@ -114,7 +123,7 @@ Relevant settings include:
 * Tag 'allow_change_grade_level': By default, a student's graduation year is fixed after the first time they fill out their profile; this is intended to prevent students from lying about their age in order to get into certain classes. If this Tag is set, students may change their grade level at any time.
 * Tag 'student_grade_options': A JSON-encoded list of grade choices can be used to override the defaults (7 through 12 inclusive).
 * Tag 'student_medical_needs': If tag exists, students will see a text box where they can enter 'special medical needs'.
-* Tag 'show_studentrep_application': If tag exists, the student-rep application is shown as a part of the student profile. If it exists but is set to "no_expl", don't show the explanation textbox in the form.
+* Tag 'show_studentrep_application': Whether the student-rep application is shown as a part of the student profile, and if so, whether it includes the explanation textbox.
 * Tag 'show_student_tshirt_size_options': If tag exists, ask students about their choice of T-shirt size as part of the student profile
 * Tag 'show_student_vegetarianism_options': If tag exists, ask students about their dietary restrictions as part of the student profile
 * Tag 'show_student_graduation_years_not_grades': If tag exists, in the student profile, list graduation years rather than grade numbers
@@ -202,7 +211,7 @@ This is a module to allow students to fill out a global application for the prog
 Student Lunch Selection (StudentLunchSelection)
 -----------------------------------------------
 
-If you are using lunch constraints, some students may be confused by the requirement that they select a lunch period if they have both "morning" and "afternoon" classes.  To reduce confusion, this module forces students to choose a lunch period for each day before they proceed to the rest of student registration.  If they end up having a schedule that is not subject to the constraints, they will be allowed to manually remove the lunch period then.
+If you are using lunch constraints, some students may be confused by being told that they should select a lunch period if they have both "morning" and "afternoon" classes.  To reduce confusion, this module forces students to choose a lunch period for each day before they proceed to the rest of student registration.  They can remove the lunch period again later; if their schedule still calls for one, they will keep seeing the warning on their schedule, or be blocked from removing it if you have enabled "enforce" on the Lunch Constraints page.
 
 Add "Confirm Registration" link (StudentRegConfirm)
 ---------------------------------------------------
@@ -214,7 +223,7 @@ Core Student Reg (StudentRegCore)
 
 This module should be enabled if students will be registering using the Web site. It aggregates information and links to other other student modules that are enabled on the main registration page at http://[hostname]/learn/[program]/[instance]/studentreg. Settings affecting this module are:
 
-* Student module control field "Progress mode": Set to 1 to show registration steps as checkboxes, 2 to show registration steps as a progress bar, or 0 to not show them at all. 
+* Student module control field "Show checklist": Check the box to show the registration checklist (the registration steps, with a progress bar) on the main registration page and the registration step pages. Uncheck it to not show the checklist at all.
 * Student module control field 'Force show required modules': Check the box to show the student all required modules (e.g. profile editor, lunch/sibling information, etc.) before allowing them to proceed to the main registration page. If unchecked, the student can complete registration steps in any order but must finish all required steps before confirming their registration. 
 * Student module control fields 'Confirm button text,' 'Cancel button text,' and 'View button text': You may enter text here to customize the labels shown on these buttons at the bottom of the main registration page. 
 * Student module control field 'Cancel button dereg': If you check this box, students will be removed from all classes they registered for when they click the 'Cancel registration' button. 
@@ -229,18 +238,18 @@ This is a new mode of student registration which functions much like the lottery
 Admin Setup
 ~~~~~~~~~~~
 
-To set up Two-Phase Student Reg, the module should be enabled and sequenced after any modules that students should interact with before registering (ex. Medical form or Student Profile). You should not have this module in your program concurrently with LotteryStudentRegModule. The Two-Phase Student Reg module is currently set to be required, but is never marked as "completed" for students. This means that as long as the module is enabled, the Two Phase landing page (Fig. 1) will supersede the normal student reg landing page (the page with the checkboxes indicating steps completed).
+To set up Two-Phase Student Reg, the module should be enabled and sequenced after any modules that students should interact with before registering (ex. Medical form or Student Profile). You should not have this module in your program concurrently with LotteryStudentRegModule. The module is required, and while "Force show required modules" is on, the Two-Phase landing page (Fig. 1) supersedes the normal student reg landing page (the page with the registration checklist) from when the module opens until it closes; before it opens, students see a page saying when it opens. Students who have submitted their preferences stay on the landing page too, and can keep changing them until it closes. If the ``Student/Classes/Lottery`` deadline is closed on the deadlines page instead, the class lottery ends then, and students who didn't submit preferences can still confirm their registration.
+
+Set the module's open and close times on the module schedule to the class lottery's; they also set the ``Student/Classes/Lottery`` deadline. Closing that deadline on the deadlines page also ends the class lottery. Once the module closes, students land at the normal student reg landing page, so the module doesn't need to be disabled.
 
 .. figure:: images/fig1.png
    :width: 30 %
 
    Figure 1: Two-Phase Student Reg landing page
 
-Once the Two-Phase Student Reg portion of registration is complete for students, **the Two-Phase Student Reg module should be disabled**. This allows students to now land at the normal checkboxes landing page and make edits to their schedule.
-
 To control the number of priority slots listed in the rank classes interface, set the 'priority_limit' property of the Student Class Reg Module Info associated with the program. This can be edited through the admin panel by visiting /admin/modules/studentclassregmoduleinfo/ and selecting the Student Class Reg Module Info object associated with the program.
 
-*Future work: We'd like to change this to interact better with the checkboxpage, so steps that need to be revisited can be used during the Two-Phase stage of registration, and so that the module doesn't have the be disabled to land at the main student reg page.*
+*Future work: We'd like to let students revisit earlier steps during the Two-Phase stage of registration.*
 
 
 Student flow
@@ -248,7 +257,7 @@ Student flow
 
 While Two-Phase registration is enabled, students will see the following workflow:
 1. Interact with any module enabled before Two-Phase (Medical form, Student Profile, etc.)
-2. Land at the Two-Phase landing page (Fig. 1 above), which links directly to steps 1 and 2 of registration.
+2. Land at the Two-Phase landing page (Fig. 1 above), which links directly to steps 1 and 2 of registration. The registration checklist beside it lists the steps that open after the class lottery.
 3. Step 1 of registration: view the catalog, filter by catalog, and star interested classes (Fig. 2).
 *Note: Classes starred are saved as "Interested" in the back-end, and DO affect the outcome of the lottery.*
 
@@ -264,6 +273,8 @@ While Two-Phase registration is enabled, students will see the following workflo
 
    Figure 3: Step 2 of registration -- rank classes for each timeslot
 
+5. Step 3 of registration: submit their preferences ("Submit my preferences"), which emails them a summary. They stay on the landing page, where they can keep changing their preferences, until the class lottery closes.
+
 
 Views provided
 ~~~~~~~~~~~~~~
@@ -277,7 +288,7 @@ Views provided
 Student Surveys (SurveyModule)
 ------------------------------
 
-Include this module if you would like to use online surveys.  This module will cause your student survey to appear at /learn/[program]/[instance]/survey.  It is controlled by the "Survey" student deadline.  Make sure you have created a survey at /manage/[program]/[instance]/surveys. By default, only students that registered for a class ('classreg') are allowed to fill out the survey. This can be modified with the 'survey_student_filter' tag, which is a comma-separated list of groups of students as specified in the prog.students() dictionary (this will be more user-friendly in the future).
+Include this module if you would like to use online surveys.  This module will cause your student survey to appear at /learn/[program]/[instance]/survey.  It is controlled by the "Survey" student deadline.  Make sure you have created a survey at /manage/[program]/[instance]/surveys. By default, only students that registered for a class ('classreg') are allowed to fill out the survey. This can be modified with the 'survey_student_filter' tag, which lists the groups of students defined by the program's modules.
 
 Formstack Application Module
 ----------------------------
@@ -342,7 +353,7 @@ This module will prompt teachers to fill out their profile information before pr
 
 If you would like to remove a question, you can do so using the following tag:
 
-* teacherreg_hide_fields - A comma separated list of what fields (i.e. purchase_requests) you want to hide from teachers during teacher registration.
+* teacherreg_hide_fields - The fields (e.g. purchase_requests) you want to hide from teachers during teacher registration, selected from the fields that may be hidden.
 
 The questions shown on the teacher profile are configurable via the following tags:
 
@@ -357,7 +368,7 @@ The questions shown on the teacher profile are configurable via the following ta
 Teacher Surveys (SurveyModule)
 ------------------------------
 
-This module will cause your teacher survey to appear at /learn/[program]/[instance]/survey.  It is controlled by the "Survey" teacher deadline.  Make sure you have created a survey at /manage/[program]/[instance]/surveys. By default, only teachers that submitted a class ('class_submitted') are allowed to fill out the survey. This can be modified with the 'survey_teacher_filter' tag, which is a comma-separated list of groups of students as specified in the prog.students() dictionary (this will be more user-friendly in the future)
+This module will cause your teacher survey to appear at /learn/[program]/[instance]/survey.  It is controlled by the "Survey" teacher deadline.  Make sure you have created a survey at /manage/[program]/[instance]/surveys. By default, only teachers that submitted a class ('class_submitted') are allowed to fill out the survey. This can be modified with the 'survey_teacher_filter' tag, which lists the groups of teachers defined by the program's modules
 
 Teacher Acknowledgement (TeacherAcknowledgementModule)
 ------------------------------------------------------
@@ -379,7 +390,7 @@ This module allows teachers to register and view classes.  They can upload files
 The class creation/editing form requires that you have set up time slots for the program (see ResourceModule) in order to establish the possible lengths of classes.  It can be customized using the following Tags:
 
 * teacherreg_difficulty_label - This controls the name of the 'Difficulty' field on the class creation/editing form.
-* teacherreg_difficulty_choices - This controls the choices of the 'Difficulty' field on the class creation/editing form.  This should be a JSON-formatted list of 2-element lists.  Example: '[[1, "Easy"], [2, "Medium"], [3, "Hard"], [4, "David Roe"]]'. The left items in the pair will appear in the course catalog and the right items will appear to teachers as they're choosing a difficulty for their class.
+* teacherreg_difficulty_choices - This controls the choices of the 'Difficulty' field on the class creation/editing form.  This should be a JSON-formatted list of [rating, description] pairs, each with a different rating.  Example: '[[1, "Easy"], [2, "Medium"], [3, "Hard"], [4, "David Roe"]]'. The ratings appear in the course catalog, with their descriptions, and the descriptions appear to teachers as they're choosing a difficulty for their class.  By default, the ratings are ``*`` to ``****``, described as "Should be understandable to everyone in the class.", "Should not be too difficult for most students.", "Will move quickly and will have many difficult parts." and "You should not expect to be able to understand most of this class."
 
 Teacher Training and Interview Signups (TeacherEventsModule)
 ------------------------------------------------------------
@@ -525,7 +536,7 @@ Instructions for using the scheduler:
 - When no class is selected, the pane in the upper right corner displays scheduling errors.
 - Hovering over a room cell or a class section gives you a tooltip with info about the classes.
 - The lower right pane is the directory. You can search using the search bar at the top and select how you want to search with the radio buttons. You can move to the filters tab of the directory and set bounds on different parameters such as capacity and length.
-- To set a comment on a class's scheduling, select it and click on "Set Comment" in the upper right pane. A dialog for entering a comment will appear.
+- To set a comment on a class's scheduling, select it and click on "Set Comment" in the upper right pane. A dialog for entering a comment (up to 256 characters) will appear.
 - To lock a class, follow the instructions to set a comment, and check the "Lock" box in the comment dialog. A red border will appear around it in the schedule or directory, and no one will be able to move it without unlocking it first. To unlock a class, select it and then click on "Edit Comment or Unlock". Any admin can lock or unlock any class.
 
 Keyboard shortcuts:
@@ -559,12 +570,17 @@ category, or any combination thereof.  It can be reached by clicking on "Search
 for Classes" under the complete module list on the program management main
 page.
 
+From the search results, the "Add Flag to All" button adds a flag to every
+class matching the search. It can also create an auto-flag rule, which adds
+the flag to any class that matches the search whenever that class is saved in
+the future. Either or both options can be chosen.
+
 Communications Panel for Admin (CommModule)
 -------------------------------------------
 
 This module allows you to use the website to send email to participants in your programs.  You first select the list of recipients and then enter the message title and text.  There are many options for selecting recipients, either a basic list (single criteria) and combination list (multiple criteria combined with Boolean logic).  Be aware that for technical reasons, combination lists often do not contain the set of users you are expecting (this will be addressed in a future release).  Please check that the number of recipients look reasonable before sending an email.  You can use the "recipient checklist" feature to see specific users.
 
-The text box for the body of the message includes a rich text editor that includes most common word-processing functions available in Microsoft Word or Google Docs, including font styles (bold, strikethrough, underline, and italics), indentation, lists, font families, headings, colors, alignment, tables, and symbols. The editor supports the pasting of rich text from various sources (including Microsoft Word), and images can be included from external sources or the filebrowser via URL (direct upload may be supported in a future release). The template tags are now located in a dropdown menu with the ``{{}}`` label. Admins can click the </> button to use a source code editor and write HTML code as before. All comm panel emails are now HTML, so including ``<html>`` tags are no longer necessary. We will address the spam filter implications of this in a future release.
+The text box for the body of the message includes a rich text editor that includes most common word-processing functions available in Microsoft Word or Google Docs, including font styles (bold, strikethrough, underline, and italics), indentation, lists, font families, headings, colors, alignment, tables, and symbols. The editor supports the pasting of rich text from various sources (including Microsoft Word), and images can be uploaded with the image button in the toolbar or included from external sources via URL. Images pasted directly into the editor are uploaded automatically. The template tags are now located in a dropdown menu with the ``{{}}`` label. Admins can click the </> button to use a source code editor and write HTML code as before. All comm panel emails are now HTML, so including ``<html>`` tags are no longer necessary. We will address the spam filter implications of this in a future release.
 
 Cybersource Credit Card Module
 ------------------------------
@@ -673,13 +689,7 @@ During and after scheduling a program, you should periodically visit this page
 to see if you made any mistakes.  It may take a few minutes to run, but you
 will see a summary of common issues such as teachers that have to travel
 between adjacent timeslots and classes that aren't assigned the resources they
-need.
-
-For larger chapters the page may take a long time to load.  More improvements
-are in the works, but for now, the page
-<site>.learningu.org/manage/<program>/<instance>/scheduling_check_list
-will display a list of links to display the checks individually; most will load
-much more quickly than the entire page.
+need. Note that for larger chapters the page may take a long time to load.
 
 Survey Management (SurveyManagement)
 ------------------------------------
@@ -760,9 +770,9 @@ It is useful to have a record of which students attended your program, e.g. by s
 Show open classes at registration (OnSiteClassList)
 ---------------------------------------------------
 
-This module creates a view which shows a scrolling list, suitable for projection on a large screen at your program.  The list shows non-full classes sorted by time slot, with an emphasis on those beginning in the next hour.  Students can also view this list if they have a computer or mobile device with Internet access.
+This module creates a view which shows a scrolling list, suitable for projection on a large screen at your program.  The list shows non-full classes sorted by time slot, with an emphasis on those beginning in the next hour.  Classes that fill up while the list is scrolling are crossed out until the list next reloads.  Students can also view this list if they have a computer or mobile device with Internet access.
 
-This module is very useful because it includes the class changes grid (classchange_grid), which is now the preferred way to handle students' class change requests during a program.  The class change grid is a compact display of all classes with color codes indicating how much (predicted and actual) space there is in each.  You can find a student to highlight their selections, and check boxes to change them.  Performance may be an issue with slow laptops/browsers and large programs.
+This module is very useful because it includes the class changes grid (classchange_grid), which is now the preferred way to handle students' class change requests during a program.  The class change grid is a compact display of all classes with color codes indicating how much (predicted and actual) space there is in each.  You can find a student to highlight their selections, and check boxes to change them.  The grid automatically refreshes its data every 30 seconds by default; this can be changed with the ``onsite_classchange_grid_refresh`` Tag (in seconds, minimum 10).  Performance may be an issue with slow laptops/browsers and large programs.
 
 Onsite Scheduling for students (OnsiteClassSchedule)
 ----------------------------------------------------
