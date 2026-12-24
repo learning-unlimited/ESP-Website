@@ -374,6 +374,62 @@ class TestUserSearchController(ProgramFrameworkTest):
         self.assertIn(regular_teacher, results)
         self.assertIn(emaillist_user, results)
 
+    def test_combo_all_emaillist_base_and_all_teacher(self):
+        """all_emaillist as Step 1 base list with AND all_Teacher excludes regular teachers."""
+        regular_teacher = ESPUser.objects.create_user(
+            username='rt_base_1796', email='rtbase1796@example.com', password='password')
+        regular_teacher.makeRole('Teacher')
+
+        post_data = self._get_combination_post_data('emaillist', 'all_emaillist')
+        post_data['checkbox_and_all_Teacher'] = '1'
+
+        results_empty = list(ESPUser.objects.filter(
+            self.controller.query_from_postdata(self.program, post_data)))
+        self.assertEqual(results_empty, [])
+
+        ml_teacher = ESPUser.objects.create_user(
+            username='mlt_base_1796', email='mltbase1796@example.com', password='password')
+        ml_teacher.makeRole('Teacher')
+        ESPUser.objects.filter(pk=ml_teacher.pk).update(password='emailuser')
+
+        results = list(ESPUser.objects.filter(
+            self.controller.query_from_postdata(self.program, post_data)))
+        self.assertEqual(results, [ml_teacher])
+        self.assertNotIn(regular_teacher, results)
+
+    def test_combo_pickle_does_not_evaluate_embedded_queryset(self):
+        """PersistentQueryFilter.create_from_Q pickles unevaluated queries and preserves deduplication."""
+        import pickle
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from esp.users.models import PersistentQueryFilter
+
+        teacher = ESPUser.objects.create_user(
+            username='pqf_t_1796', email='pqft1796@example.com', password='password')
+        teacher.makeRole('Teacher')
+        volunteer = ESPUser.objects.create_user(
+            username='pqf_v_1796', email='pqfv1796@example.com', password='password')
+        volunteer.makeRole('Volunteer')
+        both = ESPUser.objects.create_user(
+            username='pqf_tv_1796', email='pqftv1796@example.com', password='password')
+        both.makeRole('Teacher')
+        both.makeRole('Volunteer')
+
+        post_data = self._get_combination_post_data('Teacher', 'all_Teacher')
+        post_data['checkbox_or_all_Volunteer'] = '1'
+
+        query = self.controller.query_from_postdata(self.program, post_data)
+        with CaptureQueriesContext(connection) as pickle_queries:
+            pickle.dumps(query)
+        self.assertEqual(len(pickle_queries), 0)
+
+        pqf = PersistentQueryFilter.create_from_Q(ESPUser, query)
+        results = list(pqf.getList(ESPUser))
+        self.assertIn(teacher, results)
+        self.assertIn(volunteer, results)
+        self.assertEqual(results.count(both), 1)
+        self.assertEqual(len(results), len({u.pk for u in results}))
+
     def test_list_selector_renders_all_combo_rows_and_separators(self):
         """list_selector.html renders all_<Type> checkboxes in Step 2 with one separator per category."""
         from django.template.loader import render_to_string

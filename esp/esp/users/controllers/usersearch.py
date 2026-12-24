@@ -319,10 +319,13 @@ class UserSearchController(object):
         elif 'combo_base_list' in data:
             #   Get an initial query from the supplied base list
             recipient_type, list_name = data['combo_base_list'].split(':')
-            if list_name.startswith('all'):
+            if list_name == 'all_emaillist':
+                q_program = Q(password='emailuser')
+            elif list_name.startswith('all'):
                 if recipient_type in ESPUser.getTypes():
                     base_q = ESPUser.getAllOfType(recipient_type, True)
-                    q_program = Q(pk__in=ESPUser.objects.filter(base_q).values_list('pk', flat=True).distinct())
+                    pk_subquery = ESPUser.objects.filter(base_q).values_list('pk', flat=True).distinct().query
+                    q_program = Q(pk__in=pk_subquery)
                 else:
                     q_program = Q()
             else:
@@ -341,22 +344,22 @@ class UserSearchController(object):
             for and_list_name in and_keys:
                 qobject = get_list_qobject(and_list_name)
                 if qobject is not None:
-                    subquery_qs = ESPUser.objects.filter(qobject).values_list('pk', flat=True).distinct()
+                    pk_subquery = ESPUser.objects.filter(qobject).values_list('pk', flat=True).distinct().query
 
                     if and_list_name in not_keys:
-                        q_program = q_program & ~Q(pk__in=subquery_qs)
+                        q_program = q_program & ~Q(pk__in=pk_subquery)
                     else:
-                        q_program = q_program & Q(pk__in=subquery_qs)
+                        q_program = q_program & Q(pk__in=pk_subquery)
 
             for or_list_name in or_keys:
                 qobject = get_list_qobject(or_list_name)
                 if qobject is not None:
-                    subquery_qs = ESPUser.objects.filter(qobject).values_list('pk', flat=True).distinct()
+                    pk_subquery = ESPUser.objects.filter(qobject).values_list('pk', flat=True).distinct().query
 
                     if or_list_name not in not_keys:
-                        q_program = q_program | Q(pk__in=subquery_qs)
+                        q_program = q_program | Q(pk__in=pk_subquery)
                     else:
-                        q_program = q_program | ~Q(pk__in=subquery_qs)
+                        q_program = q_program | ~Q(pk__in=pk_subquery)
 
             #   Get the user-specific part of the query (e.g. ID, name, school)
             q_extra = self.query_from_criteria('any', data, program)
