@@ -34,6 +34,8 @@ from esp.tagdict.validators import (
     get_valid_field_names_for_tag,
     validate_hide_fields_value,
 )
+from esp.program.modules.forms.admincore import StudentRegSettingsForm, TeacherRegSettingsForm
+from esp.program.modules.program_settings import ClassRegModuleInfo, StudentClassRegModuleInfo
 from esp.program.tests import ProgramFrameworkTest
 from esp.users.models import AnonymousESPUser, Permission
 
@@ -471,6 +473,19 @@ class TagAccessRecordingTest(ProgramFrameworkTest):
         self.assertEqual(self.request._active_program_tag_keys, {"test"})
         self.assertEqual(self.request._active_global_tag_keys, {"test"})
 
+    def test_registration_setting_reads_are_recorded(self):
+        """Including reads by the model's own methods."""
+        crmi = ClassRegModuleInfo.objects.get(program=self.program)
+        self.request._active_registration_settings.clear()
+        crmi.getClassSizes()
+        reads = self.request._active_registration_settings
+        self.assertIn((ClassRegModuleInfo, self.program.id, 'class_max_size'), reads)
+        self.assertNotIn((ClassRegModuleInfo, self.program.id, 'ask_for_room'), reads)
+
+    def test_registration_settings_can_be_read_without_a_request(self):
+        clear_current_request()
+        self.assertIsNotNone(ClassRegModuleInfo.objects.get(program=self.program).ask_for_room)
+
 
 class SettingsUsedTest(ProgramFrameworkTest):
     """Tests for which settings the banner lists, and where they link to."""
@@ -479,13 +494,14 @@ class SettingsUsedTest(ProgramFrameworkTest):
         super().setUp()
         Tag.objects.filter(key__in=["test", "test_bool"]).delete()
 
-    def _groups(self, program_keys=(), global_keys=(), user=None, program=True):
+    def _groups(self, program_keys=(), global_keys=(), reads=(), user=None, program=True):
         request = RequestFactory().get('/')
         request.user = user or self.admins[0]
         if program:
             request.program = self.program
         request._active_program_tag_keys = set(program_keys)
         request._active_global_tag_keys = set(global_keys)
+        request._active_registration_settings = set(reads)
         return get_settings_used(request)
 
     def _keys(self, *args, **kwargs):
@@ -532,6 +548,32 @@ class SettingsUsedTest(ProgramFrameworkTest):
         self.assertEqual(self._keys(user=AnonymousESPUser(), **keys), [])
         self.assertEqual(self._keys(user=self._program_admin(), **keys), ["test"])
 
+    def test_registration_settings(self):
+        ClassRegModuleInfo.objects.filter(program=self.program).update(ask_for_room=False, set_prereqs=True)
+        [group] = self._groups(reads=[(ClassRegModuleInfo, self.program.id, name)
+                                      for name in ('set_prereqs', 'ask_for_room', 'program', 'getClassSizes')])
+        self.assertEqual(group['url'], '/manage/%s/settings/crmi' % self.program.url)
+        self.assertEqual([(s['anchor'], s['customized']) for s in group['settings']],
+                         [('setting-crmi-ask_for_room', 'program'), ('setting-crmi-set_prereqs', None)])
+
+    def test_unchanged_registration_settings_are_not_customized(self):
+        for model, form in ((ClassRegModuleInfo, TeacherRegSettingsForm), (StudentClassRegModuleInfo, StudentRegSettingsForm)):
+            model.objects.filter(program=self.program).delete()
+            model.objects.create(program=self.program)
+            names = [name for _, options in form.Meta.fieldsets for name in options['fields']]
+            [group] = self._groups(reads=[(model, self.program.id, name) for name in names])
+            self.assertEqual(len(group['settings']), len(names))
+            self.assertEqual([s['key'] for s in group['settings'] if s['customized']], [])
+
+    def test_registration_settings_of_other_programs_are_excluded(self):
+        self.assertEqual(self._keys(reads=[(ClassRegModuleInfo, self.program.id + 1, 'ask_for_room')]), [])
+
+    def test_registration_settings_need_a_program_admin(self):
+        reads = [(ClassRegModuleInfo, self.program.id, 'ask_for_room')]
+        self.assertEqual(self._keys(reads=reads, user=self.students[0]), [])
+        self.assertEqual(self._keys(reads=reads, program=False), [])
+        self.assertEqual(self._keys(reads=reads, user=self._program_admin()), ['ask_for_room'])
+
 
 class SettingsBannerMiddlewareTest(TestCase):
     """Tests for which responses get the banner."""
@@ -555,7 +597,7 @@ class SettingsBannerMiddlewareTest(TestCase):
         return response
 
     GROUPS = [{'legend': 'Section', 'url': '/manage/tags/manage', 'program': None,
-               'settings': [{'key': 'test', 'label': 'Test', 'help_text': '<b>Help</b> "me"', 'customized': None}]}]
+               'settings': [{'key': 'test', 'anchor': 'setting-test', 'label': 'Test', 'help_text': '<b>Help</b> "me"', 'customized': None}]}]
 
     def test_banner_replaces_placeholder(self):
         response = self._response()
@@ -619,7 +661,7 @@ class SettingsBannerPageTest(ProgramFrameworkTest):
         self.assertContains(response, 'id="settings-banner"', count=1)
         self.assertContains(response, url + 'teacherreg_label_title"')
         self.assertContains(response, url + 'teacherreg_hide_fields"')
-        self.assertContains(response, '(1 customized)')
+        self.assertContains(response, 'href="/manage/%s/settings/crmi#setting-crmi-ask_for_room"' % self.program.url)
 
     def test_page_outside_a_program(self):
         response = self.client.get('/myesp/profile')
@@ -636,6 +678,13 @@ class SettingsBannerPageTest(ProgramFrameworkTest):
         self.assertIn('public', response['Cache-Control'])
         self.assertNotIn('Vary', response)
         self.assertNotContains(response, 'id="settings-banner"')
+
+    def test_program_settings_page(self):
+        """This reads every registration setting, so it has no banner, but has what it links to."""
+        response = self.client.get('/manage/%s/settings/crmi' % self.program.url)
+        self.assertNotContains(response, 'id="settings-banner"')
+        for section in ('crmi', 'scrmi'):
+            self.assertContains(response, 'id="setting-%s-show_checklist"' % section, count=1)
 
     def test_hidden_from_non_admins(self):
         self.login(self.teachers[0])

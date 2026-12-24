@@ -296,6 +296,9 @@ class AdminCore(ProgramModuleObj, CoreModule):
                             ("Registration Receipts", "receipts", forms['receipts'])
                            ]
 
+        # This page reads every registration setting
+        context['hide_settings_banner'] = True
+
         return render_to_response(self.baseDir()+'settings.html', request, context)
 
     @aux_call

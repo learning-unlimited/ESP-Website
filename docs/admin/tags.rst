@@ -40,8 +40,9 @@ Finding the Settings for a Page
 ===============================
 
 When you are logged in as an admin, a "Want to change this page or form?"
-banner appears at the top of most pages that use any of these settings.  Click
-it to list the settings, each with a link to where you can change it.  Settings
+banner appears at the top of most pages that use any of these settings, or the
+teacher and student registration settings on the program settings page.  Click it
+to list the settings, each with a link to where you can change it.  Settings
 that you have already customized are labeled.
 
 The list may not include every setting that affects the page, and the banner is

@@ -11,7 +11,7 @@ Lists the settings used by a page, for admins. Added by esp/middleware/settingsb
       <ul class="mb-0" style="columns: 18rem;">
         {% for setting in group.settings %}
         <li>
-          <a href="{{ group.url }}#setting-{{ setting.key }}" title="{{ setting.help_text|striptags }}">{{ setting.label }}</a>
+          <a href="{{ group.url }}#{{ setting.anchor }}" title="{{ setting.help_text|striptags }}">{{ setting.label }}</a>
           {% if setting.customized %}<span class="badge text-bg-secondary">{% if group.program and setting.customized == "global" %}customized for all programs{% else %}customized{% endif %}</span>{% endif %}
         </li>
         {% endfor %}

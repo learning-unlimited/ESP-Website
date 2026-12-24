@@ -40,6 +40,7 @@ from django.core.validators import RegexValidator, validate_comma_separated_inte
 from django.db import models, transaction
 
 from esp.db.fields import AjaxForeignKey
+from esp.middleware.threadlocalrequest import get_current_request
 from esp.program.models import Program, RegistrationType, ClassSection
 from esp.users.models import ESPUser
 
@@ -62,7 +63,20 @@ class DBReceipt(models.Model):
     def __str__(self):
         return f'Registration ({self.action}) receipt for {self.program}'
 
-class StudentClassRegModuleInfo(models.Model):
+class RecordReadsMixin:
+    """
+    Records which of the model's attributes each request reads, so that the
+    settings banner can list the settings the page uses.
+    """
+    def __getattribute__(self, name):
+        value = super().__getattribute__(name)
+        if not name.startswith('_'):
+            reads = getattr(get_current_request(), '_active_registration_settings', None)
+            if reads is not None:
+                reads.add((type(self), self.__dict__.get('program_id'), name))
+        return value
+
+class StudentClassRegModuleInfo(RecordReadsMixin, models.Model):
     """ Define what happens when students add classes to their schedule at registration. """
 
     program = models.OneToOneField(Program, on_delete=models.CASCADE)
@@ -143,7 +157,7 @@ class StudentClassRegModuleInfo(models.Model):
     def __str__(self):
         return 'Student Class Reg Ext. for %s' % str(self.module)
 
-class ClassRegModuleInfo(models.Model):
+class ClassRegModuleInfo(RecordReadsMixin, models.Model):
     program = models.OneToOneField(Program, on_delete=models.CASCADE)
 
     allow_coteach        = models.BooleanField(blank=True, default=True, help_text='Check this box to allow teachers to specify co-teachers.')
