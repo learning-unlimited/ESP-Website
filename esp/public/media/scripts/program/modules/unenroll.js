@@ -119,6 +119,158 @@ function update_checkboxes(event) {
     });
 }
 
+function parse_positive_int(raw) {
+    if (typeof raw !== 'string') {
+        raw = String(raw || '');
+    }
+    raw = raw.trim();
+    if (!/^\d+$/.test(raw)) {
+        return null;
+    }
+    var value = parseInt(raw, 10);
+    return value >= 1 ? value : null;
+}
+
+function format_remaining(ms) {
+    var totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+    var mins = Math.floor(totalSeconds / 60);
+    var secs = totalSeconds % 60;
+    return mins + ':' + (secs < 10 ? '0' : '') + secs;
+}
+
+function get_autopilot_csrf_token() {
+    var token = $j('#auto-unenroll-controls input[name=csrfmiddlewaretoken]').val();
+    if (!token && typeof csrf_token === 'function') {
+        token = csrf_token();
+    }
+    return token || '';
+}
+
+function setup_autopilot(ctx) {
+    if ($j('#auto-unenroll-controls').length === 0) {
+        return;
+    }
+    var state = {
+        running: false,
+        inFlight: false,
+        tickTimer: null,
+        countdownTimer: null,
+        endTime: null,
+        totalRegs: 0,
+        totalStudents: 0
+    };
+
+    function showError(msg) {
+        if (msg) {
+            $j('#autopilot-error').text(msg).show();
+        } else {
+            $j('#autopilot-error').hide().text('');
+        }
+    }
+
+    function setStateLabel(label) {
+        $j('#autopilot-state').text(label);
+    }
+
+    function stopAutopilot(label, errMsg) {
+        state.running = false;
+        if (state.tickTimer !== null) {
+            clearInterval(state.tickTimer);
+            state.tickTimer = null;
+        }
+        if (state.countdownTimer !== null) {
+            clearInterval(state.countdownTimer);
+            state.countdownTimer = null;
+        }
+        state.endTime = null;
+        $j('#autopilot-start').prop('disabled', false);
+        $j('#autopilot-stop').prop('disabled', true);
+        $j('#autopilot-interval, #autopilot-duration').prop('disabled', false);
+        $j('#autopilot-remaining').text('--');
+        setStateLabel(label || 'Stopped');
+        if (errMsg) {
+            showError(errMsg);
+        }
+    }
+
+    function updateCountdown() {
+        if (!state.running || state.endTime === null) {
+            return;
+        }
+        var remaining = state.endTime - Date.now();
+        if (remaining <= 0) {
+            stopAutopilot('Completed');
+            return;
+        }
+        $j('#autopilot-remaining').text(format_remaining(remaining));
+    }
+
+    function runTick() {
+        if (!state.running || state.inFlight) {
+            return;
+        }
+        if (state.endTime !== null && Date.now() >= state.endTime) {
+            stopAutopilot('Completed');
+            return;
+        }
+        state.inFlight = true;
+        var token = get_autopilot_csrf_token();
+        $j.ajax({
+            url: program_base_url + 'auto_unenroll',
+            method: 'POST',
+            dataType: 'json',
+            headers: token ? { 'X-CSRFToken': token } : {},
+            data: token ? { csrfmiddlewaretoken: token } : {}
+        }).done(function (data) {
+            if (!data || data.status !== 'ok') {
+                stopAutopilot('Error', 'Auto-unenroll returned an unexpected response.');
+                return;
+            }
+            var regs = parseInt(data.unenrolled_registrations, 10) || 0;
+            var students = parseInt(data.unenrolled_students, 10) || 0;
+            state.totalRegs += regs;
+            state.totalStudents += students;
+            $j('#autopilot-last-run').text(new Date(data.timestamp).toLocaleTimeString());
+            $j('#autopilot-count').text(
+                state.totalRegs + ' registrations (' + state.totalStudents + ' students)');
+            fetch_status.call(ctx);
+        }).fail(function () {
+            stopAutopilot('Error', 'Auto-unenroll request failed. Autopilot has been stopped.');
+        }).always(function () {
+            state.inFlight = false;
+        });
+    }
+
+    $j('#autopilot-start').click(function () {
+        var intervalMin = parse_positive_int($j('#autopilot-interval').val());
+        var durationMin = parse_positive_int($j('#autopilot-duration').val());
+        if (intervalMin === null || durationMin === null) {
+            showError('Interval and duration must be positive whole numbers (minutes).');
+            return;
+        }
+        showError('');
+        state.running = true;
+        state.totalRegs = 0;
+        state.totalStudents = 0;
+        state.endTime = Date.now() + durationMin * 60 * 1000;
+        $j('#autopilot-count').text('0 registrations (0 students)');
+        $j('#autopilot-start').prop('disabled', true);
+        $j('#autopilot-stop').prop('disabled', false);
+        $j('#autopilot-interval, #autopilot-duration').prop('disabled', true);
+        setStateLabel('Running');
+        updateCountdown();
+        state.countdownTimer = setInterval(updateCountdown, 1000);
+        state.tickTimer = setInterval(runTick, intervalMin * 60 * 1000);
+        runTick();
+    });
+
+    $j('#autopilot-stop').click(function () {
+        stopAutopilot('Stopped');
+    });
+}
+
 $j(document).ready(function () {
-    setup.call({});
+    var ctx = {};
+    setup.call(ctx);
+    setup_autopilot(ctx);
 });
