@@ -24,7 +24,9 @@ def repair_answers(apps, schema_editor):
         value_type=migration_0005.LEGACY_TYPE, value__endswith='.')
     for answer in stripped.iterator():
         value = migration_0005.unpickle_legacy(answer.value)
-        if isinstance(value, list):
+        # A pickled answer always had two or more checked boxes (one was saved as
+        # plain text), so a shorter list is a label that happens to parse as one
+        if migration_0005.is_list_of_strings(value) and len(value) >= 2:
             answer.value_type = migration_0005.LIST_TYPE
             answer.value = json.dumps(value)
             answer.save(update_fields=['value', 'value_type'])

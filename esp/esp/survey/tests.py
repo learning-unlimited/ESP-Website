@@ -387,6 +387,28 @@ class AnswerMigrationTest(TestCase):
         self.assertAnswer(not_a_pickle, '+not a pickle', 'str')
         self.assertAnswer(no_code, "+cos\nsystem\n(S'true'\ntR.", 'str')
 
+    def test_0005_decodes_each_byte_string_on_its_own(self):
+        # Python 2 byte strings: UTF-8 "\u00e9" and Latin-1 "\u00fc" in one list
+        mixed = self.make_answer("+(lp0\nS'\\xc3\\xa9'\np1\naS'\\xfc'\np2\na.")
+        self.run_migration('0005_answer_migration', 'migrate_answers')
+        self.assertAnswer(mixed, ['\u00e9', '\u00fc'], "<class 'list'>")
+
+    def test_0005_leaves_lists_that_are_not_lists_of_strings(self):
+        numbers = self.make_answer('+(lp0\nI1\naI2\na.')
+        # A list that contains itself can't be saved as JSON
+        circular = self.make_answer('+(lp0\ng0\na.')
+        self.run_migration('0005_answer_migration', 'migrate_answers')
+        self.assertAnswer(numbers, '+(lp0\nI1\naI2\na.', 'str')
+        self.assertAnswer(circular, '+(lp0\ng0\na.', 'str')
+
+    def test_0006_leaves_lists_shorter_than_two(self):
+        # One checked box was saved as plain text, so these are labels
+        empty = self.make_answer('(l.', question=self.checkbox_question)
+        single = self.make_answer('(lp0\nVOnly\np1\na.', question=self.checkbox_question)
+        self.run_migration('0006_repair_pickled_answers', 'repair_answers')
+        self.assertAnswer(empty, '(l.', 'str')
+        self.assertAnswer(single, '(lp0\nVOnly\np1\na.', 'str')
+
     def test_0006_repairs_answers_the_old_0005_left_as_pickles(self):
         stripped = self.make_answer(self.PY2_UNICODE_LIST, question=self.checkbox_question)
         single = self.make_answer('Option B', question=self.checkbox_question)
