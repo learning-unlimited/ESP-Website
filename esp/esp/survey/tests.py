@@ -1152,3 +1152,21 @@ class SurveyOutputEscapingTest(TestCase):
         self.assertIn('(Q&A) show', eps)
         self.assertIn('(back\\\\slash) show', eps)
         self.assertTrue(eps.lstrip().startswith('%!PS'))
+
+    def test_histogram_image_name_changes_with_template(self):
+        from io import BytesIO
+        from esp.survey.templatetags import survey as survey_tags
+        real_open = survey_tags.open
+
+        def edited_template_open(path, mode='r', *args, **kwargs):
+            if path.endswith('histogram_base.eps') and mode == 'rb':
+                with real_open(path, mode) as template_handle:
+                    return BytesIO(template_handle.read() + b'% edited\n')
+            return real_open(path, mode, *args, **kwargs)
+        with patch('esp.survey.templatetags.survey.subprocess.call'):
+            before = survey_tags.histogram(['Yes', 'No'], 'format=html')
+            with patch('esp.survey.templatetags.survey.open', edited_template_open):
+                after = survey_tags.histogram(['Yes', 'No'], 'format=html')
+            again = survey_tags.histogram(['Yes', 'No'], 'format=html')
+        self.assertNotEqual(before, after)
+        self.assertEqual(before, again)
