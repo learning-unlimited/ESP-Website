@@ -36,6 +36,18 @@ certain situations and are left off the page otherwise — for example the
 Fruitsalad theme's options, which appear only while that theme is in use.
 Their stored values are left untouched while they are hidden.
 
+Finding the Settings for a Page
+===============================
+
+When you are logged in as an admin, a "Want to change this page or form?"
+banner appears at the top of most pages that use any of these settings.  Click
+it to list the settings, each with a link to where you can change it.  Settings
+that you have already customized are labeled.
+
+The list may not include every setting that affects the page, and the banner is
+not shown on pages that are cached for all visitors, such as the home page,
+editable text pages and the open catalog.
+
 How to Set a Tag
 ================
 

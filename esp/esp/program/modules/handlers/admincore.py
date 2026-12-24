@@ -319,6 +319,8 @@ class AdminCore(ProgramModuleObj, CoreModule):
         context['form'] = form
         context['categories'] = form.categories
         context['open_section'] = extra
+        # This page reads every tag
+        context['hide_settings_banner'] = True
 
         return render_to_response(self.baseDir()+'tags.html', request, context)
 
