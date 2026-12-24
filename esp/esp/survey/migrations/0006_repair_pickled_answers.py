@@ -21,8 +21,12 @@ def repair_answers(apps, schema_editor):
     # parse as a pickle is left alone.
     stripped = Answer.objects.filter(
         Q(question__question_type__name__iexact='checkboxes') | Q(question__question_type__name__iexact='favorite class'),
-        value_type=migration_0005.LEGACY_TYPE, value__endswith='.')
+        value_type=migration_0005.LEGACY_TYPE, value__endswith='.').select_related('question')
     for answer in stripped.iterator():
+        # One checked box was saved as its label, so an answer that is exactly one
+        # of the question's options is a label even if it parses as a pickle
+        if answer.value in answer.question._param_values.strip().split('|'):
+            continue
         value = migration_0005.unpickle_legacy(answer.value)
         # A pickled answer always had two or more checked boxes (one was saved as
         # plain text), so a shorter list is a label that happens to parse as one

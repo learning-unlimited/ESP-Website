@@ -409,6 +409,15 @@ class AnswerMigrationTest(TestCase):
         self.assertAnswer(empty, '(l.', 'str')
         self.assertAnswer(single, '(lp0\nVOnly\np1\na.', 'str')
 
+    def test_0006_leaves_option_labels_that_parse_as_pickles(self):
+        # A printable label that decodes to a list of two strings
+        label = "](U " + "a" * 32 + "q!h!e."
+        self.checkbox_question._param_values = 'Option A|' + label
+        self.checkbox_question.save()
+        answer = self.make_answer(label, question=self.checkbox_question)
+        self.run_migration('0006_repair_pickled_answers', 'repair_answers')
+        self.assertAnswer(answer, label, 'str')
+
     def test_0006_repairs_answers_the_old_0005_left_as_pickles(self):
         stripped = self.make_answer(self.PY2_UNICODE_LIST, question=self.checkbox_question)
         single = self.make_answer('Option B', question=self.checkbox_question)
