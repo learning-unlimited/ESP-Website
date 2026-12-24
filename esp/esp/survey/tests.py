@@ -1109,3 +1109,46 @@ class TeacherSurveyReviewAccessTest(ProgramFrameworkTest):
     def test_admin_can_view_any_class(self):
         response = self.get(self.admins[0], {'classsection_id': self.other_sec.id})
         self.assertContains(response, 'OTHER TEACHER FEEDBACK')
+
+
+class SurveyOutputEscapingTest(TestCase):
+    """Survey answers are written into spreadsheets and PostScript as text."""
+
+    def setUp(self):
+        super().setUp()
+        _setup_roles()
+        self.program = Program.objects.create(grade_min=7, grade_max=12)
+        self.survey = Survey.objects.create(name='A Survey', program=self.program, category='learn')
+        question_type = QuestionType.objects.create(name='Free', _param_names='')
+        self.question = Question.objects.create(
+            survey=self.survey, name='=HYPERLINK("x")', question_type=question_type, _param_values='', seq=1)
+        response = SurveyResponse.objects.create(survey=self.survey)
+        Answer.objects.create(survey_response=response, question=self.question,
+                              value='=1+1', value_type="<class 'str'>")
+
+    def test_xlsx_export_keeps_answers_starting_with_equals_as_text(self):
+        import openpyxl
+        from io import BytesIO
+        from esp.survey.views import dump_survey_xlsx
+        request = RequestFactory().get('/')
+        response = dump_survey_xlsx(None, self.program, [self.survey], request, 'manage')
+        ws = openpyxl.load_workbook(BytesIO(response.content)).worksheets[0]
+        for cell in (ws.cell(row=1, column=3), ws.cell(row=2, column=3)):
+            self.assertEqual(cell.data_type, 's')
+        self.assertEqual(ws.cell(row=1, column=3).value, '=HYPERLINK("x")')
+        self.assertEqual(ws.cell(row=2, column=3).value, '=1+1')
+
+    def test_histogram_escapes_labels_for_postscript(self):
+        from esp.survey.templatetags.survey import histogram
+        written = {}
+
+        def fake_gs(args):
+            with open(args[-1]) as eps:
+                written['eps'] = eps.read()
+        with patch('esp.survey.templatetags.survey.subprocess.call', fake_gs):
+            histogram([') 0 0 moveto (', 'Q&A', 'back\\slash'], 'format=tex')
+        eps = written['eps']
+        self.assertIn('(\\) 0 0 moveto \\() show', eps)
+        self.assertIn('(Q&A) show', eps)
+        self.assertIn('(back\\\\slash) show', eps)
+        self.assertTrue(eps.lstrip().startswith('%!PS'))

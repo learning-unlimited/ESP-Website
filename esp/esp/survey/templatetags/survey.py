@@ -158,6 +158,13 @@ def stdev(lst):
         return 'N/A'
 
 @register.filter
+def ps_string(value):
+    """ Escape text for a PostScript string literal, where a backslash or an
+    unbalanced parenthesis would otherwise end the string early. """
+    text = str(value).replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+    return text.replace('\r', ' ').replace('\n', ' ')
+
+@register.filter
 def histogram(answer_list, args='format=html'):
     """ Generate Postscript code for a histogram of the provided results, save it and return a string pointing to it. """
     from django.conf import settings
