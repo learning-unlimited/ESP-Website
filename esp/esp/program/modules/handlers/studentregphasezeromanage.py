@@ -60,6 +60,13 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
             'choosable': 0,
         }
 
+    @staticmethod
+    def lottery_has_run(prog):
+        """Whether the program's student lottery has been run, read from the database: the cached tag can be left
+        stale by a request that read it while the lottery was running"""
+        return Tag.objects.filter(Q(value__iexact='true') | Q(value='1'), key='student_lottery_run',
+                                  content_type=ContentType.objects.get_for_model(prog), object_id=prog.id).exists()
+
     def lottery(self, prog, role, post):
         messages = {'success':[], 'error': []}
         winners, _ = Group.objects.get_or_create(name=role)
@@ -134,8 +141,7 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
                 # Lock the program and read the tag from the database, not its cache, so a second run started at
                 # the same time (such as a double submit) stops here instead of granting again
                 Program.objects.select_for_update().get(id=prog.id)
-                if Tag.objects.filter(Q(value__iexact='true') | Q(value='1'), key='student_lottery_run',
-                                      content_type=ContentType.objects.get_for_model(prog), object_id=prog.id).exists():
+                if self.lottery_has_run(prog):
                     messages['error'].append("The student lottery has already been run")
                     return messages
                 # Add users to winners group once we are sure there were no problems
@@ -211,7 +217,7 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
                     if not rec.user.exists():
                         rec.delete()
                     context['success'] = f"{remove_user.name()} has been removed from the lottery."
-            elif Tag.getBooleanTag('student_lottery_run', prog):
+            elif self.lottery_has_run(prog):
                 if request.POST.get('mode') == 'undo':
                     if "confirm" in request.POST:
                         Group.objects.filter(name=role).delete()
@@ -260,7 +266,7 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
                 stats['Invalid Grade']['in_lottery'] += 1
 
         # If lottery has been run, calculate acceptance stats
-        if Tag.getBooleanTag('student_lottery_run', prog):
+        if self.lottery_has_run(prog):
             context['lottery_run'] = True
             for grade in stats:
                 stats[grade]['num_accepted'] = stats[grade]['per_accepted'] = 0

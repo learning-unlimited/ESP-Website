@@ -211,6 +211,26 @@ class StudentRegPhaseZeroManageTest(ProgramFrameworkTest):
             callback()
         self.assertTrue(Tag.getBooleanTag('student_lottery_run', self.program))
 
+    def test_undo_works_even_with_a_stale_cached_run_tag(self):
+        """The management page reads whether the lottery has run from the database, so a stale cached "not run"
+        doesn't hide Undo or block it."""
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+        url = '/manage/%s/phasezero' % self.program.getUrlBase()
+        self.client.force_login(self.admins[0])
+        self.client.post(url, {'mode': 'default', 'confirm': 'on'})
+        # update() skips the save signals, so this leaves "not run" cached while the database says it has run
+        run_tag = Tag.objects.filter(key='student_lottery_run', object_id=self.program.id)
+        run_tag.update(value='False')
+        self.assertFalse(Tag.getBooleanTag('student_lottery_run', self.program))
+        run_tag.update(value='True')
+
+        self.assertTrue(self.client.get(url).context['lottery_run'])
+        self.client.post(url, {'mode': 'undo', 'confirm': 'on'})
+        self.assertFalse(Permission.objects.filter(program=self.program, permission_type='OverridePhaseZero').exists())
+
     def test_opening_all_deadlines_starts_unchecked(self):
         self.assertTrue(self.client.login(username=self.admins[0].username, password='password'))
         response = self.client.get('/manage/%s/phasezero' % self.program.getUrlBase())
