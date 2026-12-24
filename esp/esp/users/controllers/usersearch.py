@@ -268,11 +268,18 @@ class UserSearchController(object):
             on the main "comm panel" page
         """
 
-        def get_recipient_type(list_name):
+        def get_list_qobject(list_name):
+            if list_name == 'all_emaillist':
+                return Q(password='emailuser')
+            if list_name.startswith('all_'):
+                user_type = list_name[4:]
+                if user_type in ESPUser.getTypes():
+                    return ESPUser.getAllOfType(user_type, True)
             for user_type in Program.USER_TYPE_LIST_FUNCS:
                 raw_lists = getattr(program, user_type)(True)
                 if list_name in raw_lists:
-                    return user_type
+                    return raw_lists[list_name]
+            return None
 
         subquery = None
 
@@ -314,7 +321,8 @@ class UserSearchController(object):
             recipient_type, list_name = data['combo_base_list'].split(':')
             if list_name.startswith('all'):
                 if recipient_type in ESPUser.getTypes():
-                    q_program = ESPUser.getAllOfType(recipient_type, True)
+                    base_q = ESPUser.getAllOfType(recipient_type, True)
+                    q_program = Q(pk__in=ESPUser.objects.filter(base_q).values_list('pk', flat=True).distinct())
                 else:
                     q_program = Q()
             else:
@@ -331,9 +339,8 @@ class UserSearchController(object):
             or_keys = [x[3:] for x in [x for x in checkbox_keys if x.startswith('or_')]]
             not_keys = [x[4:] for x in [x for x in checkbox_keys if x.startswith('not_')]]
             for and_list_name in and_keys:
-                user_type = get_recipient_type(and_list_name)
-                if user_type:
-                    qobject = getattr(program, user_type)(QObjects=True)[and_list_name]
+                qobject = get_list_qobject(and_list_name)
+                if qobject is not None:
                     subquery_qs = ESPUser.objects.filter(qobject).values_list('pk', flat=True).distinct()
 
                     if and_list_name in not_keys:
@@ -342,9 +349,8 @@ class UserSearchController(object):
                         q_program = q_program & Q(pk__in=subquery_qs)
 
             for or_list_name in or_keys:
-                user_type = get_recipient_type(or_list_name)
-                if user_type:
-                    qobject = getattr(program, user_type)(QObjects=True)[or_list_name]
+                qobject = get_list_qobject(or_list_name)
+                if qobject is not None:
                     subquery_qs = ESPUser.objects.filter(qobject).values_list('pk', flat=True).distinct()
 
                     if or_list_name not in not_keys:
