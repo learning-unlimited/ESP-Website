@@ -72,6 +72,17 @@ class SurveyManagement(ProgramModuleObj):
             keywords=["survey", "surveys", "feedback", "student survey", "teacher survey"],
         )
 
+    @staticmethod
+    def _get_by_id(queryset, id, message):
+        """Return the object in queryset with this id, or None if no id was given."""
+        if not id:
+            return None
+        try:
+            return queryset.get(id=id)
+        except (queryset.model.DoesNotExist, ValueError):
+            from esp.middleware import ESPError
+            raise ESPError(message, log=False)
+
     @needs_admin
     def survey_manage(self, request, tl, one, two, module, extra, prog, extra_context=None):
         context = {'program': prog}
@@ -87,12 +98,15 @@ class SurveyManagement(ProgramModuleObj):
             id = request.GET.get("id", None) or request.POST.get("survey_id", None) or request.POST.get("question_id", None)
             if obj == "survey":
                 context['open_section'] = 'survey'
-                survey = None
-                surveys = Survey.objects.filter(id = id)
+                surveys = Survey.objects.all()
+                if op != "import":
+                    # Importing copies a survey from any program; everything else acts on this program's surveys
+                    surveys = surveys.filter(program = prog)
+                survey = self._get_by_id(surveys, id, 'Survey not found for this program.')
                 if request.POST and not op:
-                    if len(surveys) == 1:
+                    if survey:
                         # submitted question form to edit an existing question
-                        form = SurveyForm(request.POST, instance = surveys[0])
+                        form = SurveyForm(request.POST, instance = survey)
                         form.id = id
                     else:
                         # submitted question form to create new question
@@ -101,8 +115,7 @@ class SurveyManagement(ProgramModuleObj):
                         form.save(program = prog)
                     else:
                         context['survey_form'] = form
-                elif len(surveys) == 1:
-                    survey = surveys[0]
+                elif survey:
                     if op == "edit":
                         # clicked edit link
                         form = SurveyForm(instance = survey)
@@ -140,12 +153,11 @@ class SurveyManagement(ProgramModuleObj):
                             return render_to_response('program/modules/surveymanagement/import.html', request, context)
             elif obj == "question":
                 context['open_section'] = 'question'
-                question = None
-                questions = Question.objects.filter(id = id)
+                question = self._get_by_id(Question.objects.filter(survey__program = prog), id, 'Question not found for this program.')
                 if request.POST and not op:
-                    if len(questions) == 1:
+                    if question:
                         # submitted question form to edit an existing question
-                        form = QuestionForm(request.POST, instance = questions[0], cur_prog = prog)
+                        form = QuestionForm(request.POST, instance = question, cur_prog = prog)
                         form.id = id
                     else:
                         # submitted question form to create new question
@@ -154,8 +166,7 @@ class SurveyManagement(ProgramModuleObj):
                         form.save()
                     else:
                         context['question_form'] = form
-                elif len(questions) == 1:
-                    question = questions[0]
+                elif question:
                     if op == "edit":
                         # clicked edit link
                         form = QuestionForm(instance = question, cur_prog = prog)
@@ -169,6 +180,8 @@ class SurveyManagement(ProgramModuleObj):
                             # clicked delete link
                             context['question'] = question
                             return render_to_response('program/modules/surveymanagement/question_delete.html', request, context)
+        if extra_context:
+            context.update(extra_context)
         if 'survey_form' not in context:
             context['survey_form'] = SurveyForm()
         if 'question_form' not in context:
@@ -382,7 +395,8 @@ class SurveyManagement(ProgramModuleObj):
                 return render_to_response('program/modules/surveymanagement/csv_import.html', request, context)
             else:
                 # Form is invalid: preserve the bound form so errors are displayed
-                return self.survey_manage(request, tl, one, two, module, 'manage', prog, extra_context={'csv_import_form': form})
+                return self.survey_manage(request, tl, one, two, module, 'manage', prog,
+                                          extra_context={'csv_import_form': form, 'open_section': 'question'})
         else:
             return self.survey_manage(request, tl, one, two, module, 'manage', prog)
 

@@ -21,12 +21,12 @@ class SurveyForm(forms.ModelForm):
 class QuestionForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         cur_prog = kwargs.pop('cur_prog', None)
-        surveys = Survey.objects.filter(program=cur_prog)
-        self.base_fields['survey'].choices = ((str(survey.id), survey.name + " (" + survey.category + ")") for survey in surveys)
         super().__init__(*args, **kwargs)
-        instance = kwargs.pop('instance', None)
-        if instance:
-            self.base_fields['survey'].initial = str(instance.id)
+        survey_field = self.fields['survey']
+        survey_field.empty_label = None
+        survey_field.label_from_instance = lambda survey: f"{survey.name} ({survey.category})"
+        # Validation uses the queryset, so limiting only the choices would accept other programs' surveys
+        survey_field.queryset = Survey.objects.filter(program=cur_prog)
 
     class Meta:
         model = Question

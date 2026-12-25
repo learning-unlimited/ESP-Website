@@ -10,7 +10,9 @@ import tempfile
 import unittest.mock as mock
 
 from django.conf import settings
+from django.core.management import call_command
 from django.core.exceptions import SuspiciousFileOperation
+from django.template.loader import render_to_string
 from django.urls import reverse
 
 from esp.users.models import ESPUser
@@ -70,6 +72,22 @@ class ThemesTest(TestCase):
             self.assertEqual(response.status_code, 200)
 
         self.client.logout()
+
+    def test_no_theme_page_has_admin_toolbar(self):
+        """With no theme loaded, pages still include the admin toolbar."""
+        Tag.unSetTag('current_theme_name')
+        self.client.login(username=self.admin.username, password='password')
+        content = str(self.client.get('/').content, encoding='UTF-8')
+        self.assertIn('id="adminbar"', content)
+        self.assertIn('/media/scripts/admin_bar.js', content)
+
+    def test_admin_toolbar_escapes_program_names_for_javascript(self):
+        """A trailing backslash or a quote in a program name can't break the toolbar's script."""
+        program = mock.Mock(niceName='Splash "2027" \\', getUrlBase='splash/2027')
+        program.hasModule.return_value = False
+        html = render_to_string('elements/admin_toolbar.html',
+                                {'current_programs': [program], 'theme': {}})
+        self.assertIn('name: "Splash \\u00222027\\u0022 \\u005C",', html)
 
     def testSelector(self):
         """ Check that theme selector functionality is working. """
@@ -220,6 +238,24 @@ class ThemesTest(TestCase):
                 name = re.search(r'\bname="([^"]+)"', tag).group(1)
                 value = re.search(r'\bvalue="([^"]*)"', tag).group(1)
                 self.assertRegex(value, r'^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$', f'{theme_name}: {name}')
+
+    def test_editor_hides_sidebar_active_colours_for_circles(self):
+        """circles has no active sidebar link for these fields to colour."""
+        #   A scratch MEDIA_ROOT, so clear_theme() can't delete real theme media
+        #   or race other test workers.
+        tmp_media = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp_media, 'styles'))
+        self.addCleanup(shutil.rmtree, tmp_media, ignore_errors=True)
+        self.addCleanup(setattr, settings, 'MEDIA_ROOT', settings.MEDIA_ROOT)
+        settings.MEDIA_ROOT = tmp_media
+        self.client.login(username=self.admin.username, password='password')
+        tc = ThemeController()
+        tc.clear_theme()
+        tc.load_theme('circles')
+        html = self.client.get('/themes/customize/').content.decode()
+        self.assertIn('name="sidebarLink"', html)
+        self.assertNotIn('name="sidebarActive"', html)
+        self.assertNotIn('name="sidebarActiveBackground"', html)
 
     def testEditor(self):
         """ Check that the theme editor backend functionality is working. """
@@ -490,6 +526,91 @@ class ScssPipelineTest(TestCase):
         self.assertIn('.card', css, 'Missing .card — BS5 not compiling')
         self.assertIn('.bi', css, 'Missing .bi — Bootstrap Icons not included')
         self.assertNotIn('.glyphicon', css, '.glyphicon present — BS3 leaked into BS5 output')
+
+    def _read_compiled_css(self):
+        with open(self.css_filename) as f:
+            return f.read()
+
+    def test_compile_default_css_produces_bs5_markers(self):
+        """compile_default_css() builds stock Bootstrap 5 without any theme."""
+        self.tc.compile_default_css()
+        css = self._read_compiled_css()
+        self.assertIn('.navbar-toggler', css, 'Missing .navbar-toggler — BS5 not compiling')
+        self.assertIn('.card', css, 'Missing .card — BS5 not compiling')
+        self.assertIn('.bi', css, 'Missing .bi — Bootstrap Icons not included')
+
+    def test_clear_theme_leaves_default_stylesheet(self):
+        """clear_theme() replaces the compiled CSS with stock Bootstrap rather than deleting it."""
+        #   A scratch MEDIA_ROOT, so clear_theme() can't delete real theme media
+        #   or race other test workers.
+        tmp_media = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp_media, 'styles'))
+        self.addCleanup(shutil.rmtree, tmp_media, ignore_errors=True)
+        self.addCleanup(setattr, settings, 'MEDIA_ROOT', settings.MEDIA_ROOT)
+        settings.MEDIA_ROOT = tmp_media
+        tc = ThemeController()
+        tc.clear_theme()
+        with open(tc.css_filename) as f:
+            self.assertIn('.card', f.read())
+        #   getTag() falls back to a default, so check that a version was stored
+        self.assertTrue(Tag.objects.filter(key='current_theme_version').exists())
+
+    def test_recompile_theme_without_theme_compiles_default_stylesheet(self):
+        """recompile_theme() on a site with no theme compiles stock Bootstrap instead of failing."""
+        Tag.unSetTag('current_theme_name')
+        self.tc.recompile_theme()
+        self.assertIn('.card', self._read_compiled_css())
+
+    def _scratch_css_filename(self):
+        """Point MEDIA_ROOT at a temporary directory and return its stylesheet path."""
+        tmp_media = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp_media, 'styles'))
+        self.addCleanup(shutil.rmtree, tmp_media, ignore_errors=True)
+        self.addCleanup(setattr, settings, 'MEDIA_ROOT', settings.MEDIA_ROOT)
+        settings.MEDIA_ROOT = tmp_media
+        return ThemeController().css_filename
+
+    def test_clear_theme_keeps_backup_info_when_default_compile_fails(self):
+        """A failed stock compile still returns the kept files, so a theme switch can restore them."""
+        css_filename = self._scratch_css_filename()
+        kept = os.path.join(settings.MEDIA_ROOT, 'images', 'theme', 'header.png')
+        os.makedirs(os.path.dirname(kept))
+        with open(kept, 'w') as f:
+            f.write('header')
+        with open(css_filename, 'w') as f:
+            f.write('/* old theme */')
+        with mock.patch.object(ThemeController, 'compile_default_css', side_effect=RuntimeError('sass failed')), \
+                self.assertLogs('esp.themes.controllers', 'ERROR'):
+            backup_info = ThemeController().clear_theme(keep_files=['images/theme/header.png'])
+        self.assertEqual([name for name, _ in backup_info], ['images/theme/header.png'])
+        self.addCleanup(lambda: [os.remove(path) for _, path in backup_info if os.path.exists(path)])
+        self.assertFalse(os.path.exists(css_filename))
+
+    def test_ensure_theme_css_creates_default_stylesheet_without_theme(self):
+        css_filename = self._scratch_css_filename()
+        Tag.unSetTag('current_theme_name')
+        call_command('ensure_theme_css')
+        with open(css_filename) as f:
+            self.assertIn('.card', f.read())
+
+    def test_ensure_theme_css_does_not_reload_selected_theme(self):
+        """A missing stylesheet for a selected theme is reported, not rebuilt."""
+        css_filename = self._scratch_css_filename()
+        Tag.setTag('current_theme_name', value='barebones')
+        self.addCleanup(Tag.unSetTag, 'current_theme_name')
+        with mock.patch.object(ThemeController, 'clear_theme') as clear_theme, \
+                self.assertLogs('esp.themes.management.commands.ensure_theme_css', 'WARNING'):
+            call_command('ensure_theme_css')
+        clear_theme.assert_not_called()
+        self.assertFalse(os.path.exists(css_filename))
+
+    def test_ensure_theme_css_leaves_existing_stylesheet(self):
+        css_filename = self._scratch_css_filename()
+        with open(css_filename, 'w') as f:
+            f.write('/* existing */')
+        call_command('ensure_theme_css')
+        with open(css_filename) as f:
+            self.assertEqual(f.read(), '/* existing */')
 
     def test_get_variable_defaults_roundtrip(self):
         """get_variable_defaults() compiles and returns a non-empty dict for every theme."""
@@ -794,6 +915,117 @@ class HeadingsColorTest(TestCase):
         with open(self.css_filename) as f:
             css = f.read()
         self.assertIn('--bs-heading-color: #0088cc;', css)
+
+
+class BarebonesEditorFieldsTest(TestCase):
+    """barebones applies the navbar, sidebar and hero fields the editor shows for it,
+    each only once the admin changes it."""
+
+    def setUp(self):
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+        self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+
+    def tearDown(self):
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(self.css_filename):
+            os.remove(self.css_filename)
+
+    def compile(self, variable_data, bootswatch_theme=None):
+        self.tc.compile_css('barebones', variable_data, self.css_filename, bootswatch_theme=bootswatch_theme)
+        with open(self.css_filename) as f:
+            return f.read()
+
+    def test_navbar_unchanged_by_default(self):
+        self.assertNotIn('.navbar.bg-light {', self.compile({}))
+
+    def test_navbar_fields_apply(self):
+        css = self.compile({'navbarBackground': '#1a2b3c', 'navbarText': '#fefefe',
+                            'navbarLinkColor': '#dddddd', 'navbarLinkColorHover': '#eeeeee'})
+        self.assertIn('background: #1a2b3c !important;', css)
+        self.assertIn('--bs-navbar-brand-color: #fefefe;', css)
+        self.assertIn('--bs-navbar-color: #dddddd;', css)
+        self.assertIn('--bs-navbar-hover-color: #eeeeee;', css)
+
+    def test_navbar_background_fades_into_changed_highlight(self):
+        css = self.compile({'navbarBackground': '#1a2b3c', 'navbarBackgroundHighlight': '#3c2b1a'})
+        self.assertIn('background: linear-gradient(#1a2b3c, #3c2b1a) !important;', css)
+
+    def test_navbar_highlight_alone_keeps_bootswatch_background(self):
+        if 'darkly' not in self.tc.get_bootswatch_themes():
+            self.skipTest('Bootswatch 5 npm package not installed')
+        css = self.compile({'navbarBackgroundHighlight': '#123456'}, bootswatch_theme='darkly')
+        self.assertIn('background: linear-gradient(#adb5bd, #123456) !important;', css)
+
+    def test_navbar_editor_defaults_follow_bootswatch_light_navbar(self):
+        """Darkly sets $navbar-light-color to rgba($gray-900, .7) over its $light."""
+        if 'darkly' not in self.tc.get_bootswatch_themes():
+            self.skipTest('Bootswatch 5 npm package not installed')
+        derived = self.tc.get_bootswatch_esp_vars('darkly', esp_theme='barebones')
+        self.assertEqual(derived['navbarBackground'], '#adb5bd')
+        self.assertEqual(derived['navbarText'], '#222222')
+        self.assertEqual(derived['navbarLinkColor'], ThemeController._mix_hex('#222222', '#adb5bd', 0.7))
+
+    def test_sidebar_unchanged_by_default(self):
+        self.assertNotIn('.sidebar', self.compile({}))
+
+    def test_sidebar_fields_apply(self):
+        css = self.compile({'sidebarBackground': '#1a2b3c', 'sidebarHeader': '#fefefe',
+                            'sidebarLink': '#dddddd', 'sidebarLinkHover': '#eeeeee', 'sidebarHover': '#2b3c4d',
+                            'sidebarActive': '#ffffff', 'sidebarActiveBackground': '#3c4d5e'})
+        self.assertIn('.sidebar {\n  background: #1a2b3c;', css)
+        self.assertIn('.sidebar .dropdown-header {\n  color: #fefefe;', css)
+        self.assertIn('.sidebar li:not(.dropdown-header) > a {\n  color: #dddddd;', css)
+        self.assertIn('background-color: #2b3c4d;', css)
+        self.assertIn('color: #eeeeee;', css)
+        self.assertIn('.sidebar li:not(.dropdown-header).active {\n  background-color: #3c4d5e;', css)
+        self.assertIn('.sidebar li:not(.dropdown-header).active > a {\n  color: #ffffff;', css)
+
+    def test_hero_unit_unchanged_by_default(self):
+        self.assertNotIn('.jumbotron {\n  background-color:', self.compile({}))
+
+    def test_hero_unit_background_applies(self):
+        self.assertIn('.jumbotron {\n  background-color: #1a2b3c;', self.compile({'heroUnitBackground': '#1a2b3c'}))
+
+
+class BigpictureAccentTest(TestCase):
+    """Under a Bootswatch theme, bigpicture's accents apply only once the admin edits them."""
+
+    def setUp(self):
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+        self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+        if 'darkly' not in self.tc.get_bootswatch_themes():
+            self.skipTest('Bootswatch 5 npm package not installed')
+
+    def tearDown(self):
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(self.css_filename):
+            os.remove(self.css_filename)
+
+    def compile(self, variable_data):
+        self.tc.compile_css('bigpicture', variable_data, self.css_filename, bootswatch_theme='darkly')
+        with open(self.css_filename) as f:
+            return f.read()
+
+    def test_accents_omitted_until_edited(self):
+        self.assertNotIn('#main h1, #main .h1 {\n  color:', self.compile({}))
+
+    def test_edited_accents_apply(self):
+        css = self.compile({'accent2': '#1a2b3c', 'accent1': '#3c2b1a'})
+        self.assertIn('#main h1, #main .h1 {\n  color: #1a2b3c;', css)
+        self.assertIn('#main .btn:active, #main .btn:focus {\n  border-color: #3c2b1a;', css)
+
+    def test_edited_headings_and_links_win_over_edited_accent(self):
+        css = self.compile({'accent2': '#1a2b3c', 'headingsColor': '#3c2b1a', 'linkColor': '#4d3c2b'})
+        self.assertNotIn('#main h1, #main .h1 {\n  color:', css)
+        self.assertNotIn('#main a:where(:not(.btn, .module_link_large, .link_button)) {\n  color:', css)
+
+    def test_edited_link_hover_wins_over_edited_accent(self):
+        css = self.compile({'accent2': '#1a2b3c', 'linkColorHover': '#abcdef'})
+        self.assertIn(':hover, #main a:where(:not(.btn, .module_link_large, .link_button)):focus {\n  color: #abcdef;', css)
 
 
 class RecompileThemeCommandTest(TestCase):

@@ -132,6 +132,18 @@ styling, related fields (first and last name, city/state/ZIP, home and cell
 phone) sit side by side on wider screens and stack on phones, every address
 field has its own label, and fields with errors are highlighted.
 
+Navigation Icons
+================
+
+The "bigpicture" and "droplets" themes now show navigation link icons from
+Bootstrap Icons instead of Glyphicons. When you upgrade, ``manage.py update``
+converts each saved icon to its closest Bootstrap Icon (for example "home"
+becomes "house" and "cog" becomes "gear"). A few Glyphicons have no close match
+(such as the chess pieces); those links show no icon until you choose a new one.
+On the theme setup page, the icon picker now lists Bootstrap Icons with a
+preview, and labels any unmatched icon "(not a Bootstrap Icons name)" so it is
+easy to find and replace.
+
 Collapsible Management Sections
 ===============================
 
@@ -160,9 +172,16 @@ The "Scaffolding" section of the theme editor (``/themes/customize``) now has a 
 
 Droplets sites that had already changed the page Background will show their main content on a white panel the next time the theme is compiled. To keep the old look, set Content Background to the same colour as Background.
 
+Bulk and Automatic Class Flagging
+=================================
+
+The class search page has a new "Add Flag to All" button. Its popup lets you add a flag to all of the classes currently matching your search, create an auto-flag rule that adds the flag to any class matching your search whenever it is saved in the future, or both. Classes that already have the flag are skipped, and a message after saving reports how many classes were flagged. If the flag type is set to email teachers and an email can't be sent, a warning lists those classes so you can let their teachers know yourself.
+
 Bug Fixes
 =========
 
+- On the volunteer sign-up page, two shifts that start at the same time now each sign volunteers up for their own shift. Previously both grid cells pointed at the same shift, so picking either one signed the volunteer up for only one of them. When timeslots are grouped (``availability_group_timeslots``), a volunteer shift whose request was deleted no longer appears on the grid or breaks the page.
+- Sites with no theme selected now show administrators the Admin Toolbar (user search and admin links), as themed sites do.
 - The teacher custom form, teacher quiz and student custom form module pages now check required fields and field formats in the browser before submitting, as standalone custom forms do. The date check on all custom forms now also accepts the format the site re-displays saved dates in (such as "2026-11-14"). Phone numbers are no longer checked in the browser, which rejected international numbers the site accepts; the server still checks them.
 - The "First Step" and "Prev Step" buttons on custom forms no longer require the current page to be filled in correctly, so users can go back without completing it first.
 - Custom form questions linked to contact info (name, email, phone, address or text message request) now show and save the user's own contact info.
@@ -178,6 +197,7 @@ Bug Fixes
 - Changing a student's grade, and approving or rejecting a grade change request, on the admin user view page now requires a POST request.
 - Teachers can now edit their class website pages inline. Inline editing controls and the "Edit this page" button were previously only shown to administrators, even though teachers of a class have permission to edit its pages. Logged-in non-admins now see the editing controls for any page or inline text block they have permission to edit, and nothing else.
 - Several AJAX endpoints (QSD preview, the AJAX scheduler's change log, and class details on teacher check-in) and the theme overwrite confirmation page now answer a request with missing or invalid input with an error response or a redirect, instead of crashing. The unused ``set_donation_amount`` JSON endpoint, which changed a student's donation even on a plain page visit, has been removed.
+- Survey answers saved before the switch to Python 3 now show correctly. Text answers no longer start with a stray ":", and answers to checkbox questions where more than one box was checked now show the boxes that were checked, instead of unreadable text.
 - Creating a survey question type in the admin panel now fails with a validation error if there is no matching question template, instead of creating a question type that crashes any survey that uses it.
 - The class management pages (manage class, add section, class availability, and approve, reject or propose class) now show a "No class was specified" error when opened without a class ID, instead of crashing.
 - Charts (such as on the big board, onsite attendance, statistics, accounting and map pages) now load Highcharts' accessibility module, which adds keyboard navigation and screen reader descriptions and removes a Highcharts warning from the browser console.
@@ -203,10 +223,20 @@ Bug Fixes
 - On the statistics page (``/manage/statistics``), the "Enrollment and Attendance by # of Timeblocks" chart for the class hours query is drawn again, with each series' average in the legend. It had been blank since the site's charting library was updated to Highcharts 12. A series with no data, such as attendance before the program, is now listed without an average instead of "NaN".
 - On the big board, Shift-dragging a "popular classes" chart pans it again, up to the top of the tallest stacked column. Panning had stopped working, with a JavaScript error on every mouse move, since the site's charting library was updated to Highcharts 12.
 - In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
+- While the class lottery holds a student, the registration checklist no longer shows the steps after it (such as "Sign up for Classes") as done, or counts them in its progress bar. Submitting class lottery preferences counted as signing up for classes, so students waiting on the class lottery saw a tick there and "4 of 4 registration requirements done".
+- The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing.
+- Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL.
+- The comm panel now warns you when embedded (pasted) images are removed from an email.
+- On the admissions dashboard, teachers can now only see and update approved applications for their own classes. Program administrators can also no longer open or update another program's applications there. Saving also now finishes properly, and shows an error if some changes weren't saved.
+- On the survey management pages, program administrators can no longer view, edit, move or delete another program's surveys and questions, add questions to another program's survey, or view its individual survey responses. Importing a survey from another program still works. Saving a survey or question that no longer exists now shows an error instead of creating a new one.
+- Survey results charts now show answer labels that contain parentheses, backslashes, apostrophes, quotation marks or "&" correctly.
 
 Developer Notes
 ===============
 
 - Upgraded Django from 4.2.30 to 5.2.14 (LTS).
 - Updated dependencies for Django 5.2 compatibility: ``django-debug-toolbar`` 5.1.0 → 5.2.0.
+- ``manage.py update`` now also flushes the cache before recompiling the theme. Data migrations save through historical models, which don't invalidate cached Tags, so the recompile could otherwise write pre-migration values back.
+- When no theme is loaded, ``theme_compiled.css`` now holds stock Bootstrap 5 instead of being missing. ``manage.py recompile_theme`` compiles it with the new ``compile_default_css()``; ``manage.py update`` runs that command, the Docker entrypoint runs the new ``manage.py ensure_theme_css`` (which creates the file only for a site with no theme, and logs a warning instead of reloading a selected theme whose stylesheet is missing), and ``ThemeController.clear_theme()`` now writes the file instead of deleting it. Sites with no theme that are not run with Docker must run ``manage.py update`` (or ``manage.py recompile_theme``) once after upgrading; until then their pages are unstyled. ``recompile_theme`` and ``ensure_theme_css`` (and so ``manage.py update`` and the Docker entrypoint) and the theme pages skip sites with ``LOCAL_THEME = True``, which manage their own stylesheet; only a direct call to ``clear_theme()`` would still overwrite their ``theme_compiled.css``. Such a site that has no theme, uses the default templates and has no ``theme_compiled.css`` can create the file by running ``from esp.themes.controllers import ThemeController; ThemeController().compile_default_css()`` in ``manage.py shell``. That command overwrites an existing ``theme_compiled.css``, so do not run it on a site that maintains its own.
+- Removed the leftover Bootstrap 2 files from ``esp/public/media/theme_editor/`` (``bootstrap_initial.css``, the BS2 ``js/`` plugins and tests, glyphicon sprites in ``img/``, and the BS2 ``Makefile``, ``README.md``, ``LICENSE`` and ``.travis.yml``).
 - Student and teacher registration main and step templates extend ``program/modules/module_base.html`` (content goes in the ``module_content`` block; the main pages also use ``module_header``), which holds the shared registration layout. The checklist context for the main pages and module pages comes from ``esp.program.modules.checklist.get_checklist_context``, and templates get it from the ``registration_checklist`` template tag. Themes can show the checklist in their own sidebar by adding a ``sidebar_extra`` block to their ``main.html`` and a ``checklist_in_sidebar`` field to their theme settings form, as bigpicture does. The ``progress_mode`` fields of ``StudentClassRegModuleInfo`` and ``ClassRegModuleInfo`` are replaced by a ``show_checklist`` boolean (migration ``0058_show_checklist`` converts existing values), and the unused ``program/modules/progressbar.html``, ``progressbar.css`` and ``images/progress/`` GIFs are removed.

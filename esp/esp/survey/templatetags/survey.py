@@ -158,6 +158,13 @@ def stdev(lst):
         return 'N/A'
 
 @register.filter
+def ps_string(value):
+    """ Escape text for a PostScript string literal, where a backslash or an
+    unbalanced parenthesis would otherwise end the string early. """
+    text = str(value).replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+    return text.replace('\r', ' ').replace('\n', ' ')
+
+@register.filter
 def histogram(answer_list, args='format=html'):
     """ Generate Postscript code for a histogram of the provided results, save it and return a string pointing to it. """
     from django.conf import settings
@@ -297,10 +304,14 @@ def histogram(answer_list, args='format=html'):
     HISTOGRAM_HTML_WIDTH_PX = int((context['bb_width'] * HISTOGRAM_DPI / 72) / HISTOGRAM_HTML_DOWNSCALE_FACTOR) # to achieve Nx downscale ratio -> (DEVICE_WIDTH_PT * DPI / 72) / N
 
     import hashlib
-    file_base = hashlib.sha256(pickle.dumps(context)).hexdigest()
-    file_name = os.path.join(tempfile.gettempdir(), file_base+'.eps')
     template_file = os.path.join(settings.TEMPLATES[0]['DIRS'][0],
                                  'survey', 'histogram_base.eps')
+    #   Key on the template too, so a template change doesn't reuse old images.
+    #   A change to ps_string's output needs a new key by hand.
+    with open(template_file, 'rb') as template_handle:
+        template_bytes = template_handle.read()
+    file_base = hashlib.sha256(pickle.dumps(context) + template_bytes).hexdigest()
+    file_name = os.path.join(tempfile.gettempdir(), file_base+'.eps')
 
     context['file_name'] = file_name # This guy depends on the hash
 
