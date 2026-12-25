@@ -372,6 +372,8 @@ class TeacherEventSignupForm(FormWithRequiredCss):
         from esp.cal.models import EventType
 
         self.event_types = EventType.objects.filter(is_teacher_type=True)
+        # Events offered only because they're the teacher's own sign-ups that have already started
+        self.started_ids = set()
 
         for event_type in self.event_types:
             field_name = 'event_type_%d' % event_type.id
@@ -379,7 +381,13 @@ class TeacherEventSignupForm(FormWithRequiredCss):
             if times.count() > 0:
                 is_interview = event_type.is_interview()
                 # The teacher's own sign-ups stay choosable even once they've started, so resaving keeps them
-                choices = [ (x.id, x.description) for x in times if self._slot_is_mine(x) or (self._slot_is_available(x) if is_interview else not self._slot_too_late(x)) ]
+                choices = []
+                for x in times:
+                    mine, too_late = self._slot_is_mine(x), self._slot_too_late(x)
+                    if mine and too_late:
+                        self.started_ids.add(x.id)
+                    if mine or (self._slot_is_available(x) if is_interview else not too_late):
+                        choices.append((x.id, x.description))
                 self.fields[field_name] = forms.ChoiceField(
                     label=event_type.description,
                     choices=choices,

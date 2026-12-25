@@ -956,6 +956,19 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertFalse(UserAvailability.objects.filter(user=self.teacher, event=past_training).exists())
 
 
+    def test_signup_that_starts_while_form_is_built_and_is_cancelled_is_not_recreated(self):
+        """An event that starts while the form builds its choices is offered only as
+        the teacher's own sign-up, so it isn't put back if that sign-up is cancelled."""
+        UserAvailability.objects.create(user=self.teacher, event=self.training_event, role=self.teacher_group)
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        cancel = lambda: UserAvailability.objects.filter(user=self.teacher, event=self.training_event).delete()
+        with patch.object(TeacherEventSignupForm, '_slot_too_late', return_value=True), self._while_locking_teacher(cancel):
+            response = self.client.post(self.module.get_full_path(), data={
+                'event_type_%d' % self.training_type.id: self.training_event.id,
+            })
+        self.assertContains(response, 'That time is no longer offered; please select a different one.')
+        self.assertFalse(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
+
 class TeacherEventsCalendarDataTest(ProgramFrameworkTest):
     """The calendar_data JSON endpoint used by the calendar-based signup UI."""
 
