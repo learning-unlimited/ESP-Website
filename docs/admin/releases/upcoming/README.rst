@@ -521,7 +521,7 @@ Surveys
 - Survey results now show correct averages (previously rounded down) and a true standard deviation, and histograms are sharper and sort numeric answers in order
 - Survey questions are now checked more carefully when building a survey
 - On the survey management page, buttons that need surveys are greyed out when the program has none, and the question preview works again
-- Fixed errors on the survey results pages for answers saved before the upgrade to Python 3
+- Survey answers saved before the switch to Python 3 now show correctly: text answers no longer start with a stray ":", and answers to checkbox questions where more than one box was checked now show the boxes that were checked, instead of unreadable text
 - The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing
 - Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL
 - On the survey management pages, program administrators can no longer view, edit, move or delete another program's surveys and questions, add questions to another program's survey, or view its individual survey responses. Importing a survey from another program still works. Saving a survey or question that no longer exists now shows an error instead of creating a new one

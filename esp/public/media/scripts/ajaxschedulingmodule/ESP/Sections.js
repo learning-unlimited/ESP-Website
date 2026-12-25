@@ -438,7 +438,8 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             return;
         }
 
-        if (this.selectedRecurringRoomId && this.selectedRecurringRoomId !== room_id) {
+        // Loose comparison: room ids from the server are numbers, but the matrix cells use strings
+        if (this.selectedRecurringRoomId && this.selectedRecurringRoomId != room_id) {
             this.matrix.messagePanel.addMessage("Error: recurring slots for one section must be in the same room.", "error");
             return;
         }
