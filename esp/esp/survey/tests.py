@@ -331,6 +331,125 @@ class AnswerTest(TestCase):
             ans_id_only.save()
 
 
+class AnswerMigrationTest(TestCase):
+    """Migrations 0005 and 0006 convert answers saved by the Python 2 code."""
+    # What Python 2's pickle.dumps() gave for checkbox answers
+    PY2_UNICODE_LIST = "(lp0\nVOption A\np1\naVCaf\\u00e9\np2\na."
+    PY2_BYTES_LIST = "(lp0\nS'Option A'\np1\naS'Option B'\np2\na."
+
+    def setUp(self):
+        super().setUp()
+        _setup_roles()
+        survey = Survey.objects.create(name='A Survey', category='learn')
+        question_type = QuestionType.objects.create(name='Free', _param_names='')
+        self.question = Question.objects.create(
+            survey=survey, name='Q', question_type=question_type, _param_values='', seq=1)
+        checkboxes, _ = QuestionType.objects.get_or_create(name='Checkboxes', defaults={'is_countable': True})
+        self.checkbox_question = Question.objects.create(
+            survey=survey, name='Pick', question_type=checkboxes, _param_values='Option A|Option B|Café', seq=2)
+        favorite, _ = QuestionType.objects.get_or_create(name='Favorite Class')
+        self.favorite_question = Question.objects.create(
+            survey=survey, name='Favorites', question_type=favorite, _param_values='', seq=3)
+        self.response = SurveyResponse.objects.create(survey=survey)
+
+    def make_answer(self, value, value_type='str', question=None):
+        return Answer.objects.create(survey_response=self.response, question=question or self.question,
+                                     value=value, value_type=value_type)
+
+    def run_migration(self, name, function):
+        migration = import_module('esp.survey.migrations.' + name)
+        getattr(migration, function)(django_apps, SimpleNamespace(connection=connection))
+
+    def assertAnswer(self, answer, value, value_type):
+        answer = Answer.objects.get(id=answer.id)
+        self.assertEqual(answer.value_type, value_type)
+        self.assertEqual(answer.answer, value)
+
+    def test_0005_converts_python2_answers(self):
+        text = self.make_answer(':Great class')
+        unicode_list = self.make_answer('+' + self.PY2_UNICODE_LIST)
+        bytes_list = self.make_answer('+' + self.PY2_BYTES_LIST)
+        number = self.make_answer('+I5\n.')
+        self.run_migration('0005_answer_migration', 'migrate_answers')
+        self.assertAnswer(text, 'Great class', "<class 'str'>")
+        self.assertAnswer(unicode_list, ['Option A', 'Café'], "<class 'list'>")
+        self.assertAnswer(bytes_list, ['Option A', 'Option B'], "<class 'list'>")
+        self.assertAnswer(number, '5', "<class 'str'>")
+
+    def test_0005_leaves_other_answers_alone(self):
+        # Answers saved since Python 3 have a full value_type
+        new_text = self.make_answer(':)', "<class 'str'>")
+        new_plus = self.make_answer('+1 to this', "<class 'str'>")
+        not_a_pickle = self.make_answer('+not a pickle')
+        no_code = self.make_answer("+cos\nsystem\n(S'true'\ntR.")
+        self.run_migration('0005_answer_migration', 'migrate_answers')
+        self.assertAnswer(new_text, ':)', "<class 'str'>")
+        self.assertAnswer(new_plus, '+1 to this', "<class 'str'>")
+        self.assertAnswer(not_a_pickle, '+not a pickle', 'str')
+        self.assertAnswer(no_code, "+cos\nsystem\n(S'true'\ntR.", 'str')
+
+    def test_0005_decodes_each_byte_string_on_its_own(self):
+        # Python 2 byte strings: UTF-8 "\u00e9" and Latin-1 "\u00fc" in one list
+        mixed = self.make_answer("+(lp0\nS'\\xc3\\xa9'\np1\naS'\\xfc'\np2\na.")
+        self.run_migration('0005_answer_migration', 'migrate_answers')
+        self.assertAnswer(mixed, ['\u00e9', '\u00fc'], "<class 'list'>")
+
+    def test_0005_leaves_lists_that_are_not_lists_of_strings(self):
+        numbers = self.make_answer('+(lp0\nI1\naI2\na.')
+        # A list that contains itself can't be saved as JSON
+        circular = self.make_answer('+(lp0\ng0\na.')
+        self.run_migration('0005_answer_migration', 'migrate_answers')
+        self.assertAnswer(numbers, '+(lp0\nI1\naI2\na.', 'str')
+        self.assertAnswer(circular, '+(lp0\ng0\na.', 'str')
+
+    def test_0006_leaves_lists_shorter_than_two(self):
+        # One checked box was saved as plain text, so these are labels
+        empty = self.make_answer('(l.', question=self.checkbox_question)
+        single = self.make_answer('(lp0\nVOnly\np1\na.', question=self.checkbox_question)
+        self.run_migration('0006_repair_pickled_answers', 'repair_answers')
+        self.assertAnswer(empty, '(l.', 'str')
+        self.assertAnswer(single, '(lp0\nVOnly\np1\na.', 'str')
+
+    def test_0006_leaves_option_labels_that_parse_as_pickles(self):
+        # A printable label that decodes to a list of two strings
+        label = "](U " + "a" * 32 + "q!h!e."
+        self.checkbox_question._param_values = 'Option A|' + label
+        self.checkbox_question.save()
+        answer = self.make_answer(label, question=self.checkbox_question)
+        self.run_migration('0006_repair_pickled_answers', 'repair_answers')
+        self.assertAnswer(answer, label, 'str')
+
+    def test_0006_repairs_answers_the_old_0005_left_as_pickles(self):
+        stripped = self.make_answer(self.PY2_UNICODE_LIST, question=self.checkbox_question)
+        single = self.make_answer('Option B', question=self.checkbox_question)
+        self.run_migration('0006_repair_pickled_answers', 'repair_answers')
+        self.assertAnswer(stripped, ['Option A', 'Café'], "<class 'list'>")
+        self.assertAnswer(single, 'Option B', 'str')
+
+    def test_0006_repairs_favorite_class_answers(self):
+        # Favorite Class questions also use checkboxes (one per class ID)
+        stripped = self.make_answer("(lp0\nV12\np1\naV34\np2\na.", question=self.favorite_question)
+        self.run_migration('0006_repair_pickled_answers', 'repair_answers')
+        self.assertAnswer(stripped, ['12', '34'], "<class 'list'>")
+
+    def test_fresh_upgrade_keeps_checkbox_labels_that_parse_as_pickles(self):
+        # 0005 gives converted strings the modern type, so 0006 leaves them alone
+        label = self.make_answer(':(l.', question=self.checkbox_question)
+        self.run_migration('0005_answer_migration', 'migrate_answers')
+        self.run_migration('0006_repair_pickled_answers', 'repair_answers')
+        self.assertAnswer(label, '(l.', "<class 'str'>")
+
+    def test_0006_leaves_free_text_that_parses_as_a_pickle(self):
+        # Only checkbox questions had pickled answers; other text is never unpickled
+        number = self.make_answer('I5\n.')
+        list_like = self.make_answer(self.PY2_UNICODE_LIST)
+        text = self.make_answer('Fine.\nThanks.')
+        self.run_migration('0006_repair_pickled_answers', 'repair_answers')
+        self.assertAnswer(number, 'I5\n.', 'str')
+        self.assertAnswer(list_like, self.PY2_UNICODE_LIST, 'str')
+        self.assertAnswer(text, 'Fine.\nThanks.', 'str')
+
+
 # ===== Choice / Rating Question Validation Tests =====
 
 class ChoiceAndRatingQuestionValidationTest(TestCase):
