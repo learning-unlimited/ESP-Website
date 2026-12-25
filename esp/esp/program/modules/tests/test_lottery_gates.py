@@ -8,12 +8,12 @@ from datetime import datetime, timedelta
 
 from django.contrib.auth.models import Group
 
-from esp.program.models import PhaseZeroRecord
+from esp.program.models import PhaseZeroRecord, Program
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context
 from esp.program.modules.tests.studentregtwophase import StudentRegTwoPhaseBaseTest
 from esp.tagdict.models import Tag
-from esp.users.models import Permission, Record
+from esp.users.models import ESPUser, Permission, Record
 
 
 class LotteryGateTest(StudentRegTwoPhaseBaseTest):
@@ -241,6 +241,27 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         session.save()
         response = self.client.get(self._later_pages()[-1])
         self.assertEqual(response.status_code, 200)
+
+    def _morph_as_onsite_staff(self, staff):
+        session = self.client.session
+        session['user_morph'] = {'onsite': True, 'olduser_id': staff.id, 'retTitle': 'OnSite Registration!'}
+        session.save()
+
+    def test_onsite_staff_of_this_program_registering_an_unselected_student_arent_sent_away(self):
+        staff = ESPUser.objects.create_user(username='onsite_here', password='password')
+        Permission.objects.create(user=staff, permission_type='Onsite', program=self.program)
+        self._run_student_lottery()
+        self._morph_as_onsite_staff(staff)
+        response = self.client.get(self._later_pages()[-1])
+        self.assertEqual(response.status_code, 200)
+
+    def test_onsite_staff_of_another_program_dont_skip_this_programs_student_lottery(self):
+        other = Program.objects.create(name='Other Program', url='Other/Program', grade_min=7, grade_max=12)
+        staff = ESPUser.objects.create_user(username='onsite_elsewhere', password='password')
+        Permission.objects.create(user=staff, permission_type='Onsite', program=other)
+        self._run_student_lottery()
+        self._morph_as_onsite_staff(staff)
+        self._assert_sent_to_main_page(self._later_pages()[-1])
 
     def test_the_catalog_stays_open_to_unselected_students(self):
         self._run_student_lottery()
