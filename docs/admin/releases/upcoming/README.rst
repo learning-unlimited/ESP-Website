@@ -259,7 +259,7 @@ The teacher registration main page has a new look. The links to add or import a 
 Survey Feedback for Teachers
 ============================
 
-Teachers can now see the student survey feedback for every class they have taught, across all programs, on a single page (``/myesp/survey_responses``), linked from their account page. The page starts with a summary table of each class with its average rating, followed by each class's full responses. Admins can use the same page to look up any teacher's feedback.
+Teachers can now see the student survey feedback for every class they have taught, across all programs, on a single page (``/myesp/survey_responses``), linked from their account page. The page starts with a summary table of each class with the average score on the survey's first per-class rating question, followed by each class's full responses. Admins can use the same page to look up any teacher's feedback.
 
 Website Documentation
 =====================
