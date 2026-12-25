@@ -210,9 +210,7 @@ No screenshot: the change is what teachers and students don't see.
 
 For multi-week programs, the AJAX scheduler's new "Recurring scheduling mode" schedules one section at several separate times in the same room. The ``multiweek_schedule`` tag lists each meeting on its own row in printed schedules. The scheduler also gains pop-up messages and color legends for its checks.
 
-**Known problem:** on ``main`` as of December 24, 2026, meetings can't be added to a section that was already scheduled when the page loaded. The scheduler says the slots "must be in the same room" even when they are. Unscheduling the section first avoids it. Fix this before announcing.
-
-PRs: `#5865 <https://github.com/learning-unlimited/ESP-Website/pull/5865>`__, `#5902 <https://github.com/learning-unlimited/ESP-Website/pull/5902>`__ (pop-up messages), `#6171 <https://github.com/learning-unlimited/ESP-Website/pull/6171>`__ (legends)
+PRs: `#5865 <https://github.com/learning-unlimited/ESP-Website/pull/5865>`__, `#5902 <https://github.com/learning-unlimited/ESP-Website/pull/5902>`__ (pop-up messages), `#6171 <https://github.com/learning-unlimited/ESP-Website/pull/6171>`__ (legends), `#6411 <https://github.com/learning-unlimited/ESP-Website/pull/6411>`__ (fix for already-scheduled sections)
 
 .. figure:: ../../images/announcements/recurring_scheduling.png
 
