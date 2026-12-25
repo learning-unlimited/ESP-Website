@@ -263,6 +263,11 @@ class TeacherEventsModule(ProgramModuleObj):
                         self.email_teacher(request.user, event, signed_up=True)
                     for event_id in removed.keys() - chosen.keys():
                         self.email_teacher(request.user, removed[event_id], signed_up=False)
+                    # Tell the teacher when a sign-up they left blank was kept because it had already started
+                    chosen_types = {event_type.id for event, event_type in chosen.values()}
+                    for event_id, event in previous.items():
+                        if event_id not in removed and current[event_id] not in chosen_types:
+                            messages.info(request, f'Your sign-up for {event.event_type.description}: {event.description} had already started, so it was kept.')
                     messages.success(request, 'Your teacher event sign-ups have been saved.')
                     return self.goToCore(tl)
         else:

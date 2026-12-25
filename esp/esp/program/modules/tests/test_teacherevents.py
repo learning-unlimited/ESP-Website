@@ -969,6 +969,23 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         self.assertContains(response, 'That time is no longer offered; please select a different one.')
         self.assertFalse(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
 
+    def test_clearing_started_signup_says_it_was_kept(self):
+        """Leaving a started sign-up's type blank keeps the sign-up, and the teacher is told so."""
+        past_training = self._sign_up_for_past_training()
+        kept = 'Your sign-up for %s: Past training had already started, so it was kept.' % self.training_type.description
+        response = self.client.post(self.module.get_full_path(), data={
+            'event_type_%d' % self.interview_type.id: self.interview_event.id,
+        }, follow=True)
+        self.assertContains(response, kept)
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=past_training).exists())
+
+        # Resaving with the started sign-up still chosen says nothing about it
+        response = self.client.post(self.module.get_full_path(), data={
+            'event_type_%d' % self.training_type.id: past_training.id,
+            'event_type_%d' % self.interview_type.id: self.interview_event.id,
+        }, follow=True)
+        self.assertNotContains(response, kept)
+
 class TeacherEventsCalendarDataTest(ProgramFrameworkTest):
     """The calendar_data JSON endpoint used by the calendar-based signup UI."""
 
