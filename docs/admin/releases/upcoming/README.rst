@@ -519,7 +519,7 @@ Surveys
 - Survey questions can now be imported in bulk from a CSV file on the survey management page
 - Redesigned the "Top-Rated Classes" results page and the survey response pages; surveys without an "overall rating" question can now use a "Favorite Class" question instead, which gives a "Most Common Favorite Classes" list
 - Survey results now show correct averages (previously rounded down) and a true standard deviation, and histograms are sharper and sort numeric answers in order
-- Survey results charts now show answer labels that contain parentheses, backslashes, apostrophes, quotation marks or "&" correctly
+- Survey results charts now show answer labels that contain parentheses or backslashes correctly
 - Survey questions are now checked more carefully when building a survey
 - On the survey management page, buttons that need surveys are greyed out when the program has none, and the question preview works again
 - Survey answers saved before the switch to Python 3 now show correctly: text answers no longer start with a stray ":", and answers to checkbox questions where more than one box was checked now show the boxes that were checked, instead of unreadable text
