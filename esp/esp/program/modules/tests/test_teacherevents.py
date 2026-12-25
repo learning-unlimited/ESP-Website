@@ -986,6 +986,20 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
         }, follow=True)
         self.assertNotContains(response, kept)
 
+    def test_keeping_own_interview_that_another_teacher_shares_saves(self):
+        """An interview the teacher already holds can be kept even if someone else
+        also holds it (as after an event type is changed to an interview)."""
+        for user in (self.teacher, self.teacher2):
+            UserAvailability.objects.create(user=user, event=self.interview_event, role=self.teacher_group)
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        response = self.client.post(self.module.get_full_path(), data={
+            'event_type_%d' % self.training_type.id: self.training_event.id,
+            'event_type_%d' % self.interview_type.id: self.interview_event.id,
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists())
+        self.assertTrue(UserAvailability.objects.filter(user=self.teacher, event=self.interview_event).exists())
+
 class TeacherEventsCalendarDataTest(ProgramFrameworkTest):
     """The calendar_data JSON endpoint used by the calendar-based signup UI."""
 

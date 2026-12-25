@@ -238,7 +238,8 @@ class TeacherEventsModule(ProgramModuleObj):
                             gone.append(event_type)
                             continue
                         chosen[event_id] = (event, event_type)
-                        if event_type.is_interview() and UserAvailability.entriesBySlot(event).exclude(user=request.user).exists():
+                        # Keeping an interview the teacher already holds doesn't claim a new slot
+                        if event_type.is_interview() and event_id not in existing_ids and UserAvailability.entriesBySlot(event).exclude(user=request.user).exists():
                             taken.append(event_type)
                     # Read the clock after all the locks, so an event that started while waiting is kept
                     now = timezone.now()
