@@ -6,6 +6,7 @@ Tests for esp.survey
 - View tests: Cross-program teacher survey responses page
 """
 import datetime
+import re
 from importlib import import_module
 from types import SimpleNamespace
 
@@ -1271,6 +1272,33 @@ class SurveyOutputEscapingTest(TestCase):
         self.assertIn('(Q&A) show', eps)
         self.assertIn('(back\\\\slash) show', eps)
         self.assertTrue(eps.lstrip().startswith('%!PS'))
+
+    def test_histogram_keeps_options_with_special_characters(self):
+        import json
+        from django.template.loader import render_to_string
+        question_type = QuestionType.objects.create(name='Checkboxes', _param_names='', is_countable=True)
+        options = ['Q&A', "Don't know", 'Say "hi"', 'C++', '100%', 'Last']
+        question = Question.objects.create(survey=self.survey, name='Pick some', question_type=question_type,
+                                           _param_values='|'.join(options), seq=2)
+        response = SurveyResponse.objects.create(survey=self.survey)
+        Answer.objects.create(survey_response=response, question=question,
+                              value=json.dumps(['Q&A', 'C++']), value_type="<class 'list'>")
+        for template in ('survey/answers.html', 'survey/answers.tex'):
+            with self.subTest(template=template):
+                written = []
+
+                def fake_gs(args):
+                    with open(args[-1]) as eps:
+                        written.append(eps.read())
+                with patch('esp.survey.templatetags.survey.subprocess.call', fake_gs):
+                    render_to_string(template, {
+                        'q': {'question': question, 'answers': question.answer_set.all()},
+                        'survey': self.survey, 'num_participants': 1, 'tl': 'manage'})
+                labels = re.findall(r'^\((.*)\) show$', written[0], re.M)
+                for option in options:
+                    self.assertIn(option, labels)
+                for cut_off in ('Q', 'Don', 'Say ', 'C  '):
+                    self.assertNotIn(cut_off, labels)
 
     def test_histogram_image_name_changes_with_template(self):
         from io import BytesIO
