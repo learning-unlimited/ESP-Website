@@ -89,19 +89,27 @@ class ClassChangeRequestModule(ProgramModuleObj):
         else:
             context['success'] = False
 
+        meeting_times_by_section = {
+            section: sorted(section.get_meeting_times(), key=lambda slot: slot.start)
+            for section in sections
+        }
         if request.user.isStudent():
-            sections_by_slot = dict([(timeslot, [(section, 1 == StudentRegistration.valid_objects().filter(user=context['user'], section=section, relationship__name="Request").count()) for section in sections if section.get_meeting_times()[0] == timeslot and section.parent_class.grade_min <= request.user.getGrade(prog) <= section.parent_class.grade_max and section.parent_class not in list(enrollments.values()) and ESPUser.getRankInClass(request.user, section.parent_class) in (5, 10)]) for timeslot in timeslots])
+            sections_by_slot = dict([(timeslot, [(section, 1 == StudentRegistration.valid_objects().filter(user=context['user'], section=section, relationship__name="Request").count()) for section in sections if meeting_times_by_section[section][0] == timeslot and section.parent_class.grade_min <= request.user.getGrade(prog) <= section.parent_class.grade_max and section.parent_class not in list(enrollments.values()) and ESPUser.getRankInClass(request.user, section.parent_class) in (5, 10)]) for timeslot in timeslots])
         else:
-            sections_by_slot = dict([(timeslot, [(section, False) for section in sections if section.get_meeting_times()[0] == timeslot]) for timeslot in timeslots])
+            sections_by_slot = dict([(timeslot, [(section, False) for section in sections if meeting_times_by_section[section][0] == timeslot]) for timeslot in timeslots])
 
         fields = {}
         for i, timeslot in enumerate(sections_by_slot.keys()):
             choices = [('0', "I'm happy with my current enrollment.")]
             initial = '0'
-            for section in sections_by_slot[timeslot]:
-                choices.append((section[0].emailcode(), section[0].emailcode()+": "+section[0].title()))
-                if section[1]:
-                    initial = section[0].emailcode()
+            for section, requested in sections_by_slot[timeslot]:
+                code = section.emailcode()
+                num_blocks = len(meeting_times_by_section[section])
+                blocks = f'{num_blocks} block' if num_blocks == 1 else f'{num_blocks} blocks'
+                times = ', '.join(section.friendly_times())
+                choices.append((code, f'{code}: {section.title()} ({blocks}; {times})'))
+                if requested:
+                    initial = code
             fields['timeslot_'+str(i+1)] = forms.ChoiceField(label="Timeslot "+str(i+1)+" ("+timeslot.pretty_time()+")", choices=choices, initial=initial)
 
         form = type('ClassChangeRequestForm', (forms.Form,), fields)
