@@ -396,7 +396,9 @@ class OnSiteClassList(ProgramModuleObj):
                     if sec not in existing_sections and sec.id not in failed_add_sections:
                         error = sec.cannotAdd(user, not override_full, webapp=True)
                         if not error:
-                            reg_result = sec.preregister_student(user, overridefull=override_full, webapp=True)
+                            # The onsite grid changes actual enrollments, not lottery preferences.
+                            reg_result = sec.preregister_student(
+                                user, overridefull=override_full, prereg_verb='Enrolled', webapp=True)
                             if not reg_result:
                                 error = 'Class is currently full.'
                         else:
