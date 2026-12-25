@@ -197,6 +197,8 @@ class TeacherEventsModule(ProgramModuleObj):
     @meets_deadline('/Events')
     def event_signup(self, request, tl, one, two, module, extra, prog):
         if request.method == 'POST':
+            # The form lets the teacher keep a sign-up whose event had already started by now
+            checked_at = timezone.now()
             form = TeacherEventSignupForm(self, request.POST)
             if form.is_valid():
                 data = form.cleaned_data
@@ -233,6 +235,10 @@ class TeacherEventsModule(ProgramModuleObj):
                             gone.append(event_type)
                             continue
                         event = locked[event_id]
+                        # An event that had started was only offered as the teacher's own sign-up, which may since be cancelled
+                        if event.start < checked_at and event_id not in existing_ids:
+                            gone.append(event_type)
+                            continue
                         chosen[event_id] = (event, event_type)
                         if event_type.is_interview() and UserAvailability.entriesBySlot(event).exclude(user=request.user).exists():
                             taken.append(event_type)
