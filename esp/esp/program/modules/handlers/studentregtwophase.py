@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 from django.conf import settings
 from django.contrib import messages
 from django.db.models import Min, Q
-from django.http import HttpResponse, HttpResponseBadRequest, Http404
+from django.http import HttpResponseBadRequest, Http404, JsonResponse
 from django.template.loader import render_to_string
 
 from esp.cal.models import Event
@@ -401,7 +401,9 @@ class StudentRegTwoPhase(ProgramModuleObj):
         to_expire.update(end_date=datetime.datetime.now())
 
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return HttpResponse()
+            # The page counts the save only if it gets this reply: refusals
+            # (e.g. a closed deadline) can also have status 200.
+            return JsonResponse({'saved': True})
         else:
             return self.goToCore(tl)
 
