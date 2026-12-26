@@ -861,13 +861,17 @@ To open some steps before others, such as profiles before class registration:
 
 1. Set each module's Active Window.
 2. Close ``Student/All`` for students, or they can sign up for classes before the window opens by going straight to a page's address.
-3. Open ``Student/MainPage`` for students, or they can't open the registration main page.
+3. Make sure that ``Student/MainPage`` is open for students, or they can't open the registration main page. New programs open it for all of student registration.
 4. Give every other step its own open deadline, as in step 6 of `With both lotteries`_.
 
 With both lotteries
 -------------------
 
 To use only one of the lotteries, see `With only one lottery`_ first. For more about each module, see `Student Registration Phase Zero`_, `"Phase Zero" Management`_, `Two-phase Student Registration (StudentRegTwoPhase)`_ and `Lottery Frontend`_.
+
+For a new program, check both lottery questions on the new program form (/manage/newprogram) and enter the dates it asks for. That does steps 1 and 4 to 6 below for you, so you only need steps 2, 3 and 7. It doesn't open ``Student/Webapp`` (the student onsite webapp) or ``Student/Removal`` (removing classes after registration closes), so open those on the deadlines page if you need them.
+
+To add the lotteries to an existing program, follow all of the steps:
 
 1. On the module management page, click "+ Add Module" and check the questions about lottery registration to the *program* (the student lottery) and lottery admission for *classes* (the class lottery). Each one adds both the students' module and the admins' module.
 2. Check the order of the student modules: any steps students should finish before the lotteries (the profile is always first), then Program Lottery Registration, Two-Phase Student Registration, the steps that only selected students should take, and Student Class Registration.
@@ -878,7 +882,7 @@ To use only one of the lotteries, see `With only one lottery`_ first. For more a
    * Two-Phase Student Registration: when selected students can choose their class preferences (``Student/Classes/Lottery``).
    * Student Class Registration: when students can sign up for classes first come, first served (``Student/Classes``).
 
-5. On the deadlines page, close ``Student/All`` for students. New programs have it open for all of student registration. Closing it doesn't close registration: each step then follows its own deadline, and steps other than the lotteries and class registration can stay open throughout. If you leave it open, students can still enter the student lottery after it closes (until you run it), and selected students can open the class lottery and class registration pages outside their windows by going straight to their addresses.
+5. On the deadlines page, close ``Student/All`` for students. Programs created without a lottery have it open for all of student registration. Closing it doesn't close registration: each step then follows its own deadline, and steps other than the lotteries and class registration can stay open throughout. If you leave it open, students can still enter the student lottery after it closes (until you run it), and selected students can open the class lottery and class registration pages outside their windows by going straight to their addresses.
 6. Make sure that every other step has its own open deadline, now that ``Student/All`` is closed. A required step without one stops students at a "Registration Closed" page. For the modules listed under `Permission Types per Module Handler <module_schedule.rst#permission-types-per-module-handler>`_, set the module's Active Window. Open the others on the deadlines page, such as ``Student/Finaid``, ``Student/FormstackMedliab`` and ``Student/Payment``.
 7. On the tags page (/manage/[program]/[instance]/tags/learn), set ``program_size_by_grade`` to the number of places for each grade or range of grades, such as ``{"7-8": 100, "9-12": 300}``. Include every grade in the program exactly once: the student lottery won't run if a student in a missing or repeated grade has entered. You can also change ``student_lottery_group_max``, the largest group of students that can enter together (4 by default; 1 turns groups off).
 
@@ -898,7 +902,7 @@ Letting in students who didn't win
 To let in a student without the student lottery, use "Create new permissions" on the deadlines page to give them:
 
 * ``OverridePhaseZero``, which counts them as selected. They can then use the later steps while those steps' deadlines are open, including the class lottery.
-* ``Student/MainPage``, which winners get automatically. Without it (or ``Student/All``), they can't open the registration main page once the class lottery closes (or at all, if there isn't one).
+* ``Student/MainPage``, which winners get automatically. Without it (or ``Student/All``), they can't open the registration main page once the class lottery closes (or at all, if there isn't one). They don't need it if that deadline is open for all students, as it is in new programs.
 
 They count towards ``program_size_by_grade``, so raise it to make room for them. Otherwise they could take a winner's place. Undoing the student lottery doesn't remove permissions given this way.
 
@@ -910,7 +914,7 @@ Follow the steps for both lotteries, with these differences.
 **Class lottery only:**
 
 * Don't add the student lottery's modules, and skip the steps about them. Every student in the program's grade range can then take part in the class lottery, and in first-come, first-served registration after it.
-* After closing ``Student/All``, open ``Student/MainPage`` for students. Otherwise they can't open the registration main page once the class lottery closes, since there are no student lottery winners to get it automatically.
+* After closing ``Student/All``, make sure that ``Student/MainPage`` is open for students. Otherwise they can't open the registration main page once the class lottery closes, since there are no student lottery winners to get it automatically.
 * ``program_size_by_grade`` is optional. If you set it, it still limits how many students can register.
 
 **Student lottery only:**

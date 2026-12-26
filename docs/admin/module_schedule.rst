@@ -109,6 +109,8 @@ These dates are only asked for when creating a program. If you add a lottery to 
 2. Give the other steps their own deadlines too (see `Student Permissions with Lotteries`_).
 3. Close ``Student/All`` on the deadlines page. While it is open, students can use every stage outside its dates.
 
+For the full steps, see `Setting up student registration <program_modules.rst#setting-up-student-registration>`_.
+
 Default Core Permissions
 ------------------------
 By default, ``prepare_program()`` generates base role permissions for students and teachers:
