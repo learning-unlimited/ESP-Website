@@ -84,6 +84,10 @@ While "Force show required modules" is on:
 
    Figure 7: A student who wasn't selected in the student lottery
 
+Regardless of that setting:
+
+- **New programs:** selecting a lottery on the new program form (``/manage/newprogram``) now also asks for that lottery's dates and for when class registration opens. The new program gets a deadline for each of these stages, and for each other registration step, instead of ``Student/All``, which opened every step (including class registration) for all of student registration. ``Student/Removal`` and the student webapp (``Student/Webapp``) are therefore not opened for these programs until you open them on the deadlines page. New programs without a lottery still get ``Student/All``, and now also ``Student/MainPage``, which keeps the registration main page open if you close ``Student/All`` early. Existing programs are not changed.
+
 Scheduling Check Legends
 ========================
 

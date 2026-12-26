@@ -79,6 +79,11 @@ class ProgramSettingsForm(ProgramCreationForm):
     teacher_reg_end   = None
     student_reg_start = None
     student_reg_end   = None
+    student_lottery_start = None
+    student_lottery_end   = None
+    class_lottery_start   = None
+    class_lottery_end     = None
+    class_reg_start       = None
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 

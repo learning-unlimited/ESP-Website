@@ -32,6 +32,16 @@ from esp.resources.models import Resource, ResourceType
 from esp.tests.util import user_role_setup
 from esp.users.models import ESPUser, Permission
 
+# Dates that ProgramCreationForm requires when the lottery modules are selected,
+# for programs whose student registration opened in 2000
+LOTTERY_DATES = {
+    'student_lottery_start': '2000-01-01 00:00:00',
+    'student_lottery_end':   '2000-02-01 00:00:00',
+    'class_lottery_start':   '2000-02-01 00:00:00',
+    'class_lottery_end':     '2000-03-01 00:00:00',
+    'class_reg_start':       '2000-03-01 00:00:00',
+}
+
 
 # ---------------------------------------------------------------------------
 # User factory
@@ -187,14 +197,15 @@ def make_program(
         'sibling_discount':  sibling_discount,
     }
 
-    pcf = ProgramCreationForm(prog_form_values)
+    # The form requires dates for the lotteries, but the program is left with every stage open
+    pcf = ProgramCreationForm({**prog_form_values, **LOTTERY_DATES})
     if not pcf.is_valid():
         raise ValueError(
             "make_program(): ProgramCreationForm is invalid: %s" % pcf.errors
         )
 
     temp_prog = pcf.save(commit=False)
-    perms, modules = prepare_program(temp_prog, pcf.data)
+    perms, modules = prepare_program(temp_prog, prog_form_values)
 
     new_prog = pcf.save(commit=False)
     ptype_slug = re.sub(

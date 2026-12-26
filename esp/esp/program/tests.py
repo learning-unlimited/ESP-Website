@@ -64,7 +64,7 @@ from esp.program.controllers.lunch_constraints import LunchConstraintGenerator
 from esp.program.forms import ProgramCreationForm
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.setup import prepare_program, commit_program
-from esp.tests.factories import make_user, make_program, make_class as _make_class
+from esp.tests.factories import LOTTERY_DATES, make_user, make_program, make_class as _make_class
 from esp.tests.util import CacheFlushTestCase as TestCase, user_role_setup
 
 from datetime import datetime, timedelta
@@ -428,6 +428,7 @@ class ProgramHappenTest(TestCase):
                 'publish_start':     '2000-01-01 00:00:00',
                 'publish_end':       '3001-01-01 00:00:00',
                 'base_cost':         '666',
+                **LOTTERY_DATES,
             }
         self.client.post('/manage/newprogram', prog_dict)
         self.client.post('/manage/newprogram?checked=1', {})
@@ -807,6 +808,11 @@ class ProgramFrameworkTest(TestCase):
                 'teacher_reg_end':   '2000-01-01 00:00:00',
                 'student_reg_start': '1901-01-01 00:00:00',
                 'student_reg_end':   '2000-01-01 00:00:00',
+                'student_lottery_start': '1901-01-01 00:00:00',
+                'student_lottery_end':   '1901-02-01 00:00:00',
+                'class_lottery_start':   '1901-02-01 00:00:00',
+                'class_lottery_end':     '1901-03-01 00:00:00',
+                'class_reg_start':       '1901-03-01 00:00:00',
                 'base_cost':         '666',
                 'finaid_cost':       '37',
             }
@@ -2749,6 +2755,157 @@ class ProgramCreationFormDateValidationTest(TestCase):
         self.assertNotIn('student_reg_end', form.errors)
 
 
+class NewProgramLotteryDatesTest(TestCase):
+    """The new program form's dates for the student and class lotteries."""
+
+    LOTTERIES = {'student_lottery': 'StudentRegPhaseZero', 'class_lottery': 'StudentRegTwoPhase'}
+
+    def setUp(self):
+        user_role_setup()
+        self.now = datetime.now().replace(second=0, microsecond=0)
+        self.category = ClassCategories.objects.create(symbol='X', category='Everything')
+
+    def day(self, offset):
+        return self.now + timedelta(days=offset)
+
+    def form_data(self, lotteries=(), **days):
+        """Form data with the given lotteries selected. Dates are days from now, or None to leave them out."""
+        days = {'student_reg_start': -1, 'student_reg_end': 40, 'teacher_reg_start': -1, 'teacher_reg_end': 40, **days}
+        data = {
+            'program_type': 'Splash',
+            'term': '2222_Fall',
+            'term_friendly': 'Fall 2222',
+            'grade_min': '7',
+            'grade_max': '12',
+            'director_email': 'info@test.learningu.org',
+            'program_size_max': '3000',
+            'base_cost': '0',
+            'class_categories': [self.category.id],
+            'program_modules': [ProgramModule.objects.get(handler=self.LOTTERIES[x]).id for x in lotteries],
+        }
+        data.update({name: self.day(offset).strftime('%Y-%m-%d %H:%M:%S') for name, offset in days.items() if offset is not None})
+        return data
+
+    BOTH_DATES = {'student_lottery_start': 0, 'student_lottery_end': 10, 'class_lottery_start': 11,
+                  'class_lottery_end': 20, 'class_reg_start': 21}
+
+    def form_errors(self, lotteries, **days):
+        return ProgramCreationForm(self.form_data(lotteries, **days)).errors
+
+    def create_program(self, lotteries, **days):
+        """Create a program through the form page."""
+        make_user('Administrator', username='newprog_admin')
+        self.assertTrue(self.client.login(username='newprog_admin', password='password'))
+        response = self.client.post('/manage/newprogram', self.form_data(lotteries, **days))
+        self.assertEqual(response.status_code, 302)
+        return Program.objects.get(url='Splash/2222_Fall')
+
+    def student_deadlines(self, program):
+        perms = Permission.objects.filter(program=program, permission_type__startswith='Student')
+        self.assertEqual(set(perms.values_list('role__name', flat=True)), {'Student'})
+        self.assertEqual(perms.count(), perms.values('permission_type').distinct().count())
+        return {perm.permission_type: (perm.start_date, perm.end_date) for perm in perms}
+
+    def test_dates_required_for_selected_lotteries(self):
+        self.assertEqual(self.form_errors([]), {})
+        self.assertEqual(set(self.form_errors(['student_lottery'])),
+                         {'student_lottery_start', 'student_lottery_end', 'class_reg_start'})
+        self.assertEqual(set(self.form_errors(['class_lottery'])),
+                         {'class_lottery_start', 'class_lottery_end', 'class_reg_start'})
+        self.assertEqual(set(self.form_errors(['student_lottery', 'class_lottery'])), set(self.BOTH_DATES))
+        self.assertEqual(self.form_errors(['student_lottery', 'class_lottery'], **self.BOTH_DATES), {})
+
+    def test_dates_for_other_lotteries_are_dropped(self):
+        #   Out of order, but there's no student lottery to have them
+        form = ProgramCreationForm(self.form_data(['class_lottery'], **{
+            **self.BOTH_DATES, 'student_lottery_start': 50, 'student_lottery_end': 45}))
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertIsNone(form.cleaned_data['student_lottery_start'])
+        self.assertIsNone(form.cleaned_data['student_lottery_end'])
+        self.assertEqual(form.cleaned_data['class_lottery_start'], self.day(11))
+
+        form = ProgramCreationForm(self.form_data([], **self.BOTH_DATES))
+        self.assertTrue(form.is_valid(), form.errors)
+        for name in self.BOTH_DATES:
+            self.assertIsNone(form.cleaned_data[name])
+
+    def test_dates_must_be_in_order(self):
+        both = ['student_lottery', 'class_lottery']
+        for changes, field in (
+            ({'student_lottery_start': -2}, 'student_lottery_start'),
+            ({'student_lottery_end': 0}, 'student_lottery_end'),
+            ({'class_lottery_start': 9}, 'class_lottery_start'),
+            ({'class_lottery_end': 11}, 'class_lottery_end'),
+            ({'class_reg_start': 19}, 'class_reg_start'),
+            ({'class_reg_start': 40}, 'class_reg_start'),
+            ({'class_lottery_end': 50, 'class_reg_start': 51}, 'class_reg_start'),
+        ):
+            with self.subTest(**changes):
+                self.assertEqual(list(self.form_errors(both, **{**self.BOTH_DATES, **changes})), [field])
+
+    def test_stages_can_meet(self):
+        self.assertEqual(self.form_errors(['student_lottery', 'class_lottery'], student_lottery_start=-1,
+                                          student_lottery_end=10, class_lottery_start=10, class_lottery_end=20,
+                                          class_reg_start=20), {})
+
+    def test_no_lottery_opens_everything(self):
+        deadlines = self.student_deadlines(self.create_program([]))
+        period = (self.day(-1), self.day(40))
+        self.assertEqual(deadlines['Student/All'], period)
+        self.assertEqual(deadlines['Student/MainPage'], period)
+        self.assertEqual(deadlines['Student/Classes'], period)
+
+    def test_lotteries_get_their_own_deadlines(self):
+        program = self.create_program(['student_lottery', 'class_lottery'], **self.BOTH_DATES)
+        deadlines = self.student_deadlines(program)
+        self.assertNotIn('Student/All', deadlines)
+        self.assertNotIn('Student/Catalog', deadlines)
+        stages = {
+            'StudentRegPhaseZero': ('Student/PhaseZero', (self.day(0), self.day(10))),
+            'StudentRegTwoPhase': ('Student/Classes/Lottery', (self.day(11), self.day(20))),
+            'StudentClassRegModule': ('Student/Classes', (self.day(21), self.day(40))),
+        }
+        for handler, (perm_type, dates) in stages.items():
+            self.assertEqual(deadlines[perm_type], dates)
+            #   The module management page starts out with the same dates
+            pmo = ProgramModuleObj.objects.get(program=program, module__handler=handler)
+            self.assertEqual((pmo.start_date, pmo.end_date), dates)
+        for perm_type in ('Student/MainPage', 'Student/Confirm', 'Student/Finaid', 'Student/Payment'):
+            self.assertEqual(deadlines[perm_type], (self.day(-1), self.day(40)))
+
+    def test_one_lottery(self):
+        program = self.create_program(['class_lottery'], class_lottery_start=0, class_lottery_end=10, class_reg_start=11)
+        deadlines = self.student_deadlines(program)
+        self.assertNotIn('Student/All', deadlines)
+        self.assertNotIn('Student/PhaseZero', deadlines)
+        self.assertEqual(deadlines['Student/Classes/Lottery'], (self.day(0), self.day(10)))
+        self.assertEqual(deadlines['Student/Classes'], (self.day(11), self.day(40)))
+
+    def test_program_listed_between_stages(self):
+        """Students can find the program from their account while they wait for the class lottery."""
+        program = self.create_program(['student_lottery', 'class_lottery'], student_lottery_start=-1,
+                                      student_lottery_end=-0.5, class_lottery_start=5, class_lottery_end=10, class_reg_start=11)
+        student = make_user('Student')
+        profile = RegistrationProfile.getLastProfile(student)
+        profile.student_info = StudentInfo.objects.create(user=student, graduation_year=ESPUser.YOGFromGrade(9))
+        profile.save()
+        self.assertTrue(self.client.login(username=student.username, password='password'))
+        #   Which goes straight to registration when only one program is open
+        self.assertRedirects(self.client.get('/myesp/redirect'), '/learn/%s/studentreg' % program.getUrlBase())
+
+    def test_template_dates_are_filled_in(self):
+        template = self.create_program(['student_lottery', 'class_lottery'], **self.BOTH_DATES)
+        form = self.client.get('/manage/newprogram?template_prog=%d' % template.id).context['form']
+        for name, offset in {**self.BOTH_DATES, 'student_reg_start': -1, 'student_reg_end': 40}.items():
+            self.assertEqual(form[name].value(), self.day(offset), name)
+
+    def test_settings_form_has_no_lottery_dates(self):
+        from esp.program.modules.forms.admincore import ProgramSettingsForm
+        form = ProgramSettingsForm(self.form_data(['student_lottery', 'class_lottery']))
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertFalse(set(self.BOTH_DATES) & set(form.fields))
+
+
 class SubmitTransactionRequiresPostTest(TestCase):
     def test_get_returns_405(self):
         response = self.client.get(reverse('manage_submit_transaction'))
@@ -3001,6 +3158,7 @@ class NewProgramTemplateCopyTest(TestCase):
             'publish_start': '2000-01-01 00:00:00',
             'publish_end': '3001-01-01 00:00:00',
             'base_cost': '0',
+            **LOTTERY_DATES,
         })
         self.assertEqual(response.status_code, 302)
         new_prog = Program.objects.get(url='TemplateCopy/2223_Summer')
