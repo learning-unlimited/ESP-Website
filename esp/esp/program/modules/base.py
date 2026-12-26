@@ -589,6 +589,24 @@ class ProgramModuleObj(ExpirableModel):
         request.tl = tl
         return render_to_response('program/modules/gate_not_open.html', request, {'program': prog, 'module': self})
 
+    def student_lottery_ahead(self, user):
+        """The student lottery (a 'completed' gate) listed before this module, or at the same seq, that hasn't
+        selected the user, if registration holds students at it.
+
+        Until the student lottery selects them, students (including those who didn't enter) can only open
+        the student registration pages listed before it. findModule holds them at the lottery on the
+        registration main page and the core module's other pages, but not on other modules' pages.
+        """
+        from esp.program.modules.checklist import forces_required_modules
+        if (self.gate_lifts == 'completed' or isinstance(self, CoreModule) or self.module.module_type != 'learn'
+                or not forces_required_modules(self.program)):
+            return None
+        for m in self.program.getModules(tl='learn'):
+            # A tie in seq leaves the order undefined, so a lottery at the same seq counts as before this module
+            if m.gate_lifts == 'completed' and m.isRequired() and m.seq <= self.seq and m.gate_status(user) != 'passed':
+                return m
+        return None
+
     def inModulesList(self):
         return self.isStep()
 
@@ -785,14 +803,41 @@ needs_student = user_passes_test(
     call_tl='learn',
 )
 
+def _onsite_staff_for(program, user_id):
+    """Whether the user with id user_id, the staff member behind an onsite morph, is onsite staff or an
+    administrator for program."""
+    staff = ESPUser.objects.filter(id=user_id).first()
+    return bool(staff and (staff.isOnsite(program) or staff.isAdmin(program)))
+
+
+def selected_in_student_lottery(method):
+    """Send students whom the student lottery hasn't selected from the pages after it to the registration
+    main page, which holds them at the lottery (see ProgramModuleObj.student_lottery_ahead). Onsite staff
+    of this program registering a student (an onsite morph) pass."""
+    from esp.program.modules.checklist import MAINPAGE_VIEWS
+
+    @wraps(method)
+    def _check(moduleObj, request, tl, *args, **kwargs):
+        # The session flag ESPUser.updateOnsite() reads; calling that would mark the user as onsite staff.
+        # It doesn't say which program's staff started the morph, so check that they're staff for this one.
+        morph = request.session.get('user_morph') or {}
+        onsite = morph.get('onsite') is True and _onsite_staff_for(moduleObj.program, morph.get('olduser_id'))
+        if not onsite and moduleObj.student_lottery_ahead(request.user) is not None:
+            return HttpResponseRedirect(f'/learn/{moduleObj.program.getUrlBase()}/{MAINPAGE_VIEWS["learn"]}')
+        return method(moduleObj, request, tl, *args, **kwargs)
+    return _check
+
+
 def needs_student_in_grade(method):
-    """Require that the user is a logged-in student within the program grade range.
+    """Require that the user is a logged-in student within the program grade range, whom the program's
+    student lottery has selected if registration comes after one.
 
     Combines needs_student (login + student/admin check) with meets_grade
     (grade range check) so that each failure renders the appropriate error
-    page (notastudent.html or wronggrade.html respectively).
+    page (notastudent.html or wronggrade.html respectively), then
+    selected_in_student_lottery.
     """
-    decorated = needs_student(meets_grade(method))
+    decorated = needs_student(meets_grade(selected_in_student_lottery(method)))
     # Override .method to point to the original unwrapped function.
     # Without this, .method would point to the meets_grade wrapper (which is
     # the "view_method" from needs_student's perspective).  Other code (e.g.

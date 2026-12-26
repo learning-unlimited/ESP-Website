@@ -313,6 +313,15 @@ def delist(x):
         return x
 
 
+def _text_cell(ws, row, column, value):
+    """ Write a cell, keeping text as text: openpyxl would otherwise store a
+    string that starts with '=' (say, a survey answer) as a formula. """
+    cell = ws.cell(row=row, column=column, value=value)
+    if isinstance(value, str):
+        cell.data_type = 's'
+    return cell
+
+
 def dump_survey_xlsx(user, prog, surveys, request, tl):
     from esp.program.models import ClassSubject, ClassSection
     if tl == 'manage' and all(get_int_param(request, key) is None for key in ['teacher_id', 'classsection_id', 'classsubject_id']):
@@ -338,7 +347,7 @@ def dump_survey_xlsx(user, prog, surveys, request, tl):
             q_dict = {}
             for q in qs:
                 q_dict[q.id] = i
-                ws.cell(row=1, column=i, value=q.name)
+                _text_cell(ws, 1, i, q.name)
                 i += 1
             i = 2
             sr_dict = {}
@@ -351,7 +360,7 @@ def dump_survey_xlsx(user, prog, surveys, request, tl):
                 i += 1
             for a in Answer.objects.filter(question__in=qs).order_by('id'):
                 if a.survey_response_id in sr_dict and a.question_id in q_dict:
-                    ws.cell(row=sr_dict[a.survey_response_id], column=q_dict[a.question_id], value=delist(a.answer))
+                    _text_cell(ws, sr_dict[a.survey_response_id], q_dict[a.question_id], delist(a.answer))
 
             # PER-CLASS QUESTIONS
             if len(s.name) > 19:
@@ -367,7 +376,7 @@ def dump_survey_xlsx(user, prog, surveys, request, tl):
             q_dict_perclass = {}
             for q in qs_perclass:
                 q_dict_perclass[q.id] = i
-                ws_perclass.cell(row=1, column=i, value=q.name)
+                _text_cell(ws_perclass, 1, i, q.name)
                 i += 1
             i = 2
             src_dict_perclass = {}
@@ -388,11 +397,11 @@ def dump_survey_xlsx(user, prog, surveys, request, tl):
                         cell = ws_perclass.cell(row=i, column=2, value=sr.time_filled.replace(tzinfo=None))
                         cell.number_format = 'yyyy-mm-dd hh:mm:ss'
                     if cs:
-                        ws_perclass.cell(row=i, column=3, value=cs.emailcode())
-                        ws_perclass.cell(row=i, column=4, value=cs.title())
+                        _text_cell(ws_perclass, i, 3, cs.emailcode())
+                        _text_cell(ws_perclass, i, 4, cs.title())
                     i += 1
                 if a.question_id in q_dict_perclass:
-                    ws_perclass.cell(row=row, column=q_dict_perclass[a.question_id], value=delist(a.answer))
+                    _text_cell(ws_perclass, row, q_dict_perclass[a.question_id], delist(a.answer))
 
         # Ensure at least one sheet exists
         if len(wb.sheetnames) == 0:

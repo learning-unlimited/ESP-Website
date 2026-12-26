@@ -353,6 +353,13 @@ class ProfileTest(TestCase):
         self.assertEqual(ESPUser.objects.get(username='bjones'), self.u)
         self.assertEqual(Group.objects.get(name='Test Group'), self.group)
 
+def make_student_lottery_optional():
+    """Test programs turn on every module, including the student lottery, which as a required step would
+    keep students it hasn't selected away from the other student modules. Call before the program's modules
+    are set up."""
+    ProgramModule.objects.filter(handler='StudentRegPhaseZero').update(required=False)
+
+
 class ProgramHappenTest(TestCase):
     """
     Make a program happen!
@@ -389,6 +396,7 @@ class ProgramHappenTest(TestCase):
     def makeprogram(self):
         """ Test program creation through the web form. """
         # Make stuff that a program needs
+        make_student_lottery_optional()
         ClassCategories.objects.create(symbol='X', category='Everything')
         ClassCategories.objects.create(symbol='N', category='Nothing')
         ProgramModule.objects.create(link_title='Default Module', admin_title='Default Module (do stuff)', module_type='learn', handler='StudentRegCore', seq=0, required=False)
@@ -657,6 +665,7 @@ class ProgramFrameworkTest(TestCase):
         ]
 
         #   Create the program
+        make_student_lottery_optional()
         self.program = make_program(
             program_type=settings['program_type'],
             instance_name=settings['program_instance_name'],

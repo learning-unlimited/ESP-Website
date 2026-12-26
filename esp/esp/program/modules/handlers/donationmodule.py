@@ -33,7 +33,7 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
-from esp.program.modules.base import ProgramModuleObj, usercheck_usetl, meets_deadline, main_call, meets_cap
+from esp.program.modules.base import ProgramModuleObj, usercheck_usetl, meets_deadline, main_call, meets_cap, selected_in_student_lottery
 from esp.utils.web import render_to_response
 from esp.users.models import ESPUser, Record, RecordType
 from esp.tagdict.models import Tag
@@ -167,6 +167,7 @@ class DonationModule(ProgramModuleObj):
 
     @main_call
     @usercheck_usetl
+    @selected_in_student_lottery
     @meets_deadline('/ExtraCosts')
     @meets_cap
     def donation(self, request, tl, one, two, module, extra, prog):
