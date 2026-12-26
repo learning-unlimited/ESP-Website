@@ -275,6 +275,8 @@ class ClassSearchModule(ProgramModuleObj):
 
         try:
             flag_type = self.program.flag_types.get(id=flag_type_id)
+            if not flag_type.allow_comments:
+                comment = ''
             # Build the queryset first so an invalid query doesn't create a rule.
             qb = self.query_builder()
             decoded = json.loads(query_data)

@@ -2182,11 +2182,65 @@ class ClassFlagTeacherVisibilityTest(ProgramFrameworkTest):
         self.assertEqual(len(mail.outbox), 0)
 
     def test_flag_type_form_includes_new_fields(self):
-        """FlagTypeForm includes show_to_teacher and notify_teacher_by_email."""
+        """FlagTypeForm includes show_to_teacher, notify_teacher_by_email, and allow_comments."""
         from esp.program.forms import FlagTypeForm
         form = FlagTypeForm()
         self.assertIn('show_to_teacher', form.fields)
         self.assertIn('notify_teacher_by_email', form.fields)
+        self.assertIn('allow_comments', form.fields)
+        self.assertTrue(form.fields['allow_comments'].initial)
+
+    def test_allow_comments_default_and_form_persistence(self):
+        """ClassFlagType.allow_comments defaults to True and FlagTypeForm saves both values."""
+        from esp.program.forms import FlagTypeForm
+        from esp.program.models import ClassFlagType
+
+        ft_default = ClassFlagType.objects.create(name='Default Comments Flag')
+        self.assertTrue(ft_default.allow_comments)
+
+        create_form = FlagTypeForm(data={
+            'name': 'No Comments Flag',
+            'color': '#123456',
+            'seq': 0,
+            'allow_comments': False,
+        })
+        self.assertTrue(create_form.is_valid(), create_form.errors)
+        ft = create_form.save()
+        ft.refresh_from_db()
+        self.assertFalse(ft.allow_comments)
+
+        edit_form = FlagTypeForm(data={
+            'name': 'No Comments Flag',
+            'color': '#123456',
+            'seq': 0,
+            'allow_comments': True,
+        }, instance=ft)
+        self.assertTrue(edit_form.is_valid(), edit_form.errors)
+        edit_form.save()
+        ft.refresh_from_db()
+        self.assertTrue(ft.allow_comments)
+
+    def test_flag_class_strips_comment_when_disallowed(self):
+        """ClassFlag.flag_class() strips comments for allow_comments=False and keeps them for True."""
+        from esp.program.models import AutoClassFlagRule, ClassFlag, ClassFlagType
+
+        no_comment_type = ClassFlagType.objects.create(
+            name='No Comment Type', allow_comments=False)
+        self.program.flag_types.add(no_comment_type)
+
+        flag, created = ClassFlag.flag_class(
+            self.subject, no_comment_type, comment='Should be stripped', user=self.admin_user)
+        self.assertTrue(created)
+        self.assertEqual(flag.comment, '')
+
+        rule = AutoClassFlagRule(
+            program=self.program, flag_type=no_comment_type, rule_data='{}', comment='Rule note')
+        self.assertEqual(rule.get_comment(), '')
+
+        allow_flag, created2 = ClassFlag.flag_class(
+            self.subject, self.teacher_visible_type, comment='Keep this', user=self.admin_user)
+        self.assertTrue(created2)
+        self.assertEqual(allow_flag.comment, 'Keep this')
 
     def test_newflag_email_failure_returns_warning(self):
         """If send_teacher_notification() raises, newflag() still returns 200

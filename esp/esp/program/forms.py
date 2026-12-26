@@ -613,11 +613,18 @@ class ClassFlagForm(forms.ModelForm):
         model = ClassFlag
         fields = ['subject', 'flag_type', 'comment']
 
+    def clean(self):
+        cleaned_data = super().clean()
+        flag_type = cleaned_data.get('flag_type')
+        if flag_type is not None and not flag_type.allow_comments:
+            cleaned_data['comment'] = ''
+        return cleaned_data
+
 class FlagTypeForm(forms.ModelForm):
     class Meta:
         model = ClassFlagType
         fields = ['name', 'color', 'seq', 'show_in_scheduler', 'show_in_dashboard',
-                  'show_to_teacher', 'notify_teacher_by_email']
+                  'show_to_teacher', 'notify_teacher_by_email', 'allow_comments']
 
 class RecordTypeForm(forms.ModelForm):
     def clean_name(self):
