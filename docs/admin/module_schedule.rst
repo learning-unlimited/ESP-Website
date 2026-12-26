@@ -94,11 +94,23 @@ The new program setup form collects four primary date boundaries:
 * ``teacher_reg_start``: Opening timestamp for teacher registration.
 * ``teacher_reg_end``: Closing timestamp for teacher registration.
 
+Selecting a lottery question on the form also asks for that lottery's dates, and for when class registration opens:
+
+* ``student_lottery_start``, ``student_lottery_end``: When students can enter the lottery to the program.
+* ``class_lottery_start``, ``class_lottery_end``: When students can enter the lottery for classes.
+* ``class_reg_start``: When students can start signing up for classes directly. This closes at ``student_reg_end``.
+
+The stages must be in this order, can't overlap, and must fall within student registration. Leave some time between
+them to run each lottery. These dates are only asked for when creating a program: if you add a lottery to an existing
+program, set its dates on the module management page or the deadlines page.
+
 Default Core Permissions
 ------------------------
 By default, ``prepare_program()`` generates base role permissions for students and teachers:
 
-* ``Student/All``: Dated with ``student_reg_start`` and ``student_reg_end``.
+* ``Student/All``: Dated with ``student_reg_start`` and ``student_reg_end``. Not created with lottery dates (see below).
+* ``Student/MainPage``: Dated with ``student_reg_start`` and ``student_reg_end``, so the registration main page stays
+  open if ``Student/All`` is closed early.
 * ``Student/Profile``: Starts on ``student_reg_start``.
 * ``Teacher/All``: Dated with ``teacher_reg_start`` and ``teacher_reg_end``.
 * ``Teacher/Classes/View``, ``Teacher/MainPage``, ``Teacher/Profile``: Start on ``teacher_reg_start``.
@@ -107,6 +119,22 @@ By default, ``prepare_program()`` generates base role permissions for students a
   while scheduling is in progress to hide assignments that are not final yet, then re-open it once the schedule
   is settled. Note that ``Teacher/All`` and ``Teacher/Classes/All`` imply it, so those must not be open at the
   same time for the deadline to take effect.
+
+Student Permissions with Lotteries
+----------------------------------
+``Student/All`` opens every step at once, so when lottery dates are given each stage gets its own permission instead:
+
+* ``Student/PhaseZero``: Dated with ``student_lottery_start`` and ``student_lottery_end``.
+* ``Student/Classes/Lottery``: Dated with ``class_lottery_start`` and ``class_lottery_end``.
+* ``Student/Classes``: Dated with ``class_reg_start`` and ``student_reg_end``.
+* The other steps (``Student/MainPage``, ``Student/Acknowledgement``, ``Student/FormstackMedliab``,
+  ``Student/Applications``, ``Student/Classes/Lunch``, ``Student/Confirm``, ``Student/Cancel``, ``Student/Finaid``,
+  ``Student/ExtraCosts`` and ``Student/Payment``): Dated with ``student_reg_start`` and ``student_reg_end``.
+
+``Student/Removal`` and ``Student/Webapp`` are not created, so open them on the deadlines page if you need them.
+Neither is ``Student/Catalog``: the catalog is open unless that deadline exists and is closed.
+
+Code that calls ``prepare_program()`` without ``class_reg_start`` gets ``Student/All``, whichever modules it selects.
 
 Module-Associated Permission Generation
 ---------------------------------------
@@ -255,4 +283,4 @@ Developer Reference & File Locations
 
 * **Program Setup Utility**: ``esp/esp/program/setup.py`` (``prepare_program``, ``commit_program``)
 * **Module Base & Factory**: ``esp/esp/program/modules/base.py`` (``getFromProgModule``, ``ProgramModuleObj``)
-* **Unit Test Suite**: ``esp/esp/program/tests.py`` (``NewProgramModulePermissionsTest``)
+* **Unit Test Suite**: ``esp/esp/program/tests.py`` (``NewProgramModulePermissionsTest``, ``NewProgramLotteryDatesTest``)
