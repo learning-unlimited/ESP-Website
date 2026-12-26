@@ -1,8 +1,11 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import random
+from unittest.mock import patch
 
-from esp.program.models import ClassSection, RegistrationType, StudentRegistration
+from esp.cal.models import Event, EventType
+from esp.program.class_status import ClassStatus
+from esp.program.models import ClassCategories, ClassSection, RegistrationType, StudentRegistration
 from esp.program.modules.base import ProgramModule, ProgramModuleObj
 from esp.program.tests import ProgramFrameworkTest
 from esp.tests.factories import make_class, make_program
@@ -354,3 +357,131 @@ class UnenrollModuleTest(ProgramFrameworkTest):
         other_reg.refresh_from_db()
         self.assertIsNone(own_reg.end_date)
         self.assertEqual(other_reg.end_date, frozen_end)
+
+    def _create_timed_section(self, program, start, title, category=None, status=ClassStatus.ACCEPTED):
+        cls = make_class(program, self.teachers[0], title=title, accept=(status == ClassStatus.ACCEPTED))
+        if category is not None:
+            cls.category = category
+        cls.status = status
+        cls.save()
+        section = cls.get_sections().first()
+        section.status = status
+        section.save()
+        event_type = EventType.get_from_desc('Class Time Block')
+        slot = Event.objects.create(
+            name=title,
+            short_description=title,
+            description=title,
+            start=start,
+            end=start + timedelta(minutes=50),
+            event_type=event_type,
+            program=program,
+        )
+        section.meeting_times.add(slot)
+        return section
+
+    def test_auto_unenroll_expires_only_upcoming_and_calls_signals_and_mailman(self):
+        """Unchecked-in student in a >60m past section loses upcoming (not past) registrations."""
+        now = datetime.now()
+        enrolled_rt = RegistrationType.objects.get(name='Enrolled')
+        StudentRegistration.objects.all().delete()
+
+        past_section = self._create_timed_section(self.program, now - timedelta(minutes=90), 'Past Class')
+        upcoming_section = self._create_timed_section(self.program, now + timedelta(minutes=30), 'Upcoming Class')
+        recent_section = self._create_timed_section(self.program, now - timedelta(minutes=30), 'Recent Class')
+        lunch_cat = ClassCategories.objects.create(category='LunchCat2893', symbol='L', is_lunch=True)
+        lunch_section = self._create_timed_section(
+            self.program, now + timedelta(minutes=45), 'Lunch Block', category=lunch_cat)
+        cancelled_section = self._create_timed_section(
+            self.program, now + timedelta(minutes=50), 'Cancelled Block', status=ClassStatus.CANCELLED)
+
+        noshow = self.students[0]
+        checked_in = self.students[1]
+        recent_student = self.students[2]
+        attended_rt = RecordType.objects.get(name='attended')
+        Record.objects.filter(program=self.program, event=attended_rt).delete()
+        Record.objects.create(event=attended_rt, program=self.program, user=checked_in)
+
+        noshow_past = StudentRegistration.objects.create(user=noshow, section=past_section, relationship=enrolled_rt)
+        noshow_upcoming = StudentRegistration.objects.create(user=noshow, section=upcoming_section, relationship=enrolled_rt)
+        noshow_lunch = StudentRegistration.objects.create(user=noshow, section=lunch_section, relationship=enrolled_rt)
+        noshow_cancelled = StudentRegistration.objects.create(user=noshow, section=cancelled_section, relationship=enrolled_rt)
+        checked_upcoming = StudentRegistration.objects.create(user=checked_in, section=upcoming_section, relationship=enrolled_rt)
+        StudentRegistration.objects.create(user=checked_in, section=past_section, relationship=enrolled_rt)
+        StudentRegistration.objects.create(user=recent_student, section=recent_section, relationship=enrolled_rt)
+        recent_upcoming = StudentRegistration.objects.create(user=recent_student, section=upcoming_section, relationship=enrolled_rt)
+
+        # Foreign program registration must never be touched
+        other_program = make_program(
+            program_type='OtherAuto',
+            instance_name='2224_Spring',
+            instance_label='Spring 2224',
+            start_time=now + timedelta(minutes=30),
+            admins=[self.admin],
+            categories=self.categories,
+        )
+        other_section = self._create_timed_section(other_program, now + timedelta(minutes=30), 'Foreign Class')
+        other_reg = StudentRegistration.objects.create(user=noshow, section=other_section, relationship=enrolled_rt)
+
+        self.client.login(username='admin', password='password')
+        url = '/onsite/' + self.program.url + '/auto_unenroll'
+        with patch('esp.program.modules.handlers.unenrollmodule.signals.post_save.send') as mock_signal, \
+                patch('esp.mailman.remove_list_member') as mock_mailman:
+            r1 = self.client.post(url)
+            self.assertEqual(r1.status_code, 200)
+            data1 = json.loads(r1.content)
+            self.assertEqual(data1['status'], 'ok')
+            self.assertEqual(data1['unenrolled_registrations'], 1)
+            self.assertEqual(data1['unenrolled_students'], 1)
+            self.assertIn('timestamp', data1)
+            sr_signal_calls = [
+                c for c in mock_signal.call_args_list
+                if c.kwargs.get('sender') is StudentRegistration
+            ]
+            self.assertEqual(len(sr_signal_calls), 1)
+            self.assertEqual(sr_signal_calls[0].kwargs['instance'].id, noshow_upcoming.id)
+            self.assertGreaterEqual(mock_mailman.call_count, 2)
+
+            # Idempotent second tick
+            r2 = self.client.post(url)
+            self.assertEqual(r2.status_code, 200)
+            data2 = json.loads(r2.content)
+            self.assertEqual(data2['unenrolled_registrations'], 0)
+            self.assertEqual(data2['unenrolled_students'], 0)
+
+        noshow_past.refresh_from_db()
+        noshow_upcoming.refresh_from_db()
+        noshow_lunch.refresh_from_db()
+        noshow_cancelled.refresh_from_db()
+        checked_upcoming.refresh_from_db()
+        recent_upcoming.refresh_from_db()
+        other_reg.refresh_from_db()
+
+        self.assertIsNone(noshow_past.end_date)
+        self.assertIsNotNone(noshow_upcoming.end_date)
+        self.assertIsNone(noshow_lunch.end_date)
+        self.assertIsNone(noshow_cancelled.end_date)
+        self.assertIsNone(checked_upcoming.end_date)
+        self.assertIsNone(recent_upcoming.end_date)
+        self.assertIsNone(other_reg.end_date)
+
+    def test_auto_unenroll_method_and_permissions_and_ui(self):
+        """auto_unenroll rejects GET with 405 and non-admins; select.html renders Autopilot controls."""
+        url = '/onsite/' + self.program.url + '/auto_unenroll'
+        self.client.login(username='admin', password='password')
+        self.assertEqual(self.client.get(url).status_code, 405)
+
+        page = self.client.get('/onsite/' + self.program.url + '/unenroll_students')
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'Auto-Unenroll (Autopilot)')
+        self.assertContains(page, 'id="autopilot-interval"')
+        self.assertContains(page, 'id="autopilot-duration"')
+        self.assertContains(page, 'id="autopilot-start"')
+        self.assertContains(page, 'id="autopilot-stop"')
+        self.assertContains(page, 'csrfmiddlewaretoken')
+
+        self.client.logout()
+        self.client.login(username=self.students[0].username, password='password')
+        resp = self.client.post(url)
+        self.assertTemplateUsed(resp, 'errors/program/notanadmin.html')
+        self.assertNotEqual(resp.get('Content-Type'), 'application/json')
