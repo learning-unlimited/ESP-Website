@@ -101,8 +101,13 @@ Selecting a lottery question on the form also asks for that lottery's dates, and
 * ``class_reg_start``: When students can start signing up for classes directly. This closes at ``student_reg_end``.
 
 The stages must be in this order, can't overlap, and must fall within student registration. Leave some time between
-them to run each lottery. These dates are only asked for when creating a program: if you add a lottery to an existing
-program, set its dates on the module management page or the deadlines page.
+them to run each lottery.
+
+These dates are only asked for when creating a program. If you add a lottery to an existing program:
+
+1. Set the dates of each stage on the module management page or the deadlines page.
+2. Give the other steps their own deadlines too (see `Student Permissions with Lotteries`_).
+3. Close ``Student/All`` on the deadlines page. While it is open, students can use every stage outside its dates.
 
 Default Core Permissions
 ------------------------
