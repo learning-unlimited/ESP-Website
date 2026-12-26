@@ -372,18 +372,28 @@ class TeacherEventSignupForm(FormWithRequiredCss):
         from esp.cal.models import EventType
 
         self.event_types = EventType.objects.filter(is_teacher_type=True)
+        # Events offered only because they're the teacher's own sign-ups that have already started
+        self.started_ids = set()
 
         for event_type in self.event_types:
             field_name = 'event_type_%d' % event_type.id
             times = module.getTimes(event_type)
             if times.count() > 0:
-                is_interview = 'interview' in event_type.description.lower()
-                choices = [ (x.id, x.description) for x in times if (self._slot_is_available(x) if is_interview else not self._slot_too_late(x)) ]
+                is_interview = event_type.is_interview()
+                # The teacher's own sign-ups stay choosable even once they've started, so resaving keeps them
+                choices = []
+                for x in times:
+                    mine, too_late = self._slot_is_mine(x), self._slot_too_late(x)
+                    if mine and too_late:
+                        self.started_ids.add(x.id)
+                    if mine or (self._slot_is_available(x) if is_interview else not too_late):
+                        choices.append((x.id, x.description))
                 self.fields[field_name] = forms.ChoiceField(
                     label=event_type.description,
                     choices=choices,
                     required=False,
-                    widget=BlankSelectWidget(blank_choice=('', 'Pick a %s...' % event_type.description.lower()))
+                    widget=BlankSelectWidget(blank_choice=('', 'Pick a %s...' % event_type.description.lower())),
+                    error_messages={'invalid_choice': 'That %s time is no longer available; please pick another.' % event_type.description.lower()},
                 )
             else:
                 self.fields[field_name] = forms.ChoiceField(required=False, widget=forms.HiddenInput())
@@ -416,7 +426,7 @@ class TeacherEventSignupForm(FormWithRequiredCss):
                 cleaned_data[field_name] = None
                 continue
 
-            is_interview = 'interview' in event_type.description.lower()
+            is_interview = event_type.is_interview()
             if is_interview and not self._slot_is_available(event):
                 self.add_error(field_name, 'That time is taken; please select a different one.')
                 cleaned_data[field_name] = None

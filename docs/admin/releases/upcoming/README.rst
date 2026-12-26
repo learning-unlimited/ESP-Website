@@ -172,6 +172,17 @@ The "Scaffolding" section of the theme editor (``/themes/customize``) now has a 
 
 Droplets sites that had already changed the page Background will show their main content on a white panel the next time the theme is compiled. To keep the old look, set Content Background to the same colour as Background.
 
+Teacher Event Sign-ups
+======================
+
+Teachers now sign up for teacher training, interviews and other teacher events from a calendar where clicking an event (or pressing Enter on it) opens a pop-up with its time, details and whether it's still available. The "Sign up" and "Cancel my sign-up" buttons save right away, so there is no longer a "Confirm Selection" step, and a "Your sign-ups" list above the calendar shows what's saved. Signing up for an event replaces the teacher's other upcoming sign-up of the same type. Sign-ups for events that have already started can't be changed.
+
+- Teachers get a confirmation email whenever they sign up for or cancel an event.
+- The calendar shows events of every teacher event type, not just interviews and trainings, so programs with other teacher event types can have the step completed.
+- Any teacher event type with "interview" in its name allows one teacher per time slot, both in the calendar and on save.
+- The calendar shows every hour that has an event, instead of opening at 6am with earlier or later events scrolled out of view.
+- Without JavaScript, the page shows the previous form, which now confirms when it's saved.
+
 Bulk and Automatic Class Flagging
 =================================
 
@@ -223,6 +234,7 @@ Bug Fixes
 - On the statistics page (``/manage/statistics``), the "Enrollment and Attendance by # of Timeblocks" chart for the class hours query is drawn again, with each series' average in the legend. It had been blank since the site's charting library was updated to Highcharts 12. A series with no data, such as attendance before the program, is now listed without an average instead of "NaN".
 - On the big board, Shift-dragging a "popular classes" chart pans it again, up to the top of the tallest stacked column. Panning had stopped working, with a JavaScript error on every mouse move, since the site's charting library was updated to Highcharts 12.
 - In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
+- On the teacher event sign-up page, saving no longer drops a teacher's sign-up for a training (or other event) that has already happened, which previously made the step incomplete again. Errors from a rejected sign-up (such as an interview slot someone else just took) are now shown on the page instead of hidden, and directors are no longer emailed again about an interview each time a teacher resaves the page.
 - While the class lottery holds a student, the registration checklist no longer shows the steps after it (such as "Sign up for Classes") as done, or counts them in its progress bar. Submitting class lottery preferences counted as signing up for classes, so students waiting on the class lottery saw a tick there and "4 of 4 registration requirements done".
 - The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing.
 - Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL.
