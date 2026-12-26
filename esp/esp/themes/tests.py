@@ -1393,3 +1393,116 @@ class EnsureThemeMediaTest(TestCase):
         dest = os.path.join(self._tmpdir, 'images', 'theme', 'logo.png')
         with open(dest, 'rb') as f:
             self.assertEqual(f.read(), b'customlogo')
+
+
+class RecompileThemeMediaPreservationTest(TestCase):
+    """Tests that uploaded logo, header, and extra theme images survive recompile_theme()."""
+
+    def setUp(self):
+        self._tmpdir = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self._tmpdir, 'styles'), exist_ok=True)
+        self._orig_media = settings.MEDIA_ROOT
+        settings.MEDIA_ROOT = self._tmpdir
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+
+    def tearDown(self):
+        Tag.unSetTag('current_theme_name')
+        Tag.unSetTag('current_theme_params')
+        Tag.unSetTag('current_theme_palette')
+        Tag.unSetTag('prev_theme_customization')
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        settings.MEDIA_ROOT = self._orig_media
+        shutil.rmtree(self._tmpdir, ignore_errors=True)
+
+    def _write_file(self, rel, content):
+        path = os.path.join(self._tmpdir, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(content)
+        return path
+
+    def _read_file(self, rel):
+        with open(os.path.join(self._tmpdir, rel), 'rb') as f:
+            return f.read()
+
+    def test_recompile_preserves_custom_logo_and_header_on_barebones(self):
+        """barebones ships neither logo.png nor header.png; custom uploads must survive recompile."""
+        self._write_file('default_images/theme/logo.png', b'default-logo')
+        self._write_file('default_images/theme/header.png', b'default-header')
+        self._write_file('images/theme/logo.png', b'custom-logo')
+        self._write_file('images/theme/header.png', b'custom-header')
+        Tag.setTag('current_theme_name', value='barebones')
+
+        with mock.patch.object(ThemeController, 'compile_css'), \
+                mock.patch.object(ThemeController, 'compile_default_css'):
+            self.tc.recompile_theme()
+
+        self.assertEqual(self._read_file('images/theme/logo.png'), b'custom-logo')
+        self.assertEqual(self._read_file('images/theme/header.png'), b'custom-header')
+
+    def test_recompile_preserves_custom_header_on_circles(self):
+        """circles ships logo.png but not header.png; both custom uploads must survive recompile."""
+        self._write_file('default_images/theme/logo.png', b'default-logo')
+        self._write_file('default_images/theme/header.png', b'default-header')
+        self._write_file('images/theme/logo.png', b'custom-logo')
+        self._write_file('images/theme/header.png', b'custom-header')
+        Tag.setTag('current_theme_name', value='circles')
+
+        with mock.patch.object(ThemeController, 'compile_css'), \
+                mock.patch.object(ThemeController, 'compile_default_css'):
+            self.tc.recompile_theme()
+
+        self.assertEqual(self._read_file('images/theme/logo.png'), b'custom-logo')
+        self.assertEqual(self._read_file('images/theme/header.png'), b'custom-header')
+
+    def test_recompile_preserves_extra_images_in_theme_dir(self):
+        """Extra files added to images/theme/ survive recompile_theme()."""
+        self._write_file('default_images/theme/logo.png', b'default-logo')
+        self._write_file('default_images/theme/header.png', b'default-header')
+        self._write_file('images/theme/extra_banner.png', b'extra-image-bytes')
+        Tag.setTag('current_theme_name', value='droplets')
+
+        with mock.patch.object(ThemeController, 'compile_css'), \
+                mock.patch.object(ThemeController, 'compile_default_css'):
+            self.tc.recompile_theme()
+
+        self.assertEqual(self._read_file('images/theme/extra_banner.png'), b'extra-image-bytes')
+
+    def test_clear_theme_for_switch_does_not_keep_extra_images_but_keeps_custom_logo(self):
+        """Theme switches (preserve_extra_images=False) keep custom logo/header but drop extra files."""
+        self._write_file('default_images/theme/logo.png', b'default-logo')
+        self._write_file('images/theme/logo.png', b'custom-logo')
+        self._write_file('images/theme/stale_extra.png', b'stale-image')
+        Tag.setTag('current_theme_name', value='barebones')
+
+        with mock.patch.object(ThemeController, 'compile_default_css'):
+            backup_info = self.tc.clear_theme()
+        try:
+            backed_up_names = {name for name, _path in backup_info}
+            self.assertIn(os.path.join('images', 'theme', 'logo.png'), backed_up_names)
+            self.assertNotIn(os.path.join('images', 'theme', 'stale_extra.png'), backed_up_names)
+        finally:
+            for _name, path in backup_info:
+                if os.path.exists(path):
+                    os.remove(path)
+
+    def test_default_and_placeholder_logo_not_backed_up(self):
+        """Untouched default media and placeholder logos are not pinned by backup_files()."""
+        import hashlib
+        self._write_file('default_images/theme/logo.png', b'default-logo')
+        self._write_file('default_images/theme/header.png', b'default-header')
+        self._write_file('images/theme/logo.png', b'default-logo')
+        self._write_file('images/theme/header.png', b'default-header')
+        Tag.setTag('current_theme_name', value='barebones')
+
+        backup_info = self.tc.backup_files(self._tmpdir, preserve_extra_images=True)
+        self.assertEqual(backup_info, [])
+
+        placeholder = b'placeholder-bytes'
+        self._write_file('images/theme/logo.png', placeholder)
+        with mock.patch('esp.themes.controllers.PLACEHOLDER_LOGO_MD5',
+                        hashlib.md5(placeholder).hexdigest()):
+            backup_info = self.tc.backup_files(self._tmpdir, preserve_extra_images=True)
+        self.assertEqual(backup_info, [])
