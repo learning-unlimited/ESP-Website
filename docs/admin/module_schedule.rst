@@ -169,6 +169,10 @@ Key handler classes and their ``permission_types``:
 +-------------------------------------------+------------------------------------+
 | ``StudentRegPhaseZero``                   | ``Student/PhaseZero``              |
 +-------------------------------------------+------------------------------------+
+| ``StudentRegTwoPhase``                    | ``Student/Classes/Lottery``        |
++-------------------------------------------+------------------------------------+
+| ``StudentExtraCosts``                     | ``Student/ExtraCosts``             |
++-------------------------------------------+------------------------------------+
 | ``StudentAcknowledgementModule``          | ``Student/Acknowledgement``        |
 +-------------------------------------------+------------------------------------+
 | ``TeacherAcknowledgementModule``          | ``Teacher/Acknowledgement``        |
