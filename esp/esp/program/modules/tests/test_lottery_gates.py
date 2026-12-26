@@ -261,6 +261,12 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200, url)
 
+    def test_a_page_at_the_same_seq_as_the_student_lottery_is_held_too(self):
+        self.twophase.seq = self.phasezero.seq
+        self.twophase.save()
+        self._run_student_lottery()
+        self._assert_sent_to_main_page('/learn/%s/studentreg2phase' % self.program.getUrlBase())
+
     def test_unselected_students_cant_open_the_donation_page(self):
         """The donation page checks the student lottery too, though it doesn't use needs_student_in_grade."""
         self._run_student_lottery()

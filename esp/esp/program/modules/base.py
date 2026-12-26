@@ -589,8 +589,8 @@ class ProgramModuleObj(ExpirableModel):
         return render_to_response('program/modules/gate_not_open.html', request, {'program': prog, 'module': self})
 
     def student_lottery_ahead(self, user):
-        """The student lottery (a 'completed' gate) listed before this module that hasn't selected the user, if
-        registration holds students at it.
+        """The student lottery (a 'completed' gate) listed before this module, or at the same seq, that hasn't
+        selected the user, if registration holds students at it.
 
         Until the student lottery selects them, students (including those who didn't enter) can only open
         the student registration pages listed before it. findModule holds them at the lottery on the
@@ -601,7 +601,8 @@ class ProgramModuleObj(ExpirableModel):
                 or not forces_required_modules(self.program)):
             return None
         for m in self.program.getModules(tl='learn'):
-            if m.gate_lifts == 'completed' and m.isRequired() and m.seq < self.seq and m.gate_status(user) != 'passed':
+            # A tie in seq leaves the order undefined, so a lottery at the same seq counts as before this module
+            if m.gate_lifts == 'completed' and m.isRequired() and m.seq <= self.seq and m.gate_status(user) != 'passed':
                 return m
         return None
 
