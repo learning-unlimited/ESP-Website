@@ -106,7 +106,10 @@ are selected in the lottery (the ``OverridePhaseZero`` permission, which the
 lottery gives the winners), even after it closes on the module schedule.  The
 registration checklist tells students that they're entered in the lottery, or
 that they weren't selected; students who weren't selected don't see the later
-steps.
+steps.  Until they are selected, students (including those who didn't enter)
+can't open the pages of the modules after it in the module order either, even
+by their addresses: they are sent back to the registration main page.  Public
+pages such as the catalog stay open.
 
 Student Profile Editor (RegProfileModule)
 -----------------------------------------
