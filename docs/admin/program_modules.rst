@@ -91,11 +91,15 @@ system allows a program to run a lottery to limit the number of students who
 can join the program.  This helps ensure that each student gets enough classes
 in later phases of registration.
 
+For the steps to set it up, see `With both lotteries`_.
+
 The program size is based on the ``program_size_by_grade`` Tag.  Students
-submit non-binding interest (which sends a confirmation email).  The lottery
-allows students to combine into groups of up to 4; each student will only be
-selected in the lottery if all can be.  (This can very slightly decrease each
-student's chance of being selected.)
+submit non-binding interest (which sends a confirmation email) while the module
+is open on the module schedule, which also sets the ``Student/PhaseZero``
+deadline.  The lottery allows students to combine into groups of up to 4 (set
+by the ``student_lottery_group_max`` Tag); each student will only be selected in
+the lottery if all can be.  (This can very slightly decrease each student's
+chance of being selected.)
 
 Also provides various situational templates (e.g. to explain if students didn't
 win the lottery).  To enable these, this module should NOT be disabled upon the
@@ -103,7 +107,7 @@ conclusion of the student lottery.
 
 While "Force show required modules" is on, the module holds students until they
 are selected in the lottery (the ``OverridePhaseZero`` permission, which the
-lottery gives the winners), even after it closes on the module schedule.  The
+lottery gives the winners and admins can give other students), even after it closes on the module schedule.  The
 registration checklist tells students that they're entered in the lottery, or
 that they weren't selected; students who weren't selected don't see the later
 steps.  Until they are selected, students (including those who didn't enter)
@@ -138,7 +142,7 @@ More details on these Tags can be found here at https://wiki.learningu.org/Custo
 Student Class Registration (StudentClassRegModule)
 --------------------------------------------------
 
-This module should be enabled if your program involves students picking and choosing their classes. It is used to display the catalog, schedule, and class selection pages. Settings affecting this module are:
+This module should be enabled if your program involves students picking and choosing their classes. It is used to display the catalog, schedule, and class selection pages. For the steps to set up registration, see `Setting up student registration`_. Settings affecting this module are:
 
 * Student module control field 'Enforce max': Unchecking this box allows students to sign up for full classes.
 * Student module control fields 'Class cap multiplier' and 'Class cap offset': Allows you to apply a linear function to the capacities of all classes. For example, to limit classes to half full (perhaps for the first day of registration) you could use a multiplier of 0.5 and an offset of 0; to allow 3 extra students to sign up for each class you could use a multiplier of 1 and an offset of 3.
@@ -240,6 +244,8 @@ This is a new mode of student registration which functions much like the lottery
 
 Admin Setup
 ~~~~~~~~~~~
+
+For the steps to set up a whole program with lotteries, see `With both lotteries`_.
 
 To set up Two-Phase Student Reg, the module should be enabled and sequenced after any modules that students should interact with before registering (ex. Medical form or Student Profile). You should not have this module in your program concurrently with LotteryStudentRegModule. The module is required, and while "Force show required modules" is on, the Two-Phase landing page (Fig. 1) supersedes the normal student reg landing page (the page with the registration checklist) from when the module opens until it closes; before it opens, students see a page saying when it opens. Students who have submitted their preferences stay on the landing page too, and can keep changing them until it closes. If the ``Student/Classes/Lottery`` deadline is closed on the deadlines page instead, the class lottery ends then, and students who didn't submit preferences can still confirm their registration.
 
@@ -833,3 +839,81 @@ On-Site User Check-Out (OnSiteCheckoutModule)
 ---------------------------------------------
 
 This module can be used to keep track of students that have checked *out* of a program (as opposed to check in). The module allows an onsite user to select a student with a search bar, then choose which classes, if any, the student will be unenrolled from when they are checked out. There is also an option to check out all students that have checked in (with multiple confirmation checks), in the case that you want to record program attendance separately for each day/weekend/etc.
+
+Setting up student registration
+===============================
+
+By default, students sign up for classes first come, first served. A program can also use one or both of these lotteries before that:
+
+* The **student lottery** ("phase zero") decides which students can join the program.
+* The **class lottery** (two-phase registration) assigns students to classes based on their preferences.
+
+Without a lottery
+-----------------
+
+1. When you create the program, enter the dates student registration opens and closes. This opens the ``Student/All`` deadline, which covers every step, between those dates. It also sets the Active Window of some of the modules, including Student Class Registration, to the same dates.
+2. On the module management page (/manage/[program]/[instance]/modules), check the order of the student modules and which are required. Students complete the required ones, in order, before they reach the registration main page.
+3. To limit the number of students, set "Program size max" on the settings page (/manage/[program]/[instance]/settings), or the ``program_size_by_grade`` tag for a separate limit for each grade or range of grades. The tag overrides the setting. Once the limit is reached, other students see "Program Full".
+
+To change the dates later, change both ``Student/All`` on the deadlines page (/manage/[program]/[instance]/deadlines) and the modules' Active Windows.
+
+To open some steps before others, such as profiles before class registration:
+
+1. Set each module's Active Window.
+2. Close ``Student/All`` for students, or they can sign up for classes before the window opens by going straight to a page's address.
+3. Open ``Student/MainPage`` for students, or they can't open the registration main page.
+4. Give every other step its own open deadline, as in step 6 of `With both lotteries`_.
+
+With both lotteries
+-------------------
+
+To use only one of the lotteries, see `With only one lottery`_ first. For more about each module, see `Student Registration Phase Zero`_, `"Phase Zero" Management`_, `Two-phase Student Registration (StudentRegTwoPhase)`_ and `Lottery Frontend`_.
+
+1. On the module management page, click "+ Add Module" and check the questions about lottery registration to the *program* (the student lottery) and lottery admission for *classes* (the class lottery). Each one adds both the students' module and the admins' module.
+2. Check the order of the student modules: any steps students should finish before the lotteries (the profile is always first), then Program Lottery Registration, Two-Phase Student Registration, the steps that only selected students should take, and Student Class Registration.
+3. Check that both lotteries are required, and that "Force show required modules" is checked under "Student Registration Settings" on the settings page. These are the defaults. Without them, the lotteries don't hold students, and students who weren't selected can open the later steps.
+4. Set the Active Window of each of these modules, without overlaps. Leave time after each lottery closes to run it. Saving a window also sets the matching deadline for all students:
+
+   * Program Lottery Registration: when students can enter the student lottery (``Student/PhaseZero``).
+   * Two-Phase Student Registration: when selected students can choose their class preferences (``Student/Classes/Lottery``).
+   * Student Class Registration: when students can sign up for classes first come, first served (``Student/Classes``).
+
+5. On the deadlines page, close ``Student/All`` for students. New programs have it open for all of student registration. Closing it doesn't close registration: each step then follows its own deadline, and steps other than the lotteries and class registration can stay open throughout. If you leave it open, students can still enter the student lottery after it closes (until you run it), and selected students can open the class lottery and class registration pages outside their windows by going straight to their addresses.
+6. Make sure that every other step has its own open deadline, now that ``Student/All`` is closed. A required step without one stops students at a "Registration Closed" page. For the modules listed under `Permission Types per Module Handler <module_schedule.rst#permission-types-per-module-handler>`_, set the module's Active Window. Open the others on the deadlines page, such as ``Student/Finaid``, ``Student/FormstackMedliab`` and ``Student/Payment``.
+7. On the tags page (/manage/[program]/[instance]/tags/learn), set ``program_size_by_grade`` to the number of places for each grade or range of grades, such as ``{"7-8": 100, "9-12": 300}``. Include every grade in the program exactly once: the student lottery won't run if a student in a missing or repeated grade has entered. You can also change ``student_lottery_group_max``, the largest group of students that can enter together (4 by default; 1 turns groups off).
+
+Running the lotteries
+---------------------
+
+1. After the student lottery closes, go to "Manage Program Lottery" (/manage/[program]/[instance]/phasezero) and run it. Leave "Also open all student registration deadlines for lottery winners" unchecked, since it gives the winners ``Student/All``. If you need to undo the lottery, do it before the class lottery opens: class preferences that students have already saved are kept.
+2. When the class lottery opens, the selected students reach it without any more changes. Students who weren't selected, or didn't enter, stay at the student lottery.
+3. After the class lottery closes, and before class registration opens, go to "Run the Lottery Assignment Thing" (/manage/[program]/[instance]/lottery). Click "Generate Student Schedules", check the statistics, then save the schedules. Saving replaces students' existing enrollments, so don't do it once first-come, first-served registration has started.
+4. When class registration opens, the selected students can change their schedules. Leave both lottery modules enabled: the student lottery still holds the students who weren't selected.
+
+``program_size_by_grade`` also caps registration itself. Once that many students in a grade range have starred, ranked or signed up for classes, other students in the range see "Program Full", even if they won the student lottery.
+
+Letting in students who didn't win
+----------------------------------
+
+To let in a student without the student lottery, use "Create new permissions" on the deadlines page to give them:
+
+* ``OverridePhaseZero``, which counts them as selected. They can then use the later steps while those steps' deadlines are open, including the class lottery.
+* ``Student/MainPage``, which winners get automatically. Without it (or ``Student/All``), they can't open the registration main page once the class lottery closes (or at all, if there isn't one).
+
+They count towards ``program_size_by_grade``, so raise it to make room for them. Otherwise they could take a winner's place. Undoing the student lottery doesn't remove permissions given this way.
+
+With only one lottery
+---------------------
+
+Follow the steps for both lotteries, with these differences.
+
+**Class lottery only:**
+
+* Don't add the student lottery's modules, and skip the steps about them. Every student in the program's grade range can then take part in the class lottery, and in first-come, first-served registration after it.
+* After closing ``Student/All``, open ``Student/MainPage`` for students. Otherwise they can't open the registration main page once the class lottery closes, since there are no student lottery winners to get it automatically.
+* ``program_size_by_grade`` is optional. If you set it, it still limits how many students can register.
+
+**Student lottery only:**
+
+* Don't add the class lottery's modules, and skip the steps about them.
+* Open Student Class Registration after you have run the student lottery. The winners can then sign up for classes first come, first served.
