@@ -275,7 +275,7 @@ def lottery_to_fcfs(run):
 
         run.goto(f'{MANAGE}/deadlines')
         submit(run, run.reveal(deadline_row(run, 'Student/All')).locator('a:has-text("Close")'))
-        run.check('Student/All is closed for students (winners get it from the lottery)',
+        run.check('Student/All is closed for students (winners get Student/MainPage from the lottery)',
                   not role_deadline_open(prog, 'Student/All'))
         run.shot('The deadlines page after setup')
 
@@ -320,8 +320,8 @@ def lottery_to_fcfs(run):
         run.shot('The student lottery admin page before running it')
         default = run.page.locator('#default-lottery form')
         run.reveal(default.locator('[type=submit]'))
-        run.check('"Open all student registration deadlines for lottery winners" starts checked',
-                  default.locator('input[name=perms]').is_checked())
+        run.check('"Also open all student registration deadlines for lottery winners" starts unchecked',
+                  not default.locator('input[name=perms]').is_checked())
         default.locator('input[name=confirm]').check()
         run.shot('Running the default student lottery', locator=run.page.locator('#default-lottery'))
         submit(run, default.locator('[type=submit]'))
