@@ -35,10 +35,12 @@ Learning Unlimited, Inc.
 from esp.program.modules.base import ProgramModule, ProgramModuleObj
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.models import PhaseZeroRecord, RegistrationProfile
-from esp.users.models import ESPUser, StudentInfo
+from esp.users.models import ESPUser, PersistentQueryFilter, StudentInfo
 from esp.tagdict.models import Tag
 from django.contrib.auth.models import Group
+from django.db.models import Q
 from django.test import RequestFactory
+from unittest.mock import patch
 from esp.users.models import Permission
 
 
@@ -91,10 +93,149 @@ class StudentRegPhaseZeroManageTest(ProgramFrameworkTest):
         # Check permissions
         perms = Permission.objects.filter(role=winners_group, program=self.program)
         self.assertTrue(perms.filter(permission_type='OverridePhaseZero').exists())
+        self.assertTrue(perms.filter(permission_type='Student/MainPage').exists())
         self.assertTrue(perms.filter(permission_type='Student/All').exists())
 
         # Check tag
         self.assertTrue(Tag.getBooleanTag('student_lottery_run', self.program))
+
+    def test_lottery_without_opening_all_deadlines(self):
+        """Without "perms", winners get past the lottery and onto the main page, but not Student/All."""
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+
+        messages = self.moduleobj.lottery(self.program, str(self.program) + " Winner", {'mode': 'default'})
+
+        self.assertEqual(len(messages['error']), 0)
+        perms = Permission.objects.filter(role__name=str(self.program) + " Winner", program=self.program)
+        self.assertEqual(set(perms.values_list('permission_type', flat=True)), {'OverridePhaseZero', 'Student/MainPage'})
+        self.assertTrue(Permission.user_has_perm(self.students[0], 'Student/MainPage', self.program))
+
+    def test_winners_main_page_deadline_isnt_opened_to_everyone(self):
+        """The winners' Student/MainPage stays theirs, even though the main page lets users of the wrong type
+        through on a user-type deadline."""
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.force_show_required_modules = False
+        scrmi.save()
+        Permission.objects.filter(program=self.program, role__name='Student',
+                                  permission_type__in=['Student/All', 'Student/MainPage']).delete()
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+        self.moduleobj.lottery(self.program, str(self.program) + " Winner", {'mode': 'default'})
+        studentreg = '/learn/%s/studentreg' % self.program.getUrlBase()
+
+        self.assertTrue(self.client.login(username=self.students[1].username, password='password'))
+        self.assertContains(self.client.get(studentreg), 'Registration Closed')
+        self.assertTrue(self.client.login(username=self.students[0].username, password='password'))
+        self.assertNotContains(self.client.get(studentreg), 'Registration Closed')
+
+    def test_filter_deadline_isnt_opened_to_everyone(self):
+        """A deadline granted to a user filter stays with the filter's members."""
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.force_show_required_modules = False
+        scrmi.save()
+        Permission.objects.filter(program=self.program, role__name='Student',
+                                  permission_type__in=['Student/All', 'Student/MainPage']).delete()
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(id=self.students[0].id), ESPUser)
+        Permission.objects.create(permission_type='Student/MainPage', program=self.program, user_filter=pqf)
+        studentreg = '/learn/%s/studentreg' % self.program.getUrlBase()
+
+        self.assertTrue(self.client.login(username=self.students[1].username, password='password'))
+        self.assertContains(self.client.get(studentreg), 'Registration Closed')
+        self.assertTrue(self.client.login(username=self.students[0].username, password='password'))
+        self.assertNotContains(self.client.get(studentreg), 'Registration Closed')
+
+    def test_lottery_and_undo_use_the_programs_winners_group(self):
+        """A posted role name can't pick the winners group, so Undo removes everything the lottery granted."""
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+        other = Group.objects.create(name='Another group')
+        url = '/manage/%s/phasezero' % self.program.getUrlBase()
+        self.client.force_login(self.admins[0])
+
+        self.client.post(url, {'mode': 'default', 'confirm': 'on', 'rolename': other.name})
+        self.assertFalse(other.user_set.exists())
+        self.assertFalse(Permission.objects.filter(role=other).exists())
+        self.assertTrue(self.students[0].groups.filter(name=str(self.program) + " Winner").exists())
+        self.assertTrue(Permission.user_has_perm(self.students[0], 'OverridePhaseZero', self.program))
+
+        self.client.post(url, {'mode': 'undo', 'confirm': 'on'})
+        self.assertFalse(Permission.objects.filter(program=self.program, permission_type='OverridePhaseZero').exists())
+        self.assertFalse(Permission.objects.filter(program=self.program, permission_type='Student/MainPage',
+                                                   role__isnull=False).exclude(role__name='Student').exists())
+
+    def test_failed_lottery_leaves_nothing_behind(self):
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+        with patch('esp.program.modules.handlers.studentregphasezeromanage.Tag.setTag', side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                self.moduleobj.lottery(self.program, str(self.program) + " Winner", {'mode': 'default'})
+        self.assertFalse(Permission.objects.filter(program=self.program, role__name=str(self.program) + " Winner").exists())
+        self.assertFalse(self.students[0].groups.filter(name=str(self.program) + " Winner").exists())
+
+    def test_lottery_doesnt_run_twice(self):
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+        role = str(self.program) + " Winner"
+        self.moduleobj.lottery(self.program, role, {'mode': 'default'})
+        perms = Permission.objects.filter(program=self.program, role__name=role).count()
+        messages = self.moduleobj.lottery(self.program, role, {'mode': 'default'})
+        self.assertIn("The student lottery has already been run", messages['error'])
+        self.assertEqual(Permission.objects.filter(program=self.program, role__name=role).count(), perms)
+
+    def test_lottery_run_tag_isnt_left_stale_in_the_cache(self):
+        """A request that reads the tag while the lottery's transaction is still open caches "not run"; committing
+        clears that, so the page offers Undo."""
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+        run_tag = Tag.objects.filter(key='student_lottery_run', object_id=self.program.id)
+        with self.captureOnCommitCallbacks() as callbacks:
+            self.moduleobj.lottery(self.program, str(self.program) + " Winner", {'mode': 'default'})
+            # update() skips the save signals, so this caches the value another request would have seen before commit
+            run_tag.update(value='False')
+            self.assertFalse(Tag.getBooleanTag('student_lottery_run', self.program))
+            run_tag.update(value='True')
+        for callback in callbacks:
+            callback()
+        self.assertTrue(Tag.getBooleanTag('student_lottery_run', self.program))
+
+    def test_undo_works_even_with_a_stale_cached_run_tag(self):
+        """The management page reads whether the lottery has run from the database, so a stale cached "not run"
+        doesn't hide Undo or block it."""
+        Tag.setTag('program_size_by_grade', target=self.program, value='{"7-12": 20}')
+        rec = PhaseZeroRecord(program=self.program)
+        rec.save()
+        rec.user.add(self.students[0])
+        url = '/manage/%s/phasezero' % self.program.getUrlBase()
+        self.client.force_login(self.admins[0])
+        self.client.post(url, {'mode': 'default', 'confirm': 'on'})
+        # update() skips the save signals, so this leaves "not run" cached while the database says it has run
+        run_tag = Tag.objects.filter(key='student_lottery_run', object_id=self.program.id)
+        run_tag.update(value='False')
+        self.assertFalse(Tag.getBooleanTag('student_lottery_run', self.program))
+        run_tag.update(value='True')
+
+        self.assertTrue(self.client.get(url).context['lottery_run'])
+        self.client.post(url, {'mode': 'undo', 'confirm': 'on'})
+        self.assertFalse(Permission.objects.filter(program=self.program, permission_type='OverridePhaseZero').exists())
+
+    def test_opening_all_deadlines_starts_unchecked(self):
+        self.assertTrue(self.client.login(username=self.admins[0].username, password='password'))
+        response = self.client.get('/manage/%s/phasezero' % self.program.getUrlBase())
+        for checkbox in ('perms_default_checkbox', 'perms_manual_checkbox'):
+            self.assertContains(response, '<input type="checkbox" name="perms" id="%s">' % checkbox)
 
     def test_default_lottery_missing_grade_caps(self):
         # No grade caps set

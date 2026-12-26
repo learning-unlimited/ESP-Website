@@ -41,6 +41,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 from django.db import models
+from django.db.models import Q
 from django.contrib.auth.models import Group
 from django.utils.html import format_html
 
@@ -949,7 +950,11 @@ def _checkDeadline_helper(method, extension, moduleObj, request, tl, *args, **kw
                                                program=program)
             #   For now, allow an exception if the user is of the wrong type
             #   This is because we are used to UserBits having a null user affecting everyone, regardless of user type.
-            if not canView and Permission.valid_objects().filter(permission_type=perm_name, program=program, user__isnull=True).exists():
+            #   Only user-type roles count, so a deadline for another group (such as lottery winners) or a user filter stays theirs.
+            if not canView and Permission.valid_objects().filter(
+                    Q(role__isnull=True) | Q(role__name__in=ESPUser.getTypes()),
+                    permission_type=perm_name, program=program, user__isnull=True,
+                    user_filter__isnull=True).exists():
                 canView = True
 
             #   Give administrators additional information
