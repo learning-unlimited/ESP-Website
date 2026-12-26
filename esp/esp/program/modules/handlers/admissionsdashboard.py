@@ -101,30 +101,52 @@ class AdmissionsDashboard(ProgramModuleObj):
         if tl != 'manage':
             classapps = classapps.filter(app__admin_status=StudentProgramApp.APPROVED)
 
+        show_admin_details = tl == 'manage' and request.user.isAdmin(prog)
+        # Read only the fields needed for the JSON response. Constructing a
+        # StudentClassApp would access its app in __init__, even with select_related.
+        fields = ('id', 'app_id', 'app__user_id', 'app__user__first_name', 'app__user__last_name',
+                  'subject_id', 'subject__title', 'teacher_rating', 'teacher_ranking',
+                  'teacher_comment', 'student_preference')
+        if show_admin_details:
+            fields += ('app__admin_status', 'app__admin_comment')
+        classapps = list(classapps.values(*fields))
+
+        if show_admin_details:
+            # Include decisions for all choices of each listed application,
+            # even if the listing is filtered to a single subject.
+            decision_lines = {classapp['app_id']: [] for classapp in classapps}
+            decisions = StudentClassApp.objects.filter(
+                app_id__in=decision_lines.keys(),
+                admission_status__in=(StudentClassApp.ADMITTED, StudentClassApp.WAITLIST),
+            ).order_by('admission_status', 'pk').values_list('app_id', 'admission_status', 'subject__title')
+            for app_id, status, title in decisions:
+                lines = decision_lines[app_id]
+                if status == StudentClassApp.ADMITTED:
+                    # ADMITTED sorts before WAITLIST; as in admitted_to_class(),
+                    # an application must not have more than one admission.
+                    assert not lines
+                    lines.append(f'Admitted: {title}')
+                else:
+                    lines.append(f'Waitlisted: {title}')
+            decision_status = {app_id: '\n'.join(lines) for app_id, lines in decision_lines.items()}
+
         results = []
         for classapp in classapps:
             result = {}
-            result['id'] = classapp.id
-            result['user'] = {'id': classapp.app.user.id,
-                              'name': classapp.app.user.name()}
-            result['subject'] = {'id': classapp.subject.id,
-                                 'title': classapp.subject.title}
-            result['teacher_rating'] = classapp.teacher_rating
-            result['teacher_ranking'] = classapp.teacher_ranking
-            result['teacher_comment'] = classapp.teacher_comment
-            result['student_preference'] = classapp.student_preference
-            if tl == 'manage' and request.user.isAdmin(prog):
-                result['admin_status'] = classapp.app.admin_status
-                result['admin_comment'] = classapp.app.admin_comment
-                decision_status_lines = []
-                cls = classapp.app.admitted_to_class()
-                if cls is not None:
-                    line = f'Admitted: {cls.title}'
-                    decision_status_lines.append(line)
-                for cls in classapp.app.waitlisted_to_class():
-                    line = f'Waitlisted: {cls.title}'
-                    decision_status_lines.append(line)
-                result['decision_status'] = '\n'.join(decision_status_lines)
+            result['id'] = classapp['id']
+            # Match ESPUser.name(), including the space when a name is blank.
+            result['user'] = {'id': classapp['app__user_id'],
+                              'name': f"{classapp['app__user__first_name']} {classapp['app__user__last_name']}"}
+            result['subject'] = {'id': classapp['subject_id'],
+                                 'title': classapp['subject__title']}
+            result['teacher_rating'] = classapp['teacher_rating']
+            result['teacher_ranking'] = classapp['teacher_ranking']
+            result['teacher_comment'] = classapp['teacher_comment']
+            result['student_preference'] = classapp['student_preference']
+            if show_admin_details:
+                result['admin_status'] = classapp['app__admin_status']
+                result['admin_comment'] = classapp['app__admin_comment']
+                result['decision_status'] = decision_status[classapp['app_id']]
             results.append(result)
         return {'apps': results}
 
