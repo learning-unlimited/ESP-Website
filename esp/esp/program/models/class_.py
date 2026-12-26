@@ -705,6 +705,26 @@ class ClassSection(models.Model):
         else:
             return []
 
+    def _room_comments(self, field_name):
+        comments = []
+        seen = set()
+        for room in self.classrooms().select_related('res_group').order_by('event__start', 'id'):
+            if room.res_group is None:
+                continue
+            text = (getattr(room.res_group, field_name) or '').strip()
+            if text and text not in seen:
+                seen.add(text)
+                comments.append(text)
+        return comments
+
+    def student_room_comments(self):
+        """ Return deduplicated non-empty student comments for assigned classrooms. """
+        return self._room_comments('student_comments')
+
+    def teacher_room_comments(self):
+        """ Return deduplicated non-empty teacher comments for assigned classrooms. """
+        return self._room_comments('teacher_comments')
+
     def emailcode(self):
         return self.parent_class.emailcode() + 's' + str(self.index())
 
