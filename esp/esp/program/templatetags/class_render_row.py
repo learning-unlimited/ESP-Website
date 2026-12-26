@@ -31,6 +31,7 @@ render_class_teacher_list_row.cached_function.depend_on_row(ClassSubject, lambda
 render_class_teacher_list_row.cached_function.depend_on_row(ClassSection, lambda sec: {'cls': sec.parent_class})
 render_class_teacher_list_row.cached_function.depend_on_cache(ClassSubject.get_teachers, lambda self=wildcard, **kwargs: {'cls': self})
 render_class_teacher_list_row.cached_function.depend_on_m2m(ClassSection, 'moderators', lambda sec, moderator: {'cls': sec.parent_class})
+render_class_teacher_list_row.cached_function.depend_on_m2m(ClassSection, 'meeting_times', lambda sec, ts: {'cls': sec.parent_class})
 render_class_teacher_list_row.cached_function.depend_on_row('resources.ResourceAssignment', lambda ra: {'cls': ra.target.parent_class})
 render_class_teacher_list_row.cached_function.depend_on_row('program.ClassFlag', lambda flag: {'cls': flag.subject})
 render_class_teacher_list_row.cached_function.depend_on_model('program.ClassFlagType')
