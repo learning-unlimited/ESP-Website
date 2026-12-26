@@ -105,7 +105,7 @@ them to run each lottery.
 
 These dates are only asked for when creating a program. If you add a lottery to an existing program:
 
-1. Set the dates of each stage on the module management page or the deadlines page.
+1. Set the dates of each stage on the module management page, which also sets its deadline.
 2. Give the other steps their own deadlines too (see `Student Permissions with Lotteries`_).
 3. Close ``Student/All`` on the deadlines page. While it is open, students can use every stage outside its dates.
 
