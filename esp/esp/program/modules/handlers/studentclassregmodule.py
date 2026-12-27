@@ -249,8 +249,8 @@ class StudentClassRegModule(ProgramModuleObj):
 
     def isCompleted(self, user=None):
         user = self._resolve_user(user)
-        # Before class registration opens, saved class lottery preferences aren't classes yet
-        verbs = ['Enrolled'] if self.opens_later(user) else None
+        # Before the module opens, saved class lottery preferences aren't classes yet
+        verbs = ['Enrolled'] if self.start_date and self.start_date > datetime.now() else None
         return (len(user.getSectionsFromProgram(self.program, verbs=verbs)[:1]) > 0)
 
     def opens_at(self, user=None):

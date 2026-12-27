@@ -5,9 +5,10 @@ Tests for the lottery gates in the required-module flow: the student lottery
 """
 
 from datetime import datetime, timedelta
+from unittest.mock import patch
 
 from django.contrib.auth.models import Group
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 
 from esp.program.controllers.lottery import LotteryAssignmentController
 from esp.program.models import PhaseZeroRecord, Program, RegistrationType, StudentRegistration
@@ -293,6 +294,26 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         lottery.clear_saved_assignments()
         self.assertContains(self.client.get(self.studentreg), "You aren't enrolled in any classes yet.")
 
+    def test_clearing_class_lottery_results_includes_ones_saved_just_before(self):
+        """Such as by another run that finishes between this one's queries."""
+        self._register('Enrolled')
+        lottery = LotteryAssignmentController.__new__(LotteryAssignmentController)
+        lottery.program = self.program
+        enrolled = RegistrationType.objects.get(name='Enrolled')
+        section = self.program.sections()[0]
+        update = QuerySet.update
+
+        def save_another_then_update(queryset, **kwargs):
+            if queryset.model is StudentRegistration:
+                StudentRegistration.objects.create(user=self.students[1], section=section, relationship=enrolled,
+                                                   start_date=datetime(2000, 1, 1))
+            return update(queryset, **kwargs)
+
+        with patch.object(QuerySet, 'update', save_another_then_update):
+            lottery.clear_saved_assignments()
+        self.assertFalse(StudentRegistration.valid_objects().filter(
+            section__parent_class__parent_program=self.program, relationship=enrolled).exists())
+
     def test_a_deadline_still_to_open_isnt_described_as_closed(self):
         """With only the deadline set, the usual schedule shows when class registration opens."""
         self._select_student()
@@ -304,8 +325,22 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         response = self.client.get(self.studentreg)
         self.assertContains(response, 'Class registration opens on November 20 at 9:30 AM')
         self.assertNotContains(response, 'registration is no longer open')
+
+    def test_students_with_only_preferences_can_confirm_before_the_class_registration_deadline_opens(self):
+        self._select_student()
+        self._close(self.twophase)
+        classreg = self._module('StudentClassRegModule')
+        classreg.required = True
+        classreg.save()
+        Permission.objects.filter(program=self.program, permission_type__startswith='Student/').delete()
+        for name, start in (('Student/MainPage', datetime(2000, 1, 1)), ('Student/Confirm', datetime(2000, 1, 1)),
+                            ('Student/Classes', datetime(2099, 11, 20, 9, 30))):
+            Permission.objects.create(role=Group.objects.get(name='Student'), permission_type=name,
+                                      program=self.program, start_date=start)
         self._register('Priority/1')
-        self.assertFalse(self.program.getModule('StudentClassRegModule').isCompleted(self.student))
+        response = self.client.get('/learn/%s/confirmreg' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(Record.objects.filter(user=self.student, program=self.program, event__name='reg_confirmed').exists())
 
     def test_confirming_isnt_listed_as_opening_before_class_registration(self):
         self._select_student()

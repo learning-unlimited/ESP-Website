@@ -935,10 +935,10 @@ class LotteryAssignmentController(object):
         if delete:
             old_registrations.delete()
         else:
-            expired = list(old_registrations.filter(StudentRegistration.is_valid_qobject()).select_related('user', 'section'))
-            StudentRegistration.objects.filter(id__in=[reg.id for reg in expired]).update(end_date=datetime.now())
+            now = datetime.now()
+            old_registrations.filter(StudentRegistration.is_valid_qobject(now)).update(end_date=now)
             # update() doesn't send the signals that clear cached enrollments
-            for reg in expired:
+            for reg in old_registrations.filter(end_date=now).select_related('user', 'section'):
                 post_save.send(sender=StudentRegistration, instance=reg)
 
     def export_assignments(self):
