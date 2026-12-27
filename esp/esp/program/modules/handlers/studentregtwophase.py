@@ -402,8 +402,9 @@ class StudentRegTwoPhase(ProgramModuleObj):
 
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
             # The page counts the save only if it gets this reply: refusals
-            # (e.g. a closed deadline) can also have status 200.
-            return JsonResponse({'saved': True})
+            # (e.g. a closed deadline) can also have status 200.  'refused'
+            # lists the classes to star that weren't valid.
+            return JsonResponse({'saved': True, 'refused': sorted(set(interested) - set(valid_ids))})
         else:
             return self.goToCore(tl)
 

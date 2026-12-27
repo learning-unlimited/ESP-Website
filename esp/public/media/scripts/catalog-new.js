@@ -449,16 +449,16 @@ var CatalogViewModel = function () {
             }
             var learn_url = program_base_url.replace(/^\/json/, '/learn');
             var url = learn_url + 'mark_classes_interested';
+            var all_ids = updates.interested.concat(updates.not_interested);
             // put the stars back to their last saved values, which also
             // stops us from retrying the refused save every second
-            var saveFailed = function () {
-                // leaving through "save and exit" can abort this request,
-                // and the form submits the stars itself
+            var saveFailed = function (ids) {
+                // when leaving through "save and exit", the form submits the
+                // stars itself
                 if (saving) {
                     return;
                 }
                 var classes = self.classes();
-                var ids = updates.interested.concat(updates.not_interested);
                 ko.utils.arrayForEach(ids, function (cls_id) {
                     var cls = classes[cls_id];
                     cls.interested(cls.interested_saved());
@@ -473,23 +473,34 @@ var CatalogViewModel = function () {
                 success: function (response) {
                     // a refusal can be an HTML page with status 200
                     if (!response || response.saved !== true) {
-                        saveFailed();
+                        saveFailed(all_ids);
                         return;
                     }
                     // update dirty bits
                     var classes = self.classes();
                     ko.utils.arrayForEach(updates.interested,
                         function (cls_id) {
-                            var cls = classes[cls_id];
-                            cls.interested_saved(true);
+                            if ($j.inArray(cls_id, response.refused) === -1) {
+                                var cls = classes[cls_id];
+                                cls.interested_saved(true);
+                            }
                         });
                     ko.utils.arrayForEach(updates.not_interested,
                         function (cls_id) {
                             var cls = classes[cls_id];
                             cls.interested_saved(false);
                         });
+                    if (response.refused.length > 0) {
+                        saveFailed(response.refused);
+                    }
                 },
-                error: saveFailed,
+                error: function (xhr) {
+                    // status 0 means no reply (a dropped connection, or
+                    // leaving the page), not a refusal, so just try again
+                    if (xhr.status !== 0) {
+                        saveFailed(all_ids);
+                    }
+                },
                 complete: function () {
                     // if dirty, update again!
                     setTimeout(updateInterested, 1000);
@@ -505,6 +516,10 @@ var CatalogViewModel = function () {
 
     // submit handlers for "save and exit" buttons
     var saving = false;
+    // the Back button can bring this page back with "saving" still set
+    $j(window).on('pageshow', function () {
+        saving = false;
+    });
     self.submitInterested = function (form) {
         var $form = $j(form);
         var updates = getDirtyInterested();
@@ -531,15 +546,16 @@ var CatalogViewModel = function () {
 
         // We need to deal with both interests and priorities
         var updates = getDirtyInterested();
-        if (updates) {
-            // Just fire off the AJAX request, don't bother seeing if it
-            // passed or failed.
-            $j.post(learn_url+'mark_classes_interested', {
-                'json_data': JSON.stringify(updates),
-                'csrfmiddlewaretoken': csrf_token()
-            });
-        }
         if (dirty_priorities) {
+            if (updates) {
+                // Just fire off the AJAX request, don't bother seeing if it
+                // passed or failed: a refusal also refuses the priorities,
+                // and the student sees that.
+                $j.post(learn_url+'mark_classes_interested', {
+                    'json_data': JSON.stringify(updates),
+                    'csrfmiddlewaretoken': csrf_token()
+                });
+            }
             var priorities = {};
             $j('#catalog-sticky select.pri-select').each(function() {
                 priorities[$j(this).data('pri')] = $j(this).val();
@@ -549,6 +565,14 @@ var CatalogViewModel = function () {
             var json_data = JSON.stringify(response);
             $form.find("input[name=json_data]").val(json_data);
             $form.attr('action', learn_url + 'save_priorities');
+            $form.attr('method', 'post');
+            $form.find('input[name=csrfmiddlewaretoken]').prop('disabled', false);
+        }
+        else if (updates) {
+            // Only stars changed, so submit them with the form: the student
+            // then sees a refusal.
+            $form.find("input[name=json_data]").val(JSON.stringify(updates));
+            $form.attr('action', learn_url + 'mark_classes_interested');
             $form.attr('method', 'post');
             $form.find('input[name=csrfmiddlewaretoken]').prop('disabled', false);
         }

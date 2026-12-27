@@ -40,6 +40,7 @@ from functools import wraps
 import logging
 logger = logging.getLogger(__name__)
 
+from django.contrib import messages
 from django.db import models
 from django.db.models import Q
 from django.contrib.auth.models import Group
@@ -812,8 +813,9 @@ def _onsite_staff_for(program, user_id):
 
 def selected_in_student_lottery(method):
     """Send students whom the student lottery hasn't selected from the pages after it to the registration
-    main page, which holds them at the lottery (see ProgramModuleObj.student_lottery_ahead). Onsite staff
-    of this program registering a student (an onsite morph) pass."""
+    main page, which holds them at the lottery (see ProgramModuleObj.student_lottery_ahead), and tell them if
+    that discarded a form they submitted. Onsite staff of this program registering a student (an onsite morph)
+    pass."""
     from esp.program.modules.checklist import MAINPAGE_VIEWS
 
     @wraps(method)
@@ -823,6 +825,9 @@ def selected_in_student_lottery(method):
         morph = request.session.get('user_morph') or {}
         onsite = morph.get('onsite') is True and _onsite_staff_for(moduleObj.program, morph.get('olduser_id'))
         if not onsite and moduleObj.student_lottery_ahead(request.user) is not None:
+            # Background requests follow the redirect without showing the page, which would use up the message
+            if request.method == 'POST' and request.headers.get('X-Requested-With') != 'XMLHttpRequest':
+                messages.error(request, "Your changes weren't saved, because the student lottery hasn't selected you.")
             return HttpResponseRedirect(f'/learn/{moduleObj.program.getUrlBase()}/{MAINPAGE_VIEWS["learn"]}')
         return method(moduleObj, request, tl, *args, **kwargs)
     return _check

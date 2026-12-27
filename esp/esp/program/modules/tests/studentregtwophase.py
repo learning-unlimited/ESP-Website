@@ -597,7 +597,7 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
             })},
             HTTP_X_REQUESTED_WITH='XMLHttpRequest')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {'saved': True})
+        self.assertEqual(response.json(), {'saved': True, 'refused': []})
 
         for cls in classes:
             self.assertTrue(
@@ -623,7 +623,7 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
             })},
             HTTP_X_REQUESTED_WITH='XMLHttpRequest')
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {'saved': True})
+        self.assertEqual(response.json(), {'saved': True, 'refused': []})
 
         for cls in starred:
             ssi = StudentSubjectInterest.objects.filter(
@@ -1032,11 +1032,33 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
             {'json_data': json.dumps(
                 {'interested': [cls.id], 'not_interested': []})},
             HTTP_X_REQUESTED_WITH='XMLHttpRequest')
-        self.assertNotEqual(response.headers.get('Content-Type'),
-                            'application/json')
+        # The refusal is a page with status 200, so only the JSON reply can
+        # tell the catalog that the save worked.
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'errors/program/deadline-learn.html')
+        self.assertNotIn('application/json', response.headers['Content-Type'])
         self.assertFalse(
             StudentSubjectInterest.objects.filter(
                 user=student, subject=cls).exists())
+
+    def test_mark_classes_interested_reports_refused_classes(self):
+        """The reply lists the classes to star that weren't stored."""
+        student = self.students[0]
+        self._login_with_profile(student)
+        valid, invalid = list(self.program.classes())[:2]
+        invalid.status = ClassStatus.CANCELLED
+        invalid.save()
+        response = self.client.post(
+            self._url('mark_classes_interested'),
+            {'json_data': json.dumps(
+                {'interested': [valid.id, invalid.id], 'not_interested': []})},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(response.json(),
+                         {'saved': True, 'refused': [invalid.id]})
+        self.assertEqual(
+            list(StudentSubjectInterest.valid_objects().filter(
+                user=student).values_list('subject_id', flat=True)),
+            [valid.id])
 
     def test_mark_classes_interested_restar_reuses_expired_row(self):
         """Re-starring a class unexpires the old row instead of adding one."""

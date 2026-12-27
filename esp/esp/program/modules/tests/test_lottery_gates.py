@@ -4,12 +4,14 @@ Tests for the lottery gates in the required-module flow: the student lottery
 (two-phase) holds them until it closes, and the registration checklist says so.
 """
 
+import json
 from datetime import datetime, timedelta
 
 from django.contrib.auth.models import Group
 from django.db.models import Q
 
-from esp.program.models import PhaseZeroRecord, Program, RegistrationType, StudentRegistration
+from esp.accounting.models import Transfer
+from esp.program.models import PhaseZeroRecord, Program, RegistrationType, StudentRegistration, StudentSubjectInterest
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context, get_checklist_progress
 from esp.program.modules.tests.studentregtwophase import StudentRegTwoPhaseBaseTest
@@ -271,6 +273,33 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         """The donation page checks the student lottery too, though it doesn't use needs_student_in_grade."""
         self._run_student_lottery()
         self._assert_sent_to_main_page('/learn/%s/donation' % self.program.getUrlBase())
+
+    not_saved = "Your changes weren't saved, because the student lottery hasn't selected you."
+
+    def test_unselected_students_are_told_a_donation_wasnt_saved(self):
+        self._run_student_lottery()
+        response = self.client.post('/learn/%s/donation' % self.program.getUrlBase(), {'amount_donation': '10'},
+                                    follow=True)
+        self.assertRedirects(response, self.studentreg)
+        self.assertContains(response, self.not_saved, html=True)
+        self.assertFalse(Transfer.objects.filter(user=self.student).exists())
+
+    def test_unselected_students_arent_told_so_when_they_only_open_a_page(self):
+        self._run_student_lottery()
+        response = self.client.get('/learn/%s/donation' % self.program.getUrlBase(), follow=True)
+        self.assertNotContains(response, self.not_saved, html=True)
+
+    def test_a_star_refused_by_the_student_lottery_isnt_confirmed(self):
+        """The catalog's background save gets the main page, not the JSON reply, and leaves no message behind."""
+        self._run_student_lottery()
+        response = self.client.post(
+            '/learn/%s/mark_classes_interested' % self.program.getUrlBase(),
+            {'json_data': json.dumps({'interested': [self.program.classes()[0].id], 'not_interested': []})},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest', follow=True)
+        self.assertRedirects(response, self.studentreg)
+        self.assertNotIn('application/json', response.headers['Content-Type'])
+        self.assertNotContains(response, self.not_saved, html=True)
+        self.assertFalse(StudentSubjectInterest.objects.filter(user=self.student).exists())
 
     def test_onsite_staff_registering_an_unselected_student_arent_sent_away(self):
         self._run_student_lottery()
