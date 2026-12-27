@@ -114,6 +114,7 @@ class TeacherEventsManageModule(ProgramModuleObj):
                         form.save_timeslot(self.program, ts, ts.event_type)
                     else:
                         context['timeslot_form'] = form
+                        context['editing_timeslot'] = ts
 
             elif data['command'] == 'add':
                 #   add timeslot
