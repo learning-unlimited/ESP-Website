@@ -364,7 +364,7 @@ class TeacherEventsManageProgramScopingTest(ProgramFrameworkTest):
 
     def test_bad_or_missing_id_is_ignored(self):
         for command in ['delete', 'load', 'edit']:
-            for event_id in ['abc', '', None]:
+            for event_id in ['abc', '', '999999', None]:
                 data = {'command': command}
                 if event_id is not None:
                     data['id'] = event_id
