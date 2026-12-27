@@ -81,11 +81,11 @@ class LotteryFrontendModule(ProgramModuleObj):
         if 'lottery_data' not in request.POST:
             return {'response': [{'success': 'no', 'error': 'missing lottery_data POST field'}]};
 
-        lotteryObj = LotteryAssignmentController(prog)
         try:
+            lotteryObj = LotteryAssignmentController(prog)
             lotteryObj.import_assignments(request.POST['lottery_data'])
         except LotteryException as e:
-            # e.g. lottery_data naming sections of another program
+            # e.g. lottery_data that this program's lottery didn't generate
             return {'response': [{'success': 'no', 'error_msg': str(e)}]}
         lotteryObj.save_assignments()
         return {'response': [{'success': 'yes'}]};
