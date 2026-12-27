@@ -75,6 +75,13 @@ class TeacherEventsManageModule(ProgramModuleObj):
             keywords=["teacher", "training", "interviews", "events", "teacher events"],
         )
 
+    def get_teacher_event(self, data, prog):
+        """ Return this program's teacher event with the posted id, or None. """
+        try:
+            return Event.objects.get(id=data.get('id'), program=prog, event_type__is_teacher_type=True)
+        except (ValueError, Event.DoesNotExist):
+            return None
+
     @main_call
     @needs_admin
     def teacher_events(self, request, tl, one, two, module, extra, prog):
@@ -85,25 +92,28 @@ class TeacherEventsManageModule(ProgramModuleObj):
 
             if data['command'] == 'delete':
                 #   delete timeslot
-                ts = Event.objects.get(id=data['id'])
-                ts.delete()
+                ts = self.get_teacher_event(data, prog)
+                if ts is not None:
+                    ts.delete()
 
             elif data['command'] == 'load':
                 #   load timeslot for editing
-                ts = Event.objects.get(id=data['id'])
-                form = TimeslotForm()
-                form.load_timeslot(ts)
-                context['timeslot_form'] = form
-                context['editing_timeslot'] = ts
+                ts = self.get_teacher_event(data, prog)
+                if ts is not None:
+                    form = TimeslotForm()
+                    form.load_timeslot(ts)
+                    context['timeslot_form'] = form
+                    context['editing_timeslot'] = ts
 
             elif data['command'] == 'edit':
                 #   edit timeslot
-                ts = Event.objects.get(id=data['id'])
-                form = TimeslotForm(data)
-                if form.is_valid():
-                    form.save_timeslot(self.program, ts, ts.event_type)
-                else:
-                    context['timeslot_form'] = form
+                ts = self.get_teacher_event(data, prog)
+                if ts is not None:
+                    form = TimeslotForm(data)
+                    if form.is_valid():
+                        form.save_timeslot(self.program, ts, ts.event_type)
+                    else:
+                        context['timeslot_form'] = form
 
             elif data['command'] == 'add':
                 #   add timeslot
