@@ -68,24 +68,24 @@ def new_rows_removed(*models):
 
 @contextmanager
 def program_accounting(prog, cost=20):
-    """Give the program accounts and line items (the seed has none) while the block runs."""
+    """Give the program accounts and a `cost` admission charge (the seed's is free) while the block runs."""
+    from django.db.models import Max
     from esp.accounting.controllers import ProgramAccountingController
-    from esp.accounting.models import LineItemType, Transfer
+    from esp.accounting.models import Account, LineItemType, Transfer
+    marks = {model: model.objects.aggregate(m=Max('id'))['m'] or 0 for model in (Transfer, LineItemType, Account)}
     pac = ProgramAccountingController(prog)
-    created = pac.default_admission_lineitemtype() is None
-    if created:
+    if pac.default_program_account() is None:
         pac.setup_accounts()
-        pac.setup_lineitemtypes(cost)
+    # The newest admission item is the one charged
+    pac.setup_lineitemtypes(cost)
     flush_cache()
     try:
         yield
     finally:
-        if created:
-            # Payments point at the charges they paid, which blocks deleting them
-            Transfer.objects.filter(pk__in=pac.all_transfers()).update(paid_in=None)
-            pac.clear_all_data()
-            # clear_all_data leaves the refund item the onsite pages create
-            LineItemType.objects.filter(program=prog).delete()
+        # Payments point at the charges they paid, which blocks deleting them
+        Transfer.objects.filter(id__gt=marks[Transfer]).update(paid_in=None)
+        for model, mark in marks.items():
+            model.objects.filter(id__gt=mark).delete()
         flush_cache()
 
 
