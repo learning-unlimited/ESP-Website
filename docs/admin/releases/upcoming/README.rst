@@ -230,6 +230,7 @@ Bug Fixes
 - On the admissions dashboard, teachers can now only see and update approved applications for their own classes. Program administrators can also no longer open or update another program's applications there. Saving also now finishes properly, and shows an error if some changes weren't saved.
 - On the survey management pages, program administrators can no longer view, edit, move or delete another program's surveys and questions, add questions to another program's survey, or view its individual survey responses. Importing a survey from another program still works. Saving a survey or question that no longer exists now shows an error instead of creating a new one.
 - Survey results charts now show answer labels that contain parentheses, backslashes, apostrophes, quotation marks or "&" correctly.
+- An uploaded logo or header is now kept when ``manage.py update`` runs or the theme is recompiled, even if the theme doesn't include its own (for example barebones), and so are other files added to ``images/theme``. Switching to barebones from another theme no longer crashes when the old theme's logo had been replaced.
 
 Developer Notes
 ===============

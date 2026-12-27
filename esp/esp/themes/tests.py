@@ -1488,21 +1488,95 @@ class RecompileThemeMediaPreservationTest(TestCase):
                 if os.path.exists(path):
                     os.remove(path)
 
-    def test_default_and_placeholder_logo_not_backed_up(self):
-        """Untouched default media and placeholder logos are not pinned by backup_files()."""
-        import hashlib
+    def test_default_logo_and_header_not_backed_up(self):
+        """Untouched default media are not treated as customizations."""
         self._write_file('default_images/theme/logo.png', b'default-logo')
         self._write_file('default_images/theme/header.png', b'default-header')
         self._write_file('images/theme/logo.png', b'default-logo')
         self._write_file('images/theme/header.png', b'default-header')
         Tag.setTag('current_theme_name', value='barebones')
 
-        backup_info = self.tc.backup_files(self._tmpdir, preserve_extra_images=True)
-        self.assertEqual(backup_info, [])
+        self.assertEqual(self.tc.backup_files(self._tmpdir), [])
 
-        placeholder = b'placeholder-bytes'
-        self._write_file('images/theme/logo.png', placeholder)
-        with mock.patch('esp.themes.controllers.PLACEHOLDER_LOGO_MD5',
-                        hashlib.md5(placeholder).hexdigest()):
-            backup_info = self.tc.backup_files(self._tmpdir, preserve_extra_images=True)
+    def test_recompile_replaces_placeholder_logo(self):
+        """A leftover placeholder logo is still replaced with the default on recompile."""
+        with open(os.path.join(self.tc.base_dir('circles'), 'images', 'logo.png'), 'rb') as f:
+            self._write_file('images/theme/logo.png', f.read())
+        self._write_file('default_images/theme/logo.png', b'default-logo')
+        Tag.setTag('current_theme_name', value='barebones')
+
+        with mock.patch.object(ThemeController, 'compile_css'), \
+                mock.patch.object(ThemeController, 'compile_default_css'):
+            self.tc.recompile_theme()
+
+        self.assertEqual(self._read_file('images/theme/logo.png'), b'default-logo')
+
+    def _select_barebones(self, old_theme, logo=None):
+        """Switch from old_theme to barebones on the theme selector."""
+        self._write_file('default_images/theme/logo.png', b'default-logo')
+        os.makedirs(os.path.join(self._tmpdir, 'images', 'theme'), exist_ok=True)
+        self._login_admin()
+        with mock.patch.object(ThemeController, 'compile_css'), \
+                mock.patch.object(ThemeController, 'compile_default_css'), \
+                mock.patch.object(ThemeController, 'save_customizations'):
+            self.tc.load_theme(old_theme)
+            if logo is not None:
+                self._write_file('images/theme/logo.png', logo)
+            response = self.client.post(reverse('themes_select'), {'action': 'select', 'theme': 'barebones'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.tc.get_current_theme(), 'barebones')
+
+    def test_switch_does_not_keep_logo_shipped_by_old_theme(self):
+        """fruitsalad's own logo differs from the default, but is not a customization."""
+        self._select_barebones('fruitsalad')
+        self.assertEqual(self._read_file('images/theme/logo.png'), b'default-logo')
+
+    def test_switch_to_barebones_keeps_custom_logo(self):
+        self._select_barebones('circles', logo=b'custom-logo')
+        self.assertEqual(self._read_file('images/theme/logo.png'), b'custom-logo')
+
+    def _login_admin(self):
+        admin, _created = ESPUser.objects.get_or_create(username='theme_media_admin')
+        admin.set_password('password')
+        admin.save()
+        admin.makeRole('Administrator')
+        self.assertTrue(self.client.login(username=admin.username, password='password'))
+
+    def test_web_recompile_only_overwrites_files_the_user_was_asked_about(self):
+        """The confirmation page can't offer files the theme doesn't ship, so they are kept."""
+        self._write_file('default_images/theme/logo.png', b'default-logo')
+        self._write_file('default_images/theme/header.png', b'default-header')
+        self._login_admin()
+
+        for choice, expected_logo in (('keep', b'custom-logo'), ('overwrite', b'default-logo')):
+            with self.subTest(choice=choice):
+                self._write_file('images/theme/logo.png', b'custom-logo')
+                self._write_file('images/theme/header.png', b'custom-header')
+                self._write_file('images/theme/extra/banner.png', b'extra-image')
+                Tag.setTag('current_theme_name', value='circles')
+                differences = self.tc.check_local_modifications('circles')
+                self.assertEqual([diff['filename'] for diff in differences], ['images/theme/logo.png'])
+
+                with mock.patch.object(ThemeController, 'compile_css'), \
+                        mock.patch.object(ThemeController, 'compile_default_css'):
+                    response = self.client.post(reverse('themes_confirm_overwrite'), {
+                        'confirm_overwrite': '1',
+                        'orig_view': 'recompile',
+                        'theme': 'circles',
+                        f'overwrite_{differences[0]["filename_hash"]}': choice,
+                    })
+                self.assertRedirects(response, reverse('themes_landing'), fetch_redirect_response=False)
+
+                self.assertEqual(self._read_file('images/theme/logo.png'), expected_logo)
+                self.assertEqual(self._read_file('images/theme/header.png'), b'custom-header')
+                self.assertEqual(self._read_file('images/theme/extra/banner.png'), b'extra-image')
+
+    def test_backup_ignores_files_outside_theme_directories(self):
+        """keep_files is submitted with the theme setup form, so it can't be trusted."""
+        outside = self._write_file('private.txt', b'private')
+        self._write_file('images/theme/logo.png', b'custom-logo')
+
+        backup_info = self.tc.backup_files(self._tmpdir, keep_files=[
+            outside, 'private.txt', 'images/theme/../../private.txt', 'images/theme/missing.png',
+        ])
         self.assertEqual(backup_info, [])
