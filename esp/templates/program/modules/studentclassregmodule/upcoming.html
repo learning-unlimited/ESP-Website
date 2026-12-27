@@ -1,0 +1,30 @@
+{% comment %}
+Shown on the student registration main page before class registration opens,
+such as between the class lottery and first come, first served registration.
+{% endcomment %}
+<h2>Your classes</h2>
+
+{% with sections=module.enrolled_sections opens=module.opens_later %}
+{% if sections %}
+<table class="table table-bordered">
+<thead>
+<tr><th scope="col">Time</th><th scope="col">Class</th></tr>
+</thead>
+<tbody>
+{% for section in sections %}
+<tr>
+<td>{% for time in section.friendly_times_with_date %}{{ time }}{% if not forloop.last %}<br />{% endif %}{% endfor %}</td>
+<td>{{ section }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p>You aren't enrolled in any classes yet.</p>
+{% endif %}
+{% if opens %}
+<div class="alert alert-info">
+Class registration opens on {{ opens|date:"F j \a\t g:i A" }}. You can {% if sections %}change your classes{% else %}sign up for classes{% endif %} then.
+</div>
+{% endif %}
+{% endwith %}

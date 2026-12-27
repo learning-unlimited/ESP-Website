@@ -40,6 +40,7 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.db import transaction
+from django.db.models import Min
 from django.db.models.query import Q, QuerySet
 from django.shortcuts import get_object_or_404
 from django.http import HttpResponse, Http404
@@ -160,6 +161,7 @@ def apply_schedule_autocorrect(request, prog, webapp=False):
 class StudentClassRegModule(ProgramModuleObj):
     doc = """Allows students to directly enroll in classes."""
     permission_types = ('Student/Classes',)
+    upcoming_template = 'program/modules/studentclassregmodule/upcoming.html'
 
     @classmethod
     def module_properties(cls):
@@ -248,7 +250,31 @@ class StudentClassRegModule(ProgramModuleObj):
 
     def isCompleted(self, user=None):
         user = self._resolve_user(user)
-        return (len(user.getSectionsFromProgram(self.program)[:1]) > 0)
+        # Before class registration opens, saved class lottery preferences aren't classes yet
+        verbs = ['Enrolled'] if self.opens_later(user) else None
+        return (len(user.getSectionsFromProgram(self.program, verbs=verbs)[:1]) > 0)
+
+    def opens_at(self, user=None):
+        """When class registration opens for students: the module's own start,
+        or the next Student/Classes deadline's if that is later."""
+        user = self._resolve_user(user)
+        if Permission.user_has_perm(user, 'Student/Classes', program=self.program):
+            return self.start_date
+        next_deadline = Permission.objects.filter(
+            program=self.program, permission_type='Student/Classes', role__name='Student',
+            user=None, user_filter=None, start_date__gt=datetime.now(),
+        ).aggregate(start=Min('start_date'))['start']
+        return max(filter(None, [self.start_date, next_deadline]), default=None)
+
+    def opens_later(self, user=None):
+        """opens_at() if that is still to come, otherwise None."""
+        opens = self.opens_at(user)
+        return opens if opens and opens > datetime.now() else None
+
+    def enrolled_sections(self):
+        """The user's classes in this program, in time order."""
+        sections = self._resolve_user(None).getEnrolledSections(self.program)
+        return sorted(sections, key=lambda sec: (sec.start_time_prefetchable() or datetime.max, sec.id))
 
     def makeSelfCheckinLink(self):
         if self.deadline_met():

@@ -81,6 +81,11 @@ def _add_gates(checklist, user):
             m.opens_on = max(m.opens_on or gate.end_date, gate.end_date)
         if m.gate_lifts and statuses.get(m.id, 'passed') != 'passed':
             gate = m
+    # Confirming comes last, so don't list it as opening before class registration
+    signup = next((m for m in checklist['modules'] if m.module.handler == 'StudentClassRegModule'), None)
+    for m in checklist['modules']:
+        if m.module.handler == 'StudentRegConfirm' and m.after_gate and signup and signup.opens_on:
+            m.opens_on = max(m.opens_on or signup.opens_on, signup.opens_on)
     if checklist['gate_status'] == 'refused':
         for m in checklist['modules']:
             m.hide_in_checklist = m.after_gate is not None

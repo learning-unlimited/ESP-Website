@@ -104,7 +104,13 @@ you arrive.
 {% if not module.deadline_met_or_lottery_open %}
     <center>
     <div class="alert alert-info">
+    {% with opens=module.opens_later %}
+    {% if opens %}
+    Class registration opens on {{ opens|date:"F j \a\t g:i A" }}. Until then, you can use this page to view your schedule.
+    {% else %}
     Note: Student registration is no longer open. Please use this page to view your schedule. {% if completedAll %}You can still click `Save' to view your receipt. {% endif %}
+    {% endif %}
+    {% endwith %}
     </div>
     </center>
     <br />

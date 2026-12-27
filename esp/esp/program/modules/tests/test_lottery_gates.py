@@ -224,6 +224,98 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         self.assertContains(response, 'After the class lottery')
         self.assertContains(response, 'Opens Nov 12')
 
+    def _between_class_lottery_and_class_registration(self):
+        """Close the class lottery and open class registration in 2099."""
+        self._select_student()
+        self._close(self.twophase)
+        classreg = self._module('StudentClassRegModule')
+        classreg.required = True
+        classreg.start_date = datetime(2099, 11, 12, 9, 30)
+        classreg.save()
+
+    def _register(self, relationship):
+        sec = next(s for s in self.program.sections() if s.get_meeting_times().exists())
+        StudentRegistration.objects.create(user=self.student, section=sec,
+                                           relationship=RegistrationType.objects.get(name=relationship))
+        return sec
+
+    def test_class_lottery_results_show_before_class_registration_opens(self):
+        self._between_class_lottery_and_class_registration()
+        sec = self._register('Enrolled')
+        response = self.client.get(self.studentreg)
+        self.assertContains(response, 'Your classes')
+        self.assertContains(response, '<td>%s</td>' % sec)
+        self.assertContains(response, 'Class registration opens on November 12 at 9:30 AM. You can change your classes then.')
+        self.assertContains(response, '(opens Nov 12)')
+        self.assertNotContains(response, '/clearslot/')
+        self.assertNotContains(response, '/fillslot/')
+
+    def test_class_preferences_arent_shown_as_classes_before_results_are_saved(self):
+        self._between_class_lottery_and_class_registration()
+        sec = self._register('Priority/1')
+        response = self.client.get(self.studentreg)
+        self.assertContains(response, "You aren't enrolled in any classes yet.")
+        self.assertNotContains(response, '<td>%s</td>' % sec)
+        self.assertContains(response, 'Sign up for Classes opens on November 12.')
+        self.assertNotContains(response, 'All registration requirements are done')
+
+    def test_a_later_class_registration_deadline_sets_the_opening_date(self):
+        """The date shown is when students can sign up, even if the module's window opens first."""
+        self._between_class_lottery_and_class_registration()
+        Permission.objects.filter(program=self.program, permission_type__in=['Student/All', 'Student/Classes']).delete()
+        Permission.objects.create(role=Group.objects.get(name='Student'), permission_type='Student/MainPage',
+                                  program=self.program)
+        Permission.objects.create(role=Group.objects.get(name='Student'), permission_type='Student/Classes',
+                                  program=self.program, start_date=datetime(2099, 11, 20, 9, 30))
+        self.assertContains(self.client.get(self.studentreg), 'Class registration opens on November 20 at 9:30 AM')
+
+    def test_a_deadline_still_to_open_isnt_described_as_closed(self):
+        """With only the deadline set, the usual schedule shows when class registration opens."""
+        self._select_student()
+        self._close(self.twophase)
+        Permission.objects.filter(program=self.program, permission_type__startswith='Student/').delete()
+        for name, start in (('Student/MainPage', datetime(2000, 1, 1)), ('Student/Classes', datetime(2099, 11, 20, 9, 30))):
+            Permission.objects.create(role=Group.objects.get(name='Student'), permission_type=name,
+                                      program=self.program, start_date=start)
+        response = self.client.get(self.studentreg)
+        self.assertContains(response, 'Class registration opens on November 20 at 9:30 AM')
+        self.assertNotContains(response, 'registration is no longer open')
+        self._register('Priority/1')
+        self.assertFalse(self._module('StudentClassRegModule').isCompleted(self.student))
+
+    def test_confirming_isnt_listed_as_opening_before_class_registration(self):
+        self._select_student()
+        self.twophase.end_date = datetime(2099, 11, 10)
+        self.twophase.save()
+        classreg = self._module('StudentClassRegModule')
+        classreg.start_date = datetime(2099, 11, 12)
+        classreg.save()
+        checklist = get_checklist_context(self.student, self.program, 'learn')
+        opens = {m.module.handler: m.opens_on for m in checklist['modules']}
+        self.assertEqual(opens['StudentRegConfirm'], opens['StudentClassRegModule'])
+
+    def test_submitting_class_preferences_doesnt_show_the_required_banner(self):
+        self._select_student()
+        self.assertContains(self.client.get(self.studentreg), 'You must complete it to proceed')
+        response = self.client.post('/learn/%s/confirm_registration' % self.program.getUrlBase())
+        self.assertContains(response, 'Preferences Submitted')
+        self.assertNotContains(response, 'You must complete it to proceed')
+
+    def test_a_student_who_entered_alone_isnt_called_a_group(self):
+        self._enter_student_lottery()
+        self._run_student_lottery()
+        self.assertContains(self.client.get(self.studentreg), '<u>you were not selected</u>', html=True)
+        PhaseZeroRecord.objects.get(user=self.student).user.add(self.students[1])
+        self.assertContains(self.client.get(self.studentreg), '<u>your group was not selected</u>', html=True)
+
+    def test_the_group_script_only_comes_with_its_button(self):
+        self._enter_student_lottery()
+        self.assertNotContains(self.client.get(self.studentreg), 'toggle.addEventListener')
+        Tag.setTag('student_lottery_group_max', target=self.program, value='4')
+        self.assertContains(self.client.get(self.studentreg), 'toggle.addEventListener')
+        self._run_student_lottery()
+        self.assertNotContains(self.client.get(self.studentreg), 'toggle.addEventListener')
+
     def _later_pages(self):
         """Class registration pages after the student lottery, as students reach them by their addresses."""
         base, slot = self.program.getUrlBase(), self.timeslots[0]
