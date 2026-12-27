@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from django.contrib.auth.models import Group
 from django.db.models import Q
 
+from esp.program.controllers.lottery import LotteryAssignmentController
 from esp.program.models import PhaseZeroRecord, Program, RegistrationType, StudentRegistration
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context, get_checklist_progress
@@ -269,6 +270,29 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
                                   program=self.program, start_date=datetime(2099, 11, 20, 9, 30))
         self.assertContains(self.client.get(self.studentreg), 'Class registration opens on November 20 at 9:30 AM')
 
+    def test_a_students_own_earlier_deadline_sets_their_opening_date(self):
+        self._between_class_lottery_and_class_registration()
+        Permission.objects.filter(program=self.program, permission_type__in=['Student/All', 'Student/Classes']).delete()
+        student_role = Group.objects.get(name='Student')
+        Permission.objects.create(role=student_role, permission_type='Student/MainPage', program=self.program)
+        Permission.objects.create(role=student_role, permission_type='Student/Classes', program=self.program,
+                                  start_date=datetime(2099, 11, 20, 9, 30))
+        Permission.objects.create(user=self.students[1], permission_type='Student/Classes', program=self.program,
+                                  start_date=datetime(2099, 11, 13, 9, 30))
+        self.assertContains(self.client.get(self.studentreg), 'Class registration opens on November 20 at 9:30 AM')
+        Permission.objects.create(user=self.student, permission_type='Student/Classes', program=self.program,
+                                  start_date=datetime(2099, 11, 15, 9, 30))
+        self.assertContains(self.client.get(self.studentreg), 'Class registration opens on November 15 at 9:30 AM')
+
+    def test_rerunning_the_class_lottery_clears_the_classes_shown(self):
+        self._between_class_lottery_and_class_registration()
+        sec = self._register('Enrolled')
+        self.assertContains(self.client.get(self.studentreg), '<td>%s</td>' % sec)
+        lottery = LotteryAssignmentController.__new__(LotteryAssignmentController)
+        lottery.program = self.program
+        lottery.clear_saved_assignments()
+        self.assertContains(self.client.get(self.studentreg), "You aren't enrolled in any classes yet.")
+
     def test_a_deadline_still_to_open_isnt_described_as_closed(self):
         """With only the deadline set, the usual schedule shows when class registration opens."""
         self._select_student()
@@ -281,7 +305,7 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         self.assertContains(response, 'Class registration opens on November 20 at 9:30 AM')
         self.assertNotContains(response, 'registration is no longer open')
         self._register('Priority/1')
-        self.assertFalse(self._module('StudentClassRegModule').isCompleted(self.student))
+        self.assertFalse(self.program.getModule('StudentClassRegModule').isCompleted(self.student))
 
     def test_confirming_isnt_listed_as_opening_before_class_registration(self):
         self._select_student()
@@ -293,6 +317,18 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         checklist = get_checklist_context(self.student, self.program, 'learn')
         opens = {m.module.handler: m.opens_on for m in checklist['modules']}
         self.assertEqual(opens['StudentRegConfirm'], opens['StudentClassRegModule'])
+
+    def test_the_checklist_uses_a_class_registration_deadline_after_the_class_lottery(self):
+        self._select_student()
+        self.twophase.end_date = datetime(2099, 11, 10)
+        self.twophase.save()
+        Permission.objects.filter(program=self.program, permission_type__in=['Student/All', 'Student/Classes']).delete()
+        Permission.objects.create(role=Group.objects.get(name='Student'), permission_type='Student/Classes',
+                                  program=self.program, start_date=datetime(2099, 11, 20))
+        checklist = get_checklist_context(self.student, self.program, 'learn')
+        opens = {m.module.handler: m.opens_on for m in checklist['modules']}
+        self.assertEqual(opens['StudentClassRegModule'], datetime(2099, 11, 20))
+        self.assertEqual(opens['StudentRegConfirm'], datetime(2099, 11, 20))
 
     def test_submitting_class_preferences_doesnt_show_the_required_banner(self):
         self._select_student()

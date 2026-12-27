@@ -53,6 +53,7 @@ from esp.tagdict.models import Tag
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Min
+from django.db.models.signals import post_save
 import os
 import operator
 import zlib
@@ -934,7 +935,11 @@ class LotteryAssignmentController(object):
         if delete:
             old_registrations.delete()
         else:
-            old_registrations.filter(StudentRegistration.is_valid_qobject()).update(end_date=datetime.now())
+            expired = list(old_registrations.filter(StudentRegistration.is_valid_qobject()).select_related('user', 'section'))
+            StudentRegistration.objects.filter(id__in=[reg.id for reg in expired]).update(end_date=datetime.now())
+            # update() doesn't send the signals that clear cached enrollments
+            for reg in expired:
+                post_save.send(sender=StudentRegistration, instance=reg)
 
     def export_assignments(self):
         def export_array(arr):

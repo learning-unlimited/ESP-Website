@@ -40,7 +40,6 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.db import transaction
-from django.db.models import Min
 from django.db.models.query import Q, QuerySet
 from django.shortcuts import get_object_or_404
 from django.http import HttpResponse, Http404
@@ -255,15 +254,16 @@ class StudentClassRegModule(ProgramModuleObj):
         return (len(user.getSectionsFromProgram(self.program, verbs=verbs)[:1]) > 0)
 
     def opens_at(self, user=None):
-        """When class registration opens for students: the module's own start,
-        or the next Student/Classes deadline's if that is later."""
+        """When class registration opens for the user: the module's own start,
+        or their next Student/Classes deadline's if that is later."""
         user = self._resolve_user(user)
         if Permission.user_has_perm(user, 'Student/Classes', program=self.program):
             return self.start_date
-        next_deadline = Permission.objects.filter(
-            program=self.program, permission_type='Student/Classes', role__name='Student',
-            user=None, user_filter=None, start_date__gt=datetime.now(),
-        ).aggregate(start=Min('start_date'))['start']
+        starts = Permission.q_permissions_on_program(
+            Q(user=user) | Q(user=None), 'Student/Classes', self.program, is_valid=False,
+        ).filter(start_date__gt=datetime.now()).order_by('start_date').values_list('start_date', flat=True).distinct()
+        next_deadline = next((start for start in starts if Permission.user_has_perm(
+            user, 'Student/Classes', program=self.program, when=start)), None)
         return max(filter(None, [self.start_date, next_deadline]), default=None)
 
     def opens_later(self, user=None):
