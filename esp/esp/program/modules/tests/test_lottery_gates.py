@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from django.contrib.auth.models import Group
 from django.db.models import Q
 
-from esp.program.models import PhaseZeroRecord, RegistrationType, StudentRegistration
+from esp.program.models import PhaseZeroRecord, Program, RegistrationType, StudentRegistration
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context, get_checklist_progress
 from esp.program.modules.tests.studentregtwophase import StudentRegTwoPhaseBaseTest
@@ -223,6 +223,96 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         response = self.client.get(self.studentreg)
         self.assertContains(response, 'After the class lottery')
         self.assertContains(response, 'Opens Nov 12')
+
+    def _later_pages(self):
+        """Class registration pages after the student lottery, as students reach them by their addresses."""
+        base, slot = self.program.getUrlBase(), self.timeslots[0]
+        return ['/learn/%s/studentreg2phase' % base, '/learn/%s/mark_classes' % base,
+                '/learn/%s/rank_classes/%d' % (base, slot.id), '/learn/%s/fillslot/%d' % (base, slot.id)]
+
+    def _assert_sent_to_main_page(self, url):
+        response = self.client.get(url)
+        self.assertRedirects(response, self.studentreg, fetch_redirect_response=False, msg_prefix=url)
+
+    def _run_student_lottery(self):
+        Tag.setTag('student_lottery_run', target=self.program, value='True')
+
+    def test_unselected_students_cant_open_the_pages_after_the_student_lottery(self):
+        self._enter_student_lottery()
+        self._run_student_lottery()
+        for url in self._later_pages():
+            self._assert_sent_to_main_page(url)
+
+    def test_students_who_didnt_enter_cant_open_the_pages_after_the_student_lottery(self):
+        self._run_student_lottery()
+        for url in self._later_pages():
+            self._assert_sent_to_main_page(url)
+
+    def test_entered_students_cant_open_the_pages_after_the_student_lottery_before_it_runs(self):
+        self._enter_student_lottery()
+        for url in self._later_pages():
+            self._assert_sent_to_main_page(url)
+
+    def test_selected_students_can_open_the_pages_after_the_student_lottery(self):
+        self._enter_student_lottery()
+        self._run_student_lottery()
+        self._select_student()
+        for url in self._later_pages():
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+
+    def test_a_page_at_the_same_seq_as_the_student_lottery_is_held_too(self):
+        self.twophase.seq = self.phasezero.seq
+        self.twophase.save()
+        self._run_student_lottery()
+        self._assert_sent_to_main_page('/learn/%s/studentreg2phase' % self.program.getUrlBase())
+
+    def test_unselected_students_cant_open_the_donation_page(self):
+        """The donation page checks the student lottery too, though it doesn't use needs_student_in_grade."""
+        self._run_student_lottery()
+        self._assert_sent_to_main_page('/learn/%s/donation' % self.program.getUrlBase())
+
+    def test_onsite_staff_registering_an_unselected_student_arent_sent_away(self):
+        self._run_student_lottery()
+        session = self.client.session
+        session['user_morph'] = {'onsite': True, 'olduser_id': self.admins[0].id, 'retTitle': 'OnSite Registration!'}
+        session.save()
+        response = self.client.get(self._later_pages()[-1])
+        self.assertEqual(response.status_code, 200)
+
+    def _morph_as_onsite_staff(self, staff):
+        session = self.client.session
+        session['user_morph'] = {'onsite': True, 'olduser_id': staff.id, 'retTitle': 'OnSite Registration!'}
+        session.save()
+
+    def test_onsite_staff_of_this_program_registering_an_unselected_student_arent_sent_away(self):
+        staff = ESPUser.objects.create_user(username='onsite_here', password='password')
+        Permission.objects.create(user=staff, permission_type='Onsite', program=self.program)
+        self._run_student_lottery()
+        self._morph_as_onsite_staff(staff)
+        response = self.client.get(self._later_pages()[-1])
+        self.assertEqual(response.status_code, 200)
+
+    def test_onsite_staff_of_another_program_dont_skip_this_programs_student_lottery(self):
+        other = Program.objects.create(name='Other Program', url='Other/Program', grade_min=7, grade_max=12)
+        staff = ESPUser.objects.create_user(username='onsite_elsewhere', password='password')
+        Permission.objects.create(user=staff, permission_type='Onsite', program=other)
+        self._run_student_lottery()
+        self._morph_as_onsite_staff(staff)
+        self._assert_sent_to_main_page(self._later_pages()[-1])
+
+    def test_the_catalog_stays_open_to_unselected_students(self):
+        self._run_student_lottery()
+        response = self.client.get('/learn/%s/catalog' % self.program.getUrlBase())
+        self.assertEqual(response.status_code, 200)
+
+    def test_pages_stay_open_when_registration_doesnt_hold_students_at_the_student_lottery(self):
+        """The student lottery only keeps students out while the main page holds them at it."""
+        self._run_student_lottery()
+        self.phasezero.required = False
+        self.phasezero.save()
+        response = self.client.get(self._later_pages()[1])
+        self.assertEqual(response.status_code, 200)
 
 
 class ScheduledRequiredModuleTest(StudentRegTwoPhaseBaseTest):
