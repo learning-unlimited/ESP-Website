@@ -141,7 +141,7 @@ class Event(models.Model):
 
         for i in range(1, len(sortedList)):
             if (sortedList[i-1].end+tol) >= sortedList[i].start:
-                sortedList[i]   = Event(start=sortedList[i-1].start, end=sortedList[i].end)
+                sortedList[i]   = Event(start=sortedList[i-1].start, end=max(sortedList[i-1].end, sortedList[i].end))
                 sortedList[i-1] = None
 
         newList = [x for x in sortedList if x is not None]

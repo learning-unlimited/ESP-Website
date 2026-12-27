@@ -71,7 +71,7 @@ class ClassChangeRequestModule(ProgramModuleObj):
     @needs_student_in_grade
     def classchangerequest(self, request, tl, one, two, module, extra, prog):
         timeslots = prog.getTimeSlots()
-        sections = prog.sections().filter(status=ClassStatus.ACCEPTED, meeting_times__isnull=False).distinct()
+        sections = prog.sections().filter(status=ClassStatus.ACCEPTED, meeting_times__isnull=False).distinct().prefetch_related('meeting_times')
 
         enrollments = {}
         for timeslot in timeslots:

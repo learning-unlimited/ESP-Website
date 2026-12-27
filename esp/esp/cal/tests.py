@@ -224,6 +224,16 @@ class EventStaticMethodsTest(TestCase):
         self.assertEqual(collapsed[0].start, e1.start)
         self.assertEqual(collapsed[0].end, e2.end)
 
+    def test_collapse_nested(self):
+        outer = Event(start=datetime(2025, 6, 15, 9, 0), end=datetime(2025, 6, 15, 12, 0),
+                      event_type=self.event_type)
+        inner = Event(start=datetime(2025, 6, 15, 10, 0), end=datetime(2025, 6, 15, 11, 0),
+                      event_type=self.event_type)
+        collapsed = Event.collapse([outer, inner])
+        self.assertEqual(len(collapsed), 1)
+        self.assertEqual(collapsed[0].start, outer.start)
+        self.assertEqual(collapsed[0].end, outer.end)
+
     def test_collapse_non_overlapping(self):
         e1 = Event(start=datetime(2025, 6, 15, 9, 0), end=datetime(2025, 6, 15, 10, 0),
                    event_type=self.event_type)
