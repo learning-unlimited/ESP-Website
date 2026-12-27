@@ -120,15 +120,10 @@ class AdmissionsDashboard(ProgramModuleObj):
                 admission_status__in=(StudentClassApp.ADMITTED, StudentClassApp.WAITLIST),
             ).order_by('admission_status', 'pk').values_list('app_id', 'admission_status', 'subject__title')
             for app_id, status, title in decisions:
-                lines = decision_lines[app_id]
-                if status == StudentClassApp.ADMITTED:
-                    # ADMITTED sorts before WAITLIST; as in admitted_to_class(),
-                    # an application must not have more than one admission.
-                    assert not lines
-                    lines.append(f'Admitted: {title}')
-                else:
-                    lines.append(f'Waitlisted: {title}')
-            decision_status = {app_id: '\n'.join(lines) for app_id, lines in decision_lines.items()}
+                # Admissions sort first. List all of them so that an invalid
+                # double admission is visible here rather than an error.
+                label = 'Admitted' if status == StudentClassApp.ADMITTED else 'Waitlisted'
+                decision_lines[app_id].append(f'{label}: {title}')
 
         results = []
         for classapp in classapps:
@@ -146,7 +141,7 @@ class AdmissionsDashboard(ProgramModuleObj):
             if show_admin_details:
                 result['admin_status'] = classapp['app__admin_status']
                 result['admin_comment'] = classapp['app__admin_comment']
-                result['decision_status'] = decision_status[classapp['app_id']]
+                result['decision_status'] = '\n'.join(decision_lines[classapp['app_id']])
             results.append(result)
         return {'apps': results}
 

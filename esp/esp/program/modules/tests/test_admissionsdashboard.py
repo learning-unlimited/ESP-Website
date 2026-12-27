@@ -133,25 +133,22 @@ class AdmissionsDashboardTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         filtered_apps = self.get_apps('manage', self.other_class.id)
         self.assertEqual(filtered_apps, {waitlisted_app.id: apps[waitlisted_app.id]})
 
-    def test_filtered_apps_ignore_invalid_decisions_on_unlisted_applications(self):
-        listed_app = self.create_class_app(self.students[0], self.teacher_class)
-        unlisted_app = self.create_class_app(self.students[1], self.other_class)
-        StudentClassApp.objects.filter(pk=unlisted_app.pk).update(admission_status=StudentClassApp.ADMITTED)
+    def test_double_admission_is_listed_rather_than_an_error(self):
+        """One application with inconsistent decisions must not break the dashboard."""
+        valid_app = self.create_class_app(self.students[0], self.teacher_class)
+        double_admitted_app = self.create_class_app(self.students[1], self.teacher_class)
         StudentClassApp.objects.create(
-            app=unlisted_app.app,
-            subject=self.teacher.getTaughtClassesFromProgram(self.program)[1],
-            student_preference=2,
-            admission_status=StudentClassApp.ADMITTED,
+            app=double_admitted_app.app, subject=self.other_class, student_preference=2,
         )
+        # admit() prevents this state, so create it directly.
+        double_admitted_app.app.studentclassapp_set.update(admission_status=StudentClassApp.ADMITTED)
 
         self.login_as('admin')
         apps = self.get_apps('manage', self.teacher_class.id)
-        self.assertEqual(set(apps), {listed_app.id})
-        self.assertEqual(apps[listed_app.id]['decision_status'], '')
-        # Keep the existing assertion for inconsistent decisions on an app
-        # that is actually included in the listing.
-        with self.assertRaises(AssertionError):
-            self.get_apps('manage', self.other_class.id)
+        self.assertEqual(set(apps), {valid_app.id, double_admitted_app.id})
+        self.assertEqual(apps[valid_app.id]['decision_status'], '')
+        self.assertEqual(apps[double_admitted_app.id]['decision_status'],
+                         f'Admitted: {self.teacher_class.title}\nAdmitted: {self.other_class.title}')
 
     def test_formstack_apps_response_fields_are_preserved(self):
         student = self.students[0]
@@ -196,29 +193,23 @@ class AdmissionsDashboardTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
             self.get_apps(tl)  # Warm up session, permissions and module caches.
             with CaptureQueriesContext(connection) as queries:
                 apps = self.get_apps(tl)
-            tables = (StudentClassApp._meta.db_table, StudentProgramApp._meta.db_table)
-            app_queries = sum(any(table in query['sql'] for table in tables)
-                              for query in queries.captured_queries)
-            return len(apps), len(queries), app_queries
+            return len(apps), len(queries)
 
+        cases = [('teacher', 'teach', 1), ('admin', 'manage', 2)]
         add_application(self.students[0])
-        cases = [('teacher', 'teach', 1, 1), ('admin', 'manage', 2, 2)]
-        small = {}
-        for role, tl, rows_per_app, _ in cases:
-            count, total_queries, app_queries = measure(role, tl)
+        baseline = {}
+        for role, tl, rows_per_app in cases:
+            count, baseline[role] = measure(role, tl)
             self.assertEqual(count, rows_per_app)
-            small[role] = (total_queries, app_queries)
 
         for student in self.students[1:]:
             add_application(student)
 
-        for role, tl, rows_per_app, query_budget in cases:
+        for role, tl, rows_per_app in cases:
             with self.subTest(role=role):
-                count, total_queries, app_queries = measure(role, tl)
+                count, queries = measure(role, tl)
                 self.assertEqual(count, len(self.students) * rows_per_app)
-                self.assertLessEqual(total_queries, small[role][0] + 2)
-                self.assertLessEqual(app_queries, small[role][1])
-                self.assertLessEqual(app_queries, query_budget)
+                self.assertEqual(queries, baseline[role])
 
     def test_update_apps_skips_unauthorized_class_applications(self):
         """Teachers can only update applications to their own classes."""
