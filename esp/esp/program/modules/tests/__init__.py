@@ -101,6 +101,7 @@ from esp.program.modules.tests.test_teachereventsmanage_module import (
     TeacherEventsManageModuleAvailabilityRoleTest,
     TeacherEventsManageModuleIsCompletedTest,
     TeacherEventsManageModuleViewTest,
+    TeacherEventsManageProgramScopingTest,
 )
 from esp.program.modules.tests.studentregtwophase import StudentRegTwoPhaseTest, StudentRegTwoPhaseMisconfiguredTest
 from esp.program.modules.tests.test_onsiteattendance import TestTimesAttendingClass, TestTimesCheckedIn
