@@ -372,6 +372,15 @@ class TeacherEventsManageProgramScopingTest(ProgramFrameworkTest):
                 self.assertEqual(response.status_code, 200, (command, event_id))
         self.assertTrue(Event.objects.filter(id=self.own_interview.id).exists())
 
+    def test_invalid_edit_keeps_editing_the_same_event(self):
+        data = self.edit_data(self.own_interview)
+        data['hours'] = 'two'
+        response = self.client.post(self.url, data)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['editing_timeslot'], self.own_interview)
+        self.assertContains(response, 'name="command" value="edit"')
+        self.assertContains(response, 'name="id" value="%d"' % self.own_interview.id)
+
     def test_own_teacher_event_can_be_loaded_edited_and_deleted(self):
         response = self.client.post(self.url, {'command': 'load', 'id': self.own_interview.id})
         self.assertEqual(response.context['editing_timeslot'], self.own_interview)
