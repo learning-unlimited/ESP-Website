@@ -407,6 +407,9 @@ def lottery_to_fcfs(run):
         steps = student_view(run, winner.username, 'Winner after the class lottery, before class registration opens')
         run.check('The winner is past the class lottery: registration main page, with class registration opening later',
                   run.page.locator('form[action$="confirm_registration"]').count() == 0, checklist_status(run))
+        page_text = run.page.locator('.reg-page').first.inner_text()
+        run.check('and shows the class they got and when class registration opens',
+                  h1.title() in page_text and 'Class registration opens on' in page_text, page_text[:500])
 
         # 8. First come, first served
         time_passes(prog, 1)
