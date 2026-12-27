@@ -1004,8 +1004,11 @@ class ClassSection(models.Model):
         return self.meeting_times.all().values_list('id', flat=True)
     timeslot_ids.depend_on_m2m('program.ClassSection', 'meeting_times', lambda instance, object: {'self': instance})
 
-    def cannotAdd(self, user, checkFull=True, webapp=False):
-        """ Go through and give an error message if this user cannot add this section to their schedule. """
+    def cannotAdd(self, user, checkFull=True, webapp=False, prereg_verb=None):
+        """ Go through and give an error message if this user cannot add this section to their schedule.
+
+        Pass the same prereg_verb that will be given to preregister_student().
+        """
 
         # Check if section is full
         if checkFull and self.isFull(webapp=webapp):
@@ -1040,7 +1043,7 @@ class ClassSection(models.Model):
             return 'This section has been cancelled.'
 
         # check to make sure they haven't already registered for too many classes in this section
-        if scrmi.use_priority:
+        if scrmi.use_priority and (prereg_verb is None or prereg_verb.startswith('Priority/')):
             priority = user.getRegistrationPriority(self.parent_class.parent_program, self.meeting_times.all())
             if priority > scrmi.priority_limit:
                 return f'You are only allowed to select up to {scrmi.priority_limit} top classes'

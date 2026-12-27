@@ -127,6 +127,24 @@ class UpdateScheduleJsonSanitizationTests(ProgramFrameworkTest):
         self.assertTrue(registrations.filter(relationship__name='Onsite/Webapp').exists())
         self.assertFalse(registrations.filter(relationship__name='Priority/1').exists())
 
+    def test_priority_limit_does_not_block_onsite_enrollment(self):
+        """A student who has used up their priorities can still be enrolled from the grid (#1096)."""
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.use_priority = True
+        scrmi.priority_limit = 1
+        scrmi.save(update_fields=['use_priority', 'priority_limit'])
+        RegistrationType.objects.get_or_create(name='Priority/1', category='student')
+        self.section.preregister_student(self.student)
+        #   The limit still applies to priority registrations.
+        self.assertIn('only allowed to select up to 1', self.section.cannotAdd(self.student))
+
+        data = json.loads(self._call(json.dumps([self.section.id])).content.decode())
+        self.assertEqual(data['sections'], [self.section.id])
+
+        #   Unchecking the class must undo the enrollment.
+        data = json.loads(self._call(json.dumps([])).content.decode())
+        self.assertEqual(data['sections'], [])
+
     def test_all_invalid_entries_rejected_without_wiping_schedule(self):
         self.section.preregister_student(self.student)
         resp = self._call(json.dumps(['junk']))

@@ -394,11 +394,10 @@ class OnSiteClassList(ProgramModuleObj):
                 #   Add the sections the student wants
                 for sec in sections_to_add:
                     if sec not in existing_sections and sec.id not in failed_add_sections:
-                        error = sec.cannotAdd(user, not override_full, webapp=True)
+                        #   The grid manages enrollments, even if use_priority is set.
+                        error = sec.cannotAdd(user, not override_full, webapp=True, prereg_verb='Enrolled')
                         if not error:
-                            # The onsite grid changes actual enrollments, not lottery preferences.
-                            reg_result = sec.preregister_student(
-                                user, overridefull=override_full, prereg_verb='Enrolled', webapp=True)
+                            reg_result = sec.preregister_student(user, overridefull=override_full, webapp=True, prereg_verb='Enrolled')
                             if not reg_result:
                                 error = 'Class is currently full.'
                         else:
