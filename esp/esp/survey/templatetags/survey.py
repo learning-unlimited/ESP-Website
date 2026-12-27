@@ -36,6 +36,7 @@ from django import template
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
 from django.http import QueryDict
+from django.utils.http import urlencode
 from django.template import loader
 from esp.program.models import Program, ClassSubject, ClassSection
 from esp.utils.cache_inclusion_tag import cache_inclusion_tag
@@ -163,6 +164,12 @@ def ps_string(value):
     unbalanced parenthesis would otherwise end the string early. """
     text = str(value).replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
     return text.replace('\r', ' ').replace('\n', ' ')
+
+@register.filter
+def histogram_options(options):
+    """ Encode a question's options as the histogram filter's opts argument, so
+    "&", quotes or "+" in an option don't cut it short. """
+    return urlencode({'opts': '|'.join(str(option) for option in options)})
 
 @register.filter
 def histogram(answer_list, args='format=html'):

@@ -35,12 +35,14 @@ Learning Unlimited, Inc.
 from esp.utils.web import render_to_response
 from esp.program.modules.base import ProgramModuleObj, main_call, needs_admin
 from esp.users.models import ESPUser, Permission
-from esp.program.models import PhaseZeroRecord
+from esp.program.models import PhaseZeroRecord, Program
 from esp.tagdict.models import Tag
 from esp.program.modules.handlers.bigboardmodule import BigBoardModule
 from esp.utils.ids import get_by_id_or_404
 
 from django.contrib.auth.models import Group
+from django.contrib.contenttypes.models import ContentType
+from django.db import transaction
 from django.db.models.query import Q
 
 import copy, datetime, re
@@ -57,6 +59,13 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
             'link_title': 'Manage Program Lottery',
             'choosable': 0,
         }
+
+    @staticmethod
+    def lottery_has_run(prog):
+        """Whether the program's student lottery has been run, read from the database: the cached tag can be left
+        stale by a request that read it while the lottery was running"""
+        return Tag.objects.filter(Q(value__iexact='true') | Q(value='1'), key='student_lottery_run',
+                                  content_type=ContentType.objects.get_for_model(prog), object_id=prog.id).exists()
 
     def lottery(self, prog, role, post):
         messages = {'success':[], 'error': []}
@@ -125,17 +134,31 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
 
         ###############################################################################
         # Post lottery, assign permissions to people in the lottery winners group
-        # Assign OverridePhaseZero permission and Student/All permissions
+        # Assign OverridePhaseZero and Student/MainPage permissions, and Student/All if asked for
         if len(messages['error']) == 0:
-            # Add users to winners group once we are sure there were no problems
-            winners.user_set.add(*students)
-            override_perm = Permission(permission_type='OverridePhaseZero', role=winners, start_date=datetime.datetime.now(), program=prog)
-            override_perm.save()
-            if 'perms' in post:
-                studentAll_perm = Permission(permission_type='Student/All', role=winners, start_date=datetime.datetime.now(), program=prog)
-                studentAll_perm.save()
-            # Add tag to indicate student lottery has been run
-            Tag.setTag('student_lottery_run', target=prog, value='True')
+            # All or nothing, so a failure can't leave grants behind without the tag that lets Undo remove them
+            with transaction.atomic():
+                # Lock the program and read the tag from the database, not its cache, so a second run started at
+                # the same time (such as a double submit) stops here instead of granting again
+                Program.objects.select_for_update().get(id=prog.id)
+                if self.lottery_has_run(prog):
+                    messages['error'].append("The student lottery has already been run")
+                    return messages
+                # Add users to winners group once we are sure there were no problems
+                winners.user_set.add(*students)
+                override_perm = Permission(permission_type='OverridePhaseZero', role=winners, start_date=datetime.datetime.now(), program=prog)
+                override_perm.save()
+                # The registration main page has no deadline of its own besides Student/All, which programs with
+                # a student lottery usually close; the other steps follow their own deadlines
+                mainpage_perm = Permission(permission_type='Student/MainPage', role=winners, start_date=datetime.datetime.now(), program=prog)
+                mainpage_perm.save()
+                if 'perms' in post:
+                    studentAll_perm = Permission(permission_type='Student/All', role=winners, start_date=datetime.datetime.now(), program=prog)
+                    studentAll_perm.save()
+                # Add tag to indicate student lottery has been run
+                Tag.setTag('student_lottery_run', target=prog, value='True')
+                # setTag clears the cached tag before this commits, so a request in between could cache the old value
+                transaction.on_commit(lambda: Tag._getTag.delete_key_set({'key': 'student_lottery_run', 'target': prog}))
             messages['success'].append("The student lottery has been run successfully")
 
         return messages
@@ -144,8 +167,8 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
     @needs_admin
     def phasezero(self, request, tl, one, two, module, extra, prog):
         context = {}
+        # Always the program's own winners group, which Undo deletes along with its permissions
         role = str(prog) + " Winner"
-        context['role'] = role
         num_allowed_users = int(Tag.getProgramTag("student_lottery_group_max", prog))
 
         if request.POST:
@@ -194,7 +217,7 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
                     if not rec.user.exists():
                         rec.delete()
                     context['success'] = f"{remove_user.name()} has been removed from the lottery."
-            elif Tag.getBooleanTag('student_lottery_run', prog):
+            elif self.lottery_has_run(prog):
                 if request.POST.get('mode') == 'undo':
                     if "confirm" in request.POST:
                         Group.objects.filter(name=role).delete()
@@ -207,8 +230,6 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
             # Run lottery if requested
             else:
                 if "confirm" in request.POST:
-                    role = request.POST['rolename']
-                    context['role'] = role
                     messages = self.lottery(prog, role, request.POST)
                     context['lottery_succ_msg'] = messages['success']
                     context['lottery_err_msg'] = messages['error']
@@ -245,7 +266,7 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
                 stats['Invalid Grade']['in_lottery'] += 1
 
         # If lottery has been run, calculate acceptance stats
-        if Tag.getBooleanTag('student_lottery_run', prog):
+        if self.lottery_has_run(prog):
             context['lottery_run'] = True
             for grade in stats:
                 stats[grade]['num_accepted'] = stats[grade]['per_accepted'] = 0
