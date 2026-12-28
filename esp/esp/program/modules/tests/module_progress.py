@@ -44,6 +44,7 @@ from esp.program.models import ClassCategories, Program, ProgramModule, StudentR
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context, get_checklist_progress, get_module_page_checklist_context
 from esp.program.modules.handlers.studentcustomformmodule import StudentCustomFormModule
+from esp.program.modules.handlers.studentregtwophase import StudentRegTwoPhase
 from esp.program.templatetags.modules import registration_checklist
 from esp.program.tests import ProgramFrameworkTest
 from esp.themes.controllers import ThemeController
@@ -630,6 +631,17 @@ class ClosedStepsTest(ProgramFrameworkTest):
         self.assertNotContains(self._pay_by_card(), '/confirmreg"')
         self._register_onsite()
         self.assertContains(self._pay_by_card(), '/confirmreg"')
+
+    def test_the_payment_page_shows_when_the_class_lottery_opens_while_its_date_is_looked_up(self):
+        self.program.program_modules.add(ProgramModule.objects.get(handler='StudentRegTwoPhase'))
+        self.program.getModules()
+        self._sign_up_for_class()
+        self._open_only('Student/All')
+        self.assertIsNone(self._pmo('StudentRegTwoPhase').start_date)
+        # Its only deadline was still to open when the state was read, but isn't any more
+        with mock.patch.object(StudentRegTwoPhase, '_lottery_state', return_value='upcoming'):
+            self.assertIsNone(self._pmo('StudentRegTwoPhase').opens_at(self.student))
+            self._pay_by_card()
 
     def test_steps_whose_window_has_ended_dont_count_for_administrators(self):
         """Administrators' lists of open modules include the closed ones."""

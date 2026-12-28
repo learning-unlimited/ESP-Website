@@ -142,7 +142,8 @@ class StudentRegTwoPhase(ProgramModuleObj):
         if user is None:
             user = getattr(get_current_request(), 'user', None)
         starts = self._lottery_deadlines(user).filter(self._NOT_CANCELLED, start_date__gt=datetime.datetime.now()).aggregate(Min('start_date'))
-        return max(filter(None, [self.start_date, starts['start_date__min']]))
+        # The deadline may have just opened or been removed
+        return max(filter(None, [self.start_date, starts['start_date__min']]), default=None)
 
     def isCompleted(self, user=None):
         user = self._resolve_user(user)
