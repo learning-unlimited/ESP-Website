@@ -39,13 +39,13 @@ from django.contrib.auth.models import Group
 from django.template import Context
 from django.test import RequestFactory, SimpleTestCase
 
-from esp.program.models import ClassCategories, ProgramModule
+from esp.program.models import ClassCategories, ProgramModule, StudentRegistration
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context, get_checklist_progress, get_module_page_checklist_context
 from esp.program.templatetags.modules import registration_checklist
 from esp.program.tests import ProgramFrameworkTest
 from esp.themes.controllers import ThemeController
-from esp.users.models import Permission
+from esp.users.models import Permission, Record, RecordType
 
 
 class RegistrationChecklistTagTest(ProgramFrameworkTest):
@@ -365,8 +365,8 @@ class ClosedStepsTest(ProgramFrameworkTest):
         kwargs = kwargs or {'role': Group.objects.get(name='Student')}
         Permission.objects.create(permission_type=permission_type, program=self.program, **kwargs)
 
-    def _checklist(self, user=None):
-        return get_checklist_context(user or self.student, self.program, 'learn')
+    def _checklist(self, user=None, **kwargs):
+        return get_checklist_context(user or self.student, self.program, 'learn', **kwargs)
 
     def _states(self, user=None):
         return {m.module.handler: m.schedule_state for m in self._checklist(user)['modules']}
@@ -419,12 +419,58 @@ class ClosedStepsTest(ProgramFrameworkTest):
         self.assertEqual((progress['done'], progress['total']), (0, 1))
         self.assertContains(self.client.get('/learn/%s/studentreg' % self.program.url), 'Financial Aid Application is closed.')
 
-    def test_the_next_step_is_one_thats_open(self):
+    def test_a_deadline_opening_after_the_module_ends_doesnt_give_a_date(self):
+        self._open('Student/Finaid', role=Group.objects.get(name='Student'), start_date=datetime(2099, 11, 12))
+        finaid = self._pmo('FinancialAidAppModule')
+        for end_date, state in ((datetime(2099, 11, 1), 'closed'), (datetime(2099, 12, 1), 'upcoming')):
+            finaid.end_date = end_date
+            finaid.save()
+            self.assertEqual(self._states()['FinancialAidAppModule'], state)
+
+    def _pmo(self, handler):
+        return ProgramModuleObj.objects.get(program=self.program, module__handler=handler)
+
+    def _next_step_after_closed_finaid(self, force_order):
+        """The next step when financial aid is listed first but closed, and the custom form is open."""
         self._require('FinancialAidAppModule', 'StudentCustomFormModule')
-        finaid = ProgramModuleObj.objects.get(program=self.program, module__handler='FinancialAidAppModule')
+        finaid = self._pmo('FinancialAidAppModule')
         finaid.seq = -1
         finaid.save()
-        self.assertEqual(get_checklist_progress(self._checklist())['next_step'].module.handler, 'StudentCustomFormModule')
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.force_show_required_modules = force_order
+        scrmi.save()
+        return get_checklist_progress(self._checklist())['next_step'].module.handler
+
+    def test_the_next_step_is_one_thats_open(self):
+        self.assertEqual(self._next_step_after_closed_finaid(force_order=False), 'StudentCustomFormModule')
+
+    def test_the_next_step_is_the_one_holding_the_student_if_steps_are_forced_in_order(self):
+        self.assertEqual(self._next_step_after_closed_finaid(force_order=True), 'FinancialAidAppModule')
+
+    def test_deadlines_dont_close_steps_for_students_registered_onsite(self):
+        # The profile's page has no deadline of its own
+        profile = ProgramModule.objects.get(handler='StudentRegProfileModule', module_type='learn')
+        self.program.program_modules.add(profile)
+        url = '/learn/%s/profile' % self.program.url
+        self.assertNotContains(self.client.get(url), '/finaid"')
+        session = self.client.session
+        session['user_morph'] = {'onsite': True, 'olduser_id': self.admins[0].id, 'retTitle': 'OnSite Registration!'}
+        session.save()
+        self.assertContains(self.client.get(url), '/finaid"')
+
+    def test_confirmed_students_can_view_their_receipt_with_a_step_left_to_do(self):
+        self._require('StudentClassRegModule')
+        self._open('Student/Confirm')
+        confirm = '/learn/%s/confirmreg' % self.program.url
+        mainpage = '/learn/%s/studentreg' % self.program.url
+        StudentRegistration.objects.filter(user=self.student).delete()
+        self.assertContains(self.client.get(mainpage), 'disabled="disabled"')
+        self.assertContains(self.client.get(confirm), 'You must finish all the necessary steps first', status_code=500)
+        self.assertFalse(self.program.isConfirmed(self.student))
+        Record.objects.create(user=self.student, program=self.program, event=RecordType.objects.get(name='reg_confirmed'))
+        self.assertNotContains(self.client.get(mainpage), 'disabled="disabled"')
+        self.assertEqual(self.client.get(confirm).status_code, 200)
+        self.assertEqual(Record.objects.filter(user=self.student, event__name='reg_confirmed').count(), 1)
 
     def test_a_lunch_period_doesnt_count_as_signing_up_for_classes(self):
         self._require('StudentClassRegModule')

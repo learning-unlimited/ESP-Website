@@ -216,7 +216,11 @@ class ProgramModuleObj(ExpirableModel):
         for name in names:
             starts = Permission.q_permissions_on_program(
                 Q(user=user) | Q(user=None), name, self.program, is_valid=False,
-            ).filter(start_date__gt=datetime.now()).order_by('start_date').values_list('start_date', flat=True).distinct()
+            ).filter(start_date__gt=datetime.now())
+            if self.end_date:
+                #   The module will have closed by then
+                starts = starts.filter(start_date__lt=self.end_date)
+            starts = starts.order_by('start_date').values_list('start_date', flat=True).distinct()
             opens += [start for start in starts if _deadline_open(user, name, self.program, when=start)][:1]
         return ('upcoming', min(opens)) if opens else ('closed', None)
 

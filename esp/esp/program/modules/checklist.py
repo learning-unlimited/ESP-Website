@@ -6,7 +6,7 @@ from django.core.exceptions import ObjectDoesNotExist
 MAINPAGE_VIEWS = {'learn': 'studentreg', 'teach': 'teacherreg'}
 
 
-def get_checklist_context(user, prog, tl, modules=None):
+def get_checklist_context(user, prog, tl, modules=None, onsite=False):
     """Return the checklist context for ``user`` in the ``tl`` ('learn' or
     'teach') registration for ``prog``.
 
@@ -16,7 +16,8 @@ def get_checklist_context(user, prog, tl, modules=None):
     outside their schedule window are listed too, with ``checklist_only``
     set so the main pages don't render them; each module gets a
     ``schedule_state`` of 'open', 'upcoming' or 'closed', which for students
-    also depends on the deadline that the module's page checks.
+    also depends on the deadline that the module's page checks, unless
+    ``onsite``: deadlines don't hold students whom onsite staff are registering.
     """
     # Imported here because studentregcore uses this module for its main page.
     from esp.program.modules.handlers.studentregcore import StudentRegCore
@@ -50,10 +51,12 @@ def get_checklist_context(user, prog, tl, modules=None):
         'program': prog,
         'gate': None,
         'gate_status': None,
+        # Whether an open step can be suggested ahead of one that isn't
+        'any_order': tl == 'learn' and not forced,
     }
     if forced:
         _add_gates(checklist, user)
-    if tl == 'learn':
+    if tl == 'learn' and not onsite:
         for m in modules:
             # Deadlines may open only for the students a lottery selects, so leave the steps after it
             if m.isStep() and m.schedule_state == 'open' and not m.after_gate:
@@ -106,9 +109,9 @@ def get_checklist_progress(checklist, include_steps=True):
 
     Counts the required registration steps (when ``include_steps``) and the
     other registration requirements (records).  Returns ``done``, ``total``,
-    ``percent``, and the first unfinished item (an open step, if there
-    is one) as ``next_step`` (a module) or
-    ``next_record`` (a record dict).
+    ``percent``, and the first unfinished item as ``next_step`` (a module) or
+    ``next_record`` (a record dict).  If students can do the steps in any
+    order, that's an open step if there is one.
     """
     steps = []
     if include_steps:
@@ -121,7 +124,9 @@ def get_checklist_progress(checklist, include_steps=True):
     done = sum(1 for m, completed in steps if completed) + sum(1 for r in records if r['isCompleted'])
     total = len(steps) + len(records)
     todo = [m for m, completed in steps if not completed]
-    next_step = next((m for m in todo if m.schedule_state == 'open'), todo[0] if todo else None)
+    next_step = todo[0] if todo else None
+    if checklist.get('any_order'):
+        next_step = next((m for m in todo if m.schedule_state == 'open'), next_step)
     next_record = None if next_step else next((r for r in records if not r['isCompleted']), None)
     return {
         'done': done,
@@ -144,10 +149,10 @@ def _counts_toward_progress(module):
     return module.gate_lifts == 'completed' or module.isCompleted()
 
 
-def get_module_page_checklist_context(user, prog, tl):
+def get_module_page_checklist_context(user, prog, tl, onsite=False):
     """Like get_checklist_context(), but for a module page other than the
     main page, so checklist links point back to the main page."""
-    context = get_checklist_context(user, prog, tl)
+    context = get_checklist_context(user, prog, tl, onsite=onsite)
     context['is_module_page'] = True
     context['mainpage_url'] = '/%s/%s/%s' % (tl, prog.url, MAINPAGE_VIEWS[tl])
     return context
