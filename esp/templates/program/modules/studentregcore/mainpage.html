@@ -128,6 +128,10 @@
                     <span class="bi bi-slash-circle" aria-hidden="true"></span>
                     {{ scrmi.confirm_button_text }}
                 </button>
+                {% if still_to_open %}
+                <p class="mt-2">You can confirm your registration once every required step has opened and is done. Still to open:
+                {% for step in still_to_open %}{{ step.get_link_title }}{% if step.opens_on %} ({{ step.opens_on|date:"F j" }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+                {% endif %}
             {% else %}
                 <button id="confirmbutton" type="submit"
                         class="btn btn-primary btn-lg" />

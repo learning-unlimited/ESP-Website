@@ -18,6 +18,8 @@ def get_checklist_context(user, prog, tl, modules=None, onsite=False):
     ``schedule_state`` of 'open', 'upcoming' or 'closed', which for students
     also depends on the deadline that the module's page checks, unless
     ``onsite``: deadlines don't hold students whom onsite staff are registering.
+    Students can confirm once ``completedAll``: the required steps that are
+    open are done (``open_steps_done``), and none are ``still_to_open``.
     """
     # Imported here because studentregcore uses this module for its main page.
     from esp.program.modules.handlers.studentregcore import StudentRegCore
@@ -42,7 +44,7 @@ def get_checklist_context(user, prog, tl, modules=None, onsite=False):
 
     checklist = {
         'modules': modules,
-        'completedAll': not any(
+        'open_steps_done': not any(
             not m.isCompleted(user) and m.isRequired()
             for m in open_modules
         ),
@@ -61,7 +63,17 @@ def get_checklist_context(user, prog, tl, modules=None, onsite=False):
             # Deadlines may open only for the students a lottery selects, so leave the steps after it
             if m.isStep() and m.schedule_state == 'open' and not m.after_gate:
                 m.schedule_state, m.opens_on = m.main_view_deadline_state(user)
+    checklist['still_to_open'] = required_steps_still_to_open(user, modules, onsite) if tl == 'learn' else []
+    for m in checklist['still_to_open']:
+        m.opens_on = m.opens_on or m.next_deadline(user)
+    checklist['completedAll'] = checklist['open_steps_done'] and not checklist['still_to_open']
     return checklist
+
+
+def required_steps_still_to_open(user, modules, onsite=False):
+    """The required steps among ``modules`` that students can't confirm their
+    registration before, because they haven't opened yet."""
+    return [m for m in modules if m.isRequired() and m.isStep() and m.still_to_open(user, onsite)]
 
 
 def _add_gates(checklist, user):

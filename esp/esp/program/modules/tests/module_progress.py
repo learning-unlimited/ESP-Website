@@ -128,7 +128,7 @@ class RegistrationChecklistTagTest(ProgramFrameworkTest):
 
     def test_reuses_checklist_from_view(self):
         """The main pages pass their own checklist, which the tag must not replace."""
-        checklist = {'modules': [], 'options': self.crmi, 'completedAll': True, 'program': self.program}
+        checklist = {'modules': [], 'options': self.crmi, 'open_steps_done': True, 'program': self.program}
         self.assertIs(self._checklist('teach', checklist=checklist), checklist)
 
     def test_view_can_turn_off_checklist(self):
@@ -457,6 +457,78 @@ class ClosedStepsTest(ProgramFrameworkTest):
         session['user_morph'] = {'onsite': True, 'olduser_id': self.admins[0].id, 'retTitle': 'OnSite Registration!'}
         session.save()
         self.assertContains(self.client.get(url), '/finaid"')
+
+    def _assert_confirming(self, allowed):
+        """Check the main page's button and the page it leads to."""
+        response = self.client.get('/learn/%s/studentreg' % self.program.url)
+        self.assertContains(response, 'disabled="disabled"', count=int(not allowed))
+        self.client.get('/learn/%s/confirmreg' % self.program.url)
+        self.assertEqual(self.program.isConfirmed(self.student), allowed)
+        return response
+
+    def _sign_up_for_class(self):
+        StudentRegistration.objects.filter(user=self.student).delete()
+        self.program.sections()[0].preregister_student(self.student, overridefull=True)
+
+    def test_students_cant_confirm_before_a_required_step_opens(self):
+        """Even one that's done, such as signing up for classes when the class lottery assigned some."""
+        self._require('StudentClassRegModule')
+        self._sign_up_for_class()
+        self._open_only('Student/All')
+        classreg = self._pmo('StudentClassRegModule')
+        classreg.start_date = datetime(2099, 11, 12)
+        classreg.save()
+        response = self._assert_confirming(False)
+        self.assertContains(response, 'Still to open:')
+        self.assertContains(response, 'Sign up for Classes (November 12).')
+        self.assertContains(response, 'Sign up for Classes opens on November 12.')
+        self.assertNotContains(response, 'All registration requirements are done.')
+        classreg.start_date = datetime(2000, 1, 1)
+        classreg.save()
+        self._assert_confirming(True)
+
+    def test_optional_steps_still_to_open_dont_stop_students_confirming(self):
+        self._open_only('Student/All')
+        finaid = self._pmo('FinancialAidAppModule')
+        finaid.start_date = datetime(2099, 11, 12)
+        finaid.save()
+        self._assert_confirming(True)
+
+    def test_required_steps_that_have_ended_dont_stop_students_confirming(self):
+        self._require('FinancialAidAppModule')
+        self._open_only('Student/All')
+        finaid = self._pmo('FinancialAidAppModule')
+        finaid.end_date = datetime(2000, 1, 1)
+        finaid.save()
+        self._assert_confirming(True)
+
+    def test_students_cant_confirm_before_a_required_steps_deadline_opens(self):
+        self._require('StudentClassRegModule')
+        self._sign_up_for_class()
+        self._open_only('Student/MainPage', 'Student/Confirm')
+        self._open('Student/Classes', role=Group.objects.get(name='Student'), start_date=datetime(2099, 11, 12))
+        self.assertContains(self._assert_confirming(False), 'Sign up for Classes (November 12).')
+
+    def test_students_can_confirm_between_two_openings_of_a_deadline(self):
+        self._require('StudentClassRegModule')
+        self._sign_up_for_class()
+        self._open_only('Student/MainPage', 'Student/Confirm')
+        role = Group.objects.get(name='Student')
+        self._open('Student/Classes', role=role, start_date=datetime(2000, 1, 1), end_date=datetime(2000, 2, 1))
+        self._open('Student/Classes', role=role, start_date=datetime(2099, 11, 12))
+        self._assert_confirming(True)
+
+    def test_steps_stay_linked_while_a_required_step_is_still_to_open(self):
+        """Forcing required steps doesn't hold students at one that hasn't opened."""
+        self._require('StudentClassRegModule')
+        self._open_only('Student/All')
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.force_show_required_modules = True
+        scrmi.save()
+        classreg = self._pmo('StudentClassRegModule')
+        classreg.start_date = datetime(2099, 11, 12)
+        classreg.save()
+        self.assertContains(self.client.get('/learn/%s/studentreg' % self.program.url), '/finaid"')
 
     def test_confirmed_students_can_view_their_receipt_with_a_step_left_to_do(self):
         self._require('StudentClassRegModule')
