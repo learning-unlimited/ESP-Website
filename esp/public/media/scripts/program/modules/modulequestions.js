@@ -4,6 +4,7 @@ $j(document).ready(function(){
     $j(".hidden-field").parents("tr").hide()
 
     modulesToQuestions();
+    showLotteryDates();
 
     // when any question is checked/unchecked, add/remove only those modules
     $j("#id_program_module_questions").find("input").change(function(){
@@ -15,8 +16,18 @@ $j(document).ready(function(){
             modules = _.without(modules, ...checkbox_modules);
         }
         $j("#id_program_modules").val(_.uniq(modules));
+        showLotteryDates();
     });
 });
+
+// Show (and require) the dates only for the lotteries that are selected
+function showLotteryDates() {
+    var modules = $j("#id_program_modules").val() || [];
+    $j("[data-lottery-modules]").each(function(){
+        var selected = _.intersection($j(this).attr("data-lottery-modules").split(","), modules).length > 0;
+        $j(this).prop("required", selected).parents("tr").first().toggle(selected);
+    });
+};
 
 
 // called when the form gets submitted
