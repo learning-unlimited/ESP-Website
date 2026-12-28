@@ -25,7 +25,7 @@ from esp.program.models import (
 from esp.program.modules.base import ProgramModule, ProgramModuleObj
 from esp.program.tests import ProgramFrameworkTest
 from esp.tagdict.models import Tag
-from esp.users.models import ContactInfo, ESPUser, Record, RecordType, StudentInfo
+from esp.users.models import ContactInfo, ESPUser, Permission, Record, RecordType, StudentInfo
 
 
 class StudentRegTwoPhaseBaseTest(ProgramFrameworkTest):
@@ -597,6 +597,7 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
             })},
             HTTP_X_REQUESTED_WITH='XMLHttpRequest')
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'saved': True})
 
         for cls in classes:
             self.assertTrue(
@@ -622,6 +623,7 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
             })},
             HTTP_X_REQUESTED_WITH='XMLHttpRequest')
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'saved': True})
 
         for cls in starred:
             ssi = StudentSubjectInterest.objects.filter(
@@ -1013,6 +1015,27 @@ class StudentRegTwoPhaseTest(StudentRegTwoPhaseBaseTest):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(
             StudentSubjectInterest.valid_objects().filter(
+                user=student, subject=cls).exists())
+
+    def test_mark_classes_interested_closed_deadline_not_confirmed(self):
+        """A save refused by the deadline must not look like a successful one."""
+        student = self.students[0]
+        self._login_with_profile(student)
+        cls = self.program.classes()[0]
+        Permission.objects.filter(
+            program=self.program,
+            permission_type__in=['Student/All', 'Student/Classes',
+                                 'Student/Classes/Lottery']
+        ).update(end_date=datetime.now() - timedelta(days=1))
+        response = self.client.post(
+            self._url('mark_classes_interested'),
+            {'json_data': json.dumps(
+                {'interested': [cls.id], 'not_interested': []})},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertNotEqual(response.headers.get('Content-Type'),
+                            'application/json')
+        self.assertFalse(
+            StudentSubjectInterest.objects.filter(
                 user=student, subject=cls).exists())
 
     def test_mark_classes_interested_restar_reuses_expired_row(self):

@@ -449,11 +449,33 @@ var CatalogViewModel = function () {
             }
             var learn_url = program_base_url.replace(/^\/json/, '/learn');
             var url = learn_url + 'mark_classes_interested';
+            // put the stars back to their last saved values, which also
+            // stops us from retrying the refused save every second
+            var saveFailed = function () {
+                // leaving through "save and exit" can abort this request,
+                // and the form submits the stars itself
+                if (saving) {
+                    return;
+                }
+                var classes = self.classes();
+                var ids = updates.interested.concat(updates.not_interested);
+                ko.utils.arrayForEach(ids, function (cls_id) {
+                    var cls = classes[cls_id];
+                    cls.interested(cls.interested_saved());
+                });
+                alert("Your choice couldn't be saved. Reload the page to " +
+                      "see your current choices.");
+            };
             $j.ajax({
                 type: "POST",
                 url: url,
                 data: data,
-                success: function () {
+                success: function (response) {
+                    // a refusal can be an HTML page with status 200
+                    if (!response || response.saved !== true) {
+                        saveFailed();
+                        return;
+                    }
                     // update dirty bits
                     var classes = self.classes();
                     ko.utils.arrayForEach(updates.interested,
@@ -467,6 +489,7 @@ var CatalogViewModel = function () {
                             cls.interested_saved(false);
                         });
                 },
+                error: saveFailed,
                 complete: function () {
                     // if dirty, update again!
                     setTimeout(updateInterested, 1000);
