@@ -254,6 +254,20 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         self.assertNotContains(response, '/clearslot/')
         self.assertNotContains(response, '/fillslot/')
 
+    def test_classes_still_show_after_class_registration_closes(self):
+        self._select_student()
+        self._close(self.twophase)
+        self._close(self._module('StudentClassRegModule'))
+        response = self.client.get(self.studentreg)
+        self.assertContains(response, "You aren't enrolled in any classes.")
+        sec = self._register('Enrolled')
+        response = self.client.get(self.studentreg)
+        self.assertContains(response, '<td>%s</td>' % sec)
+        self.assertContains(response, 'Class registration is closed.')
+        self.assertNotContains(response, 'Class registration opens')
+        self.assertNotContains(response, '/clearslot/')
+        self.assertNotContains(response, '/fillslot/')
+
     def test_class_preferences_arent_shown_as_classes_before_results_are_saved(self):
         self._between_class_lottery_and_class_registration()
         sec = self._register('Priority/1')

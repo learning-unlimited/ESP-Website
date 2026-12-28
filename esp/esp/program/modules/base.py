@@ -78,8 +78,8 @@ class ProgramModuleObj(ExpirableModel):
     seq_locked = False
     conflicts_with = ()
     permission_types = ()
-    # Shown on the main registration page until the module's window opens
-    upcoming_template = None
+    # Shown on the student registration main page while the module is outside its window
+    not_open_template = None
 
     def get_permission_types(self):
         """

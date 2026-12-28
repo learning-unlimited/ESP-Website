@@ -89,9 +89,9 @@
 <div class="reg-module-block" id="module-{{ module.id }}">
 {% include module.getTemplate %}
 </div>
-{% elif module.schedule_state == 'upcoming' and module.upcoming_template and not module.hide_in_checklist %}
+{% elif module.schedule_state != 'open' and module.not_open_template and not module.hide_in_checklist %}
 <div class="reg-module-block" id="module-{{ module.id }}">
-{% include module.upcoming_template %}
+{% include module.not_open_template %}
 </div>
 {% endif %}
 {% endfor %}

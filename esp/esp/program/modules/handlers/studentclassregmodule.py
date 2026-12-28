@@ -160,7 +160,7 @@ def apply_schedule_autocorrect(request, prog, webapp=False):
 class StudentClassRegModule(ProgramModuleObj):
     doc = """Allows students to directly enroll in classes."""
     permission_types = ('Student/Classes',)
-    upcoming_template = 'program/modules/studentclassregmodule/upcoming.html'
+    not_open_template = 'program/modules/studentclassregmodule/not_open.html'
 
     @classmethod
     def module_properties(cls):

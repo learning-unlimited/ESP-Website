@@ -896,6 +896,8 @@ Running the lotteries
 3. After the class lottery closes, and before class registration opens, go to "Run the Lottery Assignment Thing" (/manage/[program]/[instance]/lottery). Click "Generate Student Schedules", check the statistics, then save the schedules. Saving replaces students' existing enrollments, so don't do it once first-come, first-served registration has started. As soon as they are saved, students see the classes they got, and when class registration opens, on the registration main page.
 4. When class registration opens, the selected students can change their schedules. Leave both lottery modules enabled: the student lottery still holds the students who weren't selected.
 
+After class registration closes, the registration main page still shows students their classes while ``Student/MainPage`` is open for them.
+
 ``program_size_by_grade`` also caps registration itself. Once that many students in a grade range have starred, ranked or signed up for classes, other students in the range see "Program Full", even if they won the student lottery.
 
 Letting in students who didn't win
