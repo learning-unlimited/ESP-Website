@@ -14,8 +14,9 @@ def get_checklist_context(user, prog, tl, modules=None):
     The modules are listed in the order users meet them: when registration
     forces required modules, those come first; otherwise by seq.  Modules
     outside their schedule window are listed too, with ``checklist_only``
-    set so the main pages don't render them; each module gets a
-    ``schedule_state`` of 'open', 'upcoming' or 'closed'.
+    set so the main pages don't render them (except those also marked
+    ``view_only``); each module gets a ``schedule_state`` of 'open',
+    'upcoming' or 'closed'.
     """
     # Imported here because studentregcore uses this module for its main page.
     from esp.program.modules.handlers.studentregcore import StudentRegCore
@@ -52,6 +53,8 @@ def get_checklist_context(user, prog, tl, modules=None):
     }
     if forced:
         _add_gates(checklist, user)
+    for m in modules:
+        m.view_only = m.checklist_only and m.view_only_outside_window and not m.hide_in_checklist
     return checklist
 
 

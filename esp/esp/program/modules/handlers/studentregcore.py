@@ -335,6 +335,9 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
         # Same checklist context as the student module pages; see module_base.html.
         checklist = get_checklist_context(request.user, prog, 'learn', modules)
         checklist['options'] = prog.studentclassregmoduleinfo
+        for module in checklist['modules']:
+            if module.view_only:
+                context = module.prepare(context)
         context.update(checklist)
         # Onsite registration shows no checklist.
         context['checklist'] = {} if getattr(request.user, 'onsite_local', False) else checklist

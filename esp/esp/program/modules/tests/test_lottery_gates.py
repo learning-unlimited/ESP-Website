@@ -17,6 +17,7 @@ from esp.program.models import PhaseZeroRecord, Program, RegistrationType, Stude
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context, get_checklist_progress
 from esp.program.modules.tests.studentregtwophase import StudentRegTwoPhaseBaseTest
+from esp.qsd.models import QuasiStaticData
 from esp.tagdict.models import Tag
 from esp.users.models import ESPUser, Permission, PersistentQueryFilter, Record
 
@@ -243,64 +244,91 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
                                            relationship=RegistrationType.objects.get(name=relationship))
         return sec
 
-    def test_class_lottery_results_show_before_class_registration_opens(self):
-        self._between_class_lottery_and_class_registration()
-        sec = self._register('Enrolled')
-        response = self.client.get(self.studentreg)
-        self.assertContains(response, 'Your classes')
-        self.assertContains(response, '<td>%s</td>' % sec)
-        self.assertContains(response, 'Class registration opens on November 12 at 9:30 AM. You can change your classes then.')
-        self.assertContains(response, '(opens Nov 12)')
-        self.assertNotContains(response, '/clearslot/')
-        self.assertNotContains(response, '/fillslot/')
-
-    def test_classes_still_show_after_class_registration_closes(self):
-        self._select_student()
-        self._close(self.twophase)
-        self._close(self._module('StudentClassRegModule'))
-        self._open_only('Student/MainPage')
-        response = self.client.get(self.studentreg)
-        self.assertContains(response, "You aren't enrolled in any classes.")
-        sec = self._register('Enrolled')
-        response = self.client.get(self.studentreg)
-        self.assertContains(response, '<td>%s</td>' % sec)
-        self.assertContains(response, 'Class registration is closed.')
-        self.assertNotContains(response, 'Class registration opens')
-        self.assertNotContains(response, '/clearslot/')
-        self.assertNotContains(response, '/fillslot/')
-
     def _open_only(self, *permission_types):
         """Replace the program's student deadlines with these ones."""
         Permission.objects.filter(program=self.program, permission_type__startswith='Student/').delete()
         for name in permission_types:
             Permission.objects.create(role=Group.objects.get(name='Student'), permission_type=name, program=self.program)
 
-    def test_classes_can_be_removed_after_class_registration_closes_if_removal_is_open(self):
+    def _after_class_registration(self, *also_open):
         self._select_student()
         self._close(self.twophase)
         self._close(self._module('StudentClassRegModule'))
-        self._open_only('Student/MainPage', 'Student/Removal')
+        self._open_only('Student/MainPage', *also_open)
+
+    def _assert_schedule_is_view_only(self, response):
+        self.assertContains(response, 'Classes for %s' % self.student.first_name)
+        for url in ('/clearslot/', '/fillslot/', '/cancel_day/'):
+            self.assertNotContains(response, url)
+        self.assertNotContains(response, 'Your space in a class is saved immediately')
+
+    def test_class_lottery_results_show_before_class_registration_opens(self):
+        self._between_class_lottery_and_class_registration()
+        sec = self._register('Enrolled')
+        response = self.client.get(self.studentreg)
+        self._assert_schedule_is_view_only(response)
+        self.assertContains(response, sec)
+        self.assertContains(response, 'Class registration opens on November 12 at 9:30 AM.')
+        self.assertContains(response, '(opens Nov 12)')
+
+    def test_classes_still_show_after_class_registration_closes(self):
+        self._after_class_registration()
+        response = self.client.get(self.studentreg)
+        self.assertContains(response, 'No classes')
+        sec = self._register('Enrolled')
+        response = self.client.get(self.studentreg)
+        self._assert_schedule_is_view_only(response)
+        self.assertContains(response, sec)
+        self.assertContains(response, 'Student registration is no longer open.')
+        self.assertNotContains(response, 'You can still click')
+        self.assertNotContains(response, 'Class registration opens')
+
+    def test_a_programs_own_schedule_text_still_shows_after_class_registration_closes(self):
+        self._after_class_registration()
+        QuasiStaticData.objects.create(
+            url=QuasiStaticData.prog_qsd_url(self.program, 'class_schedule_header_text'), name='', title='Schedule',
+            content='Bring a printed copy of this.', author=self.admins[0])
+        self.assertContains(self.client.get(self.studentreg), 'Bring a printed copy of this.')
+
+    def test_students_can_confirm_after_class_registration_closes_if_confirming_is_open(self):
+        self._after_class_registration('Student/Confirm')
+        self._register('Enrolled')
+        response = self.client.get(self.studentreg)
+        self.assertContains(response, 'to confirm your registration.')
+        self.client.get('/learn/%s/confirmreg' % self.program.getUrlBase())
+        self.assertContains(self.client.get(self.studentreg), 'to view your receipt.')
+
+    def test_classes_can_be_removed_after_class_registration_closes_if_removal_is_open(self):
+        self._after_class_registration('Student/Removal')
         sec = self._register('Enrolled')
         response = self.client.get(self.studentreg)
         url = '/learn/%s/clearslot/%d?sec_id=%d' % (self.program.getUrlBase(), sec.get_meeting_times()[0].id, sec.id)
         self.assertContains(response, 'href="%s"' % url)
-        self.assertContains(response, 'You can still remove classes from your schedule.')
-        self.assertContains(self.client.get(url, follow=True), "You aren't enrolled in any classes.")
+        self.assertNotContains(response, '/fillslot/')
+        self.assertNotContains(self.client.get(url, follow=True), sec)
 
     def test_classes_cant_be_removed_before_class_registration_opens(self):
         self._between_class_lottery_and_class_registration()
         self._open_only('Student/MainPage', 'Student/Removal')
         sec = self._register('Enrolled')
         response = self.client.get(self.studentreg)
-        self.assertContains(response, '<td>%s</td>' % sec)
-        self.assertNotContains(response, '/clearslot/')
+        self._assert_schedule_is_view_only(response)
+        self.assertContains(response, sec)
+
+    def test_classes_cant_be_changed_outside_the_modules_window_even_if_the_deadline_is_open(self):
+        """Such as for winners given Student/All."""
+        self._between_class_lottery_and_class_registration()
+        self._open_only('Student/All')
+        self._register('Enrolled')
+        self._assert_schedule_is_view_only(self.client.get(self.studentreg))
 
     def test_class_preferences_arent_shown_as_classes_before_results_are_saved(self):
         self._between_class_lottery_and_class_registration()
+        Tag.setTag('display_registration_names', target=self.program, value='["Priority/1"]')
         sec = self._register('Priority/1')
         response = self.client.get(self.studentreg)
-        self.assertContains(response, "You aren't enrolled in any classes yet.")
-        self.assertNotContains(response, '<td>%s</td>' % sec)
+        self.assertContains(response, 'No classes')
+        self.assertNotContains(response, sec)
         self.assertContains(response, 'Sign up for Classes opens on November 12.')
         self.assertNotContains(response, 'All registration requirements are done')
 
@@ -331,11 +359,11 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
     def test_rerunning_the_class_lottery_clears_the_classes_shown(self):
         self._between_class_lottery_and_class_registration()
         sec = self._register('Enrolled')
-        self.assertContains(self.client.get(self.studentreg), '<td>%s</td>' % sec)
+        self.assertContains(self.client.get(self.studentreg), sec)
         lottery = LotteryAssignmentController.__new__(LotteryAssignmentController)
         lottery.program = self.program
         lottery.clear_saved_assignments()
-        self.assertContains(self.client.get(self.studentreg), "You aren't enrolled in any classes yet.")
+        self.assertNotContains(self.client.get(self.studentreg), sec)
 
     def _save_results_and_cache_old_enrollments(self):
         """Until the save commits, other requests still read, and can cache, the old enrollments."""

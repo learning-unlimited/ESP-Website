@@ -78,8 +78,10 @@ class ProgramModuleObj(ExpirableModel):
     seq_locked = False
     conflicts_with = ()
     permission_types = ()
-    # Shown on the student registration main page while the module is outside its window
-    not_open_template = None
+    # Whether the student registration main page still shows the module outside its window, without ways to
+    # change anything. get_checklist_context() sets view_only on the modules this applies to.
+    view_only_outside_window = False
+    view_only = False
 
     def get_permission_types(self):
         """
