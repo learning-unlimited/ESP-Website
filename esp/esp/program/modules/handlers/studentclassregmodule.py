@@ -273,10 +273,13 @@ class StudentClassRegModule(ProgramModuleObj):
         return opens if opens and opens > datetime.now() else None
 
     def omits_schedule_intro(self):
-        """Whether to leave out the text above the schedule: outside the module's window, the default text
-        (about adding classes and confirming) doesn't apply, but text the program wrote may."""
+        """Whether to leave out the text above the schedule: outside the module's window or before the student's
+        deadline opens, the default text (about adding classes and confirming) doesn't apply, but text the
+        program wrote may."""
+        if not (self.view_only or self.opens_later()):
+            return False
         url = QuasiStaticData.prog_qsd_url(self.program, 'class_schedule_header_text')
-        return self.view_only and QuasiStaticData.objects.get_by_url(url) is None
+        return QuasiStaticData.objects.get_by_url(url) is None
 
     def makeSelfCheckinLink(self):
         if self.deadline_met():

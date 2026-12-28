@@ -440,6 +440,7 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         response = self.client.get(self.studentreg)
         self.assertContains(response, 'Class registration opens on November 20 at 9:30 AM')
         self.assertNotContains(response, 'registration is no longer open')
+        self.assertNotContains(response, 'Your space in a class is saved immediately')
 
     def test_students_with_only_preferences_can_confirm_before_the_class_registration_deadline_opens(self):
         self._select_student()
