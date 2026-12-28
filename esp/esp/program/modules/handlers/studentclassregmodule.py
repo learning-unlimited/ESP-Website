@@ -276,6 +276,10 @@ class StudentClassRegModule(ProgramModuleObj):
         sections = self._resolve_user(None).getEnrolledSections(self.program)
         return sorted(sections, key=lambda sec: (sec.start_time_prefetchable() or datetime.max, sec.id))
 
+    def allows_removal_once_closed(self):
+        """Whether the user can still remove their classes, now that class registration has closed."""
+        return self.has_ended() and self.deadline_met('/Removal')
+
     def makeSelfCheckinLink(self):
         if self.deadline_met():
             text = self.module.link_title

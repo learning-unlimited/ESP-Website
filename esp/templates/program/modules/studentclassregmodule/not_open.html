@@ -5,17 +5,29 @@ and after it closes.
 {% endcomment %}
 <h2>Your classes</h2>
 
-{% with sections=module.enrolled_sections closed=module.has_ended opens=module.opens_later %}
+{% with sections=module.enrolled_sections closed=module.has_ended opens=module.opens_later removal=module.allows_removal_once_closed %}
 {% if sections %}
 <table class="table table-bordered">
 <thead>
-<tr><th scope="col">Time</th><th scope="col">Class</th></tr>
+<tr><th scope="col">Time</th><th scope="col">Class</th>{% if removal %}<th scope="col">Remove</th>{% endif %}</tr>
 </thead>
 <tbody>
 {% for section in sections %}
 <tr>
 <td>{% for time in section.friendly_times_with_date %}{{ time }}{% if not forloop.last %}<br />{% endif %}{% endfor %}</td>
 <td>{{ section }}</td>
+{% if removal %}
+<td>
+{% with time=section.get_meeting_times.first %}
+{% if time %}
+<a href="/learn/{{ one }}/{{ two }}/clearslot/{{ time.id }}?sec_id={{ section.id }}"
+   onclick="return confirm('Remove {{ section.emailcode|escapejs }} from your schedule? You won\'t be able to sign up for it again while class registration is closed.');">
+   [remove {{ section.emailcode }}]
+</a>
+{% endif %}
+{% endwith %}
+</td>
+{% endif %}
 </tr>
 {% endfor %}
 </tbody>
@@ -24,7 +36,7 @@ and after it closes.
 <p>You aren't enrolled in any classes{% if not closed %} yet{% endif %}.</p>
 {% endif %}
 {% if closed %}
-<div class="alert alert-info">Class registration is closed.</div>
+<div class="alert alert-info">Class registration is closed.{% if removal and sections %} You can still remove classes from your schedule.{% endif %}</div>
 {% elif opens %}
 <div class="alert alert-info">
 Class registration opens on {{ opens|date:"F j \a\t g:i A" }}. You can {% if sections %}change your classes{% else %}sign up for classes{% endif %} then.

@@ -72,7 +72,7 @@ While "Force show required modules" is on:
 - **Registration checklist:** it tells students when they are waiting on a lottery, lists the steps that open after each lottery, and hides the later steps (and the other registration requirements) from students who weren't selected in the student lottery.
 - **Closed modules:** required modules outside their time window on the module schedule are no longer forced on students. The checklist lists modules outside their window as "(closed)", or with the date they open.
 - **Between the class lottery and class registration:** once the class lottery's results are saved, the registration main page shows students the classes they got and when class registration opens. Previously it showed neither until class registration opened.
-- **After class registration closes:** the registration main page still shows students the classes they are enrolled in, for as long as its ``Student/MainPage`` deadline is open.
+- **After class registration closes:** the registration main page still shows students the classes they are enrolled in, for as long as its ``Student/MainPage`` deadline is open. While ``Student/Removal`` is also open, each class has a link to remove it.
 
 .. figure:: ../../images/studentreg/lottery_steps_after_lotteries.png
 

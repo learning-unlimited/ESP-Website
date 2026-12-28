@@ -258,6 +258,7 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         self._select_student()
         self._close(self.twophase)
         self._close(self._module('StudentClassRegModule'))
+        self._open_only('Student/MainPage')
         response = self.client.get(self.studentreg)
         self.assertContains(response, "You aren't enrolled in any classes.")
         sec = self._register('Enrolled')
@@ -267,6 +268,32 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         self.assertNotContains(response, 'Class registration opens')
         self.assertNotContains(response, '/clearslot/')
         self.assertNotContains(response, '/fillslot/')
+
+    def _open_only(self, *permission_types):
+        """Replace the program's student deadlines with these ones."""
+        Permission.objects.filter(program=self.program, permission_type__startswith='Student/').delete()
+        for name in permission_types:
+            Permission.objects.create(role=Group.objects.get(name='Student'), permission_type=name, program=self.program)
+
+    def test_classes_can_be_removed_after_class_registration_closes_if_removal_is_open(self):
+        self._select_student()
+        self._close(self.twophase)
+        self._close(self._module('StudentClassRegModule'))
+        self._open_only('Student/MainPage', 'Student/Removal')
+        sec = self._register('Enrolled')
+        response = self.client.get(self.studentreg)
+        url = '/learn/%s/clearslot/%d?sec_id=%d' % (self.program.getUrlBase(), sec.get_meeting_times()[0].id, sec.id)
+        self.assertContains(response, 'href="%s"' % url)
+        self.assertContains(response, 'You can still remove classes from your schedule.')
+        self.assertContains(self.client.get(url, follow=True), "You aren't enrolled in any classes.")
+
+    def test_classes_cant_be_removed_before_class_registration_opens(self):
+        self._between_class_lottery_and_class_registration()
+        self._open_only('Student/MainPage', 'Student/Removal')
+        sec = self._register('Enrolled')
+        response = self.client.get(self.studentreg)
+        self.assertContains(response, '<td>%s</td>' % sec)
+        self.assertNotContains(response, '/clearslot/')
 
     def test_class_preferences_arent_shown_as_classes_before_results_are_saved(self):
         self._between_class_lottery_and_class_registration()
