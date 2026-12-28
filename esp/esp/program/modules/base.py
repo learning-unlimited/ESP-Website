@@ -224,9 +224,10 @@ class ProgramModuleObj(ExpirableModel):
         and none has been open for them before. Deadlines don't hold 'onsite' students."""
         if self.has_ended(user):
             return False
-        if not self.is_open(user):
+        if not self.is_valid():
             return True
-        if onsite or not self.next_deadline(user):
+        # Some modules' is_open() also depends on their deadlines (see StudentRegTwoPhase)
+        if onsite or (self.is_open(user) and not self.next_deadline(user)):
             return False
         for name in self._own_deadlines():
             ends = Permission.q_permissions_on_program(

@@ -67,6 +67,8 @@ def get_checklist_context(user, prog, tl, modules=None, onsite=False):
                 m.closed_by_deadline = m.schedule_state == 'closed'
     checklist['still_to_open'] = required_steps_still_to_open(user, modules, onsite) if tl == 'learn' else []
     for m in checklist['still_to_open']:
+        if m.schedule_state == 'open':
+            m.schedule_state = 'upcoming'
         m.opens_on = m.opens_on or m.next_deadline(user)
     checklist['completedAll'] = checklist['open_steps_done'] and not checklist['still_to_open']
     return checklist

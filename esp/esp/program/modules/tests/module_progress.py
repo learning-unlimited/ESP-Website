@@ -507,7 +507,18 @@ class ClosedStepsTest(ProgramFrameworkTest):
         self._sign_up_for_class()
         self._open_only('Student/MainPage', 'Student/Confirm')
         self._open('Student/Classes', role=Group.objects.get(name='Student'), start_date=datetime(2099, 11, 12))
-        self.assertContains(self._assert_confirming(False), 'Sign up for Classes (November 12).')
+        response = self._assert_confirming(False)
+        self.assertContains(response, 'Sign up for Classes (November 12).')
+        self.assertContains(response, 'Sign up for Classes opens on November 12.')
+
+    def test_the_checklist_gives_the_date_of_an_unfinished_step_on_the_main_page(self):
+        """Class registration has no page of its own, so its deadline isn't its main view's."""
+        self._require('StudentClassRegModule')
+        StudentRegistration.objects.filter(user=self.student).delete()
+        self._open('Student/Classes', role=Group.objects.get(name='Student'), start_date=datetime(2099, 11, 12))
+        self.assertEqual(self._states()['StudentClassRegModule'], 'upcoming')
+        response = self.client.get('/learn/%s/studentreg' % self.program.url)
+        self.assertContains(response, 'Sign up for Classes opens on November 12.')
 
     def test_students_can_confirm_between_two_openings_of_a_deadline(self):
         self._require('StudentClassRegModule')
@@ -516,6 +527,21 @@ class ClosedStepsTest(ProgramFrameworkTest):
         role = Group.objects.get(name='Student')
         self._open('Student/Classes', role=role, start_date=datetime(2000, 1, 1), end_date=datetime(2000, 2, 1))
         self._open('Student/Classes', role=role, start_date=datetime(2099, 11, 12))
+        self._assert_confirming(True)
+
+    def test_only_a_class_lottery_that_hasnt_opened_before_stops_students_confirming(self):
+        self.program.program_modules.add(ProgramModule.objects.get(handler='StudentRegTwoPhase'))
+        self.program.getModules()
+        self._require('StudentRegTwoPhase')
+        # Student/All doesn't open the class lottery early
+        self._open_only('Student/All')
+        role = Group.objects.get(name='Student')
+        self._open('Student/Classes/Lottery', role=role, start_date=datetime(2099, 11, 12))
+        lottery = next(m for m in self.program.getModules(tl='learn') if m.module.handler == 'StudentRegTwoPhase')
+        self.assertTrue(lottery.still_to_open(self.student))
+        self.assertFalse(lottery.still_to_open(self.student, onsite=True))
+        self._assert_confirming(False)
+        self._open('Student/Classes/Lottery', role=role, start_date=datetime(2000, 1, 1), end_date=datetime(2000, 2, 1))
         self._assert_confirming(True)
 
     def test_steps_stay_linked_while_a_required_step_is_still_to_open(self):
