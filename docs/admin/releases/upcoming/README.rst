@@ -72,10 +72,6 @@ While "Force show required modules" is on:
 - **Registration checklist:** it tells students when they are waiting on a lottery, lists the steps that open after each lottery, and hides the later steps (and the other registration requirements) from students who weren't selected in the student lottery.
 - **Closed modules:** required modules outside their time window on the module schedule are no longer forced on students. The checklist lists modules outside their window as "(closed)", or with the date they open. Once the other required steps are done, it also names any that closed before the user did them.
 
-Whether or not "Force show required modules" is on:
-
-- **Confirming registration:** students can't confirm until every required step has opened, and the registration main page lists the steps still to open. Previously only the required steps that were already open counted, so students could confirm without any classes before class registration opened. If Student Class Registration is required, students in a class lottery can now only confirm once class registration opens. Students who have already confirmed stay confirmed. After paying by credit card, students only see the link to print their registration receipt once they can confirm, or if they already have.
-
 .. figure:: ../../images/studentreg/lottery_steps_after_lotteries.png
 
    Figure 5: The student lottery page, with the steps that open after each lottery
@@ -90,6 +86,7 @@ Whether or not "Force show required modules" is on:
 
 Regardless of that setting:
 
+- **Confirming registration:** students can't confirm until every required step has opened, even if they have already done it, and the registration main page lists the steps still to open. Previously they only had to have done the required steps. Class lottery preferences and results count as signing up for classes, so students could confirm before class registration opened; if Student Class Registration is required, they now can't until it opens. A required step that closes on the module schedule before students do it no longer stops them from confirming. Students who have already confirmed stay confirmed. After paying by credit card, students only see the link to print their registration receipt once they can confirm, or if they already have.
 - **New programs:** selecting a lottery on the new program form (``/manage/newprogram``) now also asks for that lottery's dates and for when class registration opens. The new program gets a deadline for each of these stages, and for each other registration step, instead of ``Student/All``, which opened every step (including class registration) for all of student registration. ``Student/Removal`` and the student webapp (``Student/Webapp``) are therefore not opened for these programs until you open them on the deadlines page. New programs without a lottery still get ``Student/All``. All new programs also get ``Student/MainPage`` with no end date, so students can still open the registration main page after registration closes. Existing programs are not changed: to keep theirs open, open ``Student/MainPage`` on the deadlines page.
 
 Scheduling Check Legends
@@ -236,7 +233,6 @@ Bug Fixes
 - While the class lottery holds a student, the registration checklist no longer shows the steps after it (such as "Sign up for Classes") as done, or counts them in its progress bar. Submitting class lottery preferences counted as signing up for classes, so students waiting on the class lottery saw a tick there and "4 of 4 registration requirements done".
 - The student registration checklist now shows steps whose deadline isn't open (such as "Financial Aid Application" or "Credit Card Payment") as "(closed)", or with the date they open. They used to stay links, which led to a page saying that student registration was closed.
 - A lunch period no longer counts as signing up for a class. Students with only a lunch period saw a tick beside "Sign up for Classes", and could confirm their registration without any classes even if that step was required.
-- Closing a class lottery deadline before it opens now closes the class lottery for those students. The checklist used to keep saying that it would open on the original date.
 - Students who have confirmed their registration can still view their receipt if they later have a required step left to do, such as after dropping all of their classes.
 - The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing.
 - Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL.
