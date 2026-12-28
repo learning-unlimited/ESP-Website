@@ -229,13 +229,17 @@ class ProgramModuleObj(ExpirableModel):
         # Some modules' is_open() also depends on their deadlines (see StudentRegTwoPhase)
         if onsite or (self.is_open(user) and not self.next_deadline(user)):
             return False
+        return not self._deadlines_opened_before(user)
+
+    def _deadlines_opened_before(self, user):
+        """Whether the module's own deadlines were open for the user at some point, but have closed since."""
         for name in self._own_deadlines():
             ends = Permission.q_permissions_on_program(
                 Q(user=user) | Q(user=None), name, self.program, is_valid=False,
             ).filter(end_date__lt=datetime.now()).values_list('end_date', flat=True).distinct()
             if any(_deadline_open(user, name, self.program, when=end) for end in ends):
-                return False
-        return True
+                return True
+        return False
 
     def main_view_deadline_state(self, user):
         """Whether the deadlines that the module's main view checks (see meets_deadline) let the user open it:

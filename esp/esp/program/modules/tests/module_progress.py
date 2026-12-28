@@ -541,6 +541,8 @@ class ClosedStepsTest(ProgramFrameworkTest):
         self.assertTrue(lottery.still_to_open(self.student))
         self.assertFalse(lottery.still_to_open(self.student, onsite=True))
         self._assert_confirming(False)
+        self._open('Student/All', role=role, start_date=datetime(2000, 1, 1), end_date=datetime(2000, 2, 1))
+        self._assert_confirming(False)
         self._open('Student/Classes/Lottery', role=role, start_date=datetime(2000, 1, 1), end_date=datetime(2000, 2, 1))
         self._assert_confirming(True)
 

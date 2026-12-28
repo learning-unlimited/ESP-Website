@@ -123,6 +123,10 @@ class StudentRegTwoPhase(ProgramModuleObj):
             return 'ended'
         return None
 
+    def _deadlines_opened_before(self, user):
+        """Student/All doesn't open the class lottery, so an earlier one doesn't count (see _lottery_state)."""
+        return self._lottery_deadlines(user).filter(end_date__lt=datetime.datetime.now()).exists()
+
     def is_open(self, user=None):
         return super().is_open(user) and self._lottery_state(user) in ('open', None)
 
