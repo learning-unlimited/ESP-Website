@@ -36,6 +36,11 @@ reg-layout.css keeps it open (and hides the toggle) everywhere else.
         {{ gate.get_link_title }} opens{% if gate.opens_at %} on {{ gate.opens_at|date:"F j" }}{% else %} soon{% endif %}.
         {% elif progress.next_step %}
         {% with step=progress.next_step %}
+        {% if step.schedule_state == 'upcoming' %}
+        {{ step.get_link_title }} opens{% if step.opens_on %} on {{ step.opens_on|date:"F j" }}{% else %} later{% endif %}.
+        {% elif step.schedule_state == 'closed' %}
+        {{ step.get_link_title }} is closed.
+        {% else %}
         Next:
         {% if checklist.lock_links %}
         {{ step.get_link_title }}
@@ -45,6 +50,7 @@ reg-layout.css keeps it open (and hides the toggle) everywhere else.
         <a href="{{ checklist.mainpage_url }}">{{ step.module.link_title }}</a>
         {% else %}
         <a href="#module-{{ step.id }}">{{ step.module.link_title }}</a>
+        {% endif %}
         {% endif %}
         {% endwith %}
         {% elif progress.next_record %}

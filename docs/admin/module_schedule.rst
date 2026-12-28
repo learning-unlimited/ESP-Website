@@ -229,6 +229,8 @@ Until a gate opens, students held at it see a page saying when it opens, alongsi
 
 ``ProgramModuleObj.gate_status(user)`` reports where a user stands with a module, for both ``findModule`` and the checklist.
 
+The student checklist also marks a step inside its time window as "(closed)", or with its opening date, when the deadline that its page checks with ``meets_deadline`` isn't open for the student (``ProgramModuleObj.main_view_deadline_state``). If the step is required, it still has to be done before the student can confirm, so it still counts in the progress bar.
+
 Schedule Conflict Detection Engine
 -----------------------------------
 Phase-based registration programs use mutual exclusion rules (e.g. lottery signup and FCFS registration cannot run concurrently):

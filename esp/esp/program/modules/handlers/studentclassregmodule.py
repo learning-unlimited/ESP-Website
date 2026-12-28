@@ -248,7 +248,7 @@ class StudentClassRegModule(ProgramModuleObj):
 
     def isCompleted(self, user=None):
         user = self._resolve_user(user)
-        return (len(user.getSectionsFromProgram(self.program)[:1]) > 0)
+        return user.getSectionsFromProgram(self.program).exclude(parent_class__category__is_lunch=True).exists()
 
     def makeSelfCheckinLink(self):
         if self.deadline_met():
