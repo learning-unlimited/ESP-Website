@@ -116,8 +116,8 @@ Default Core Permissions
 By default, ``prepare_program()`` generates base role permissions for students and teachers:
 
 * ``Student/All``: Dated with ``student_reg_start`` and ``student_reg_end``. Not created with lottery dates (see below).
-* ``Student/MainPage``: Dated with ``student_reg_start`` and ``student_reg_end``, so the registration main page stays
-  open if ``Student/All`` is closed early.
+* ``Student/MainPage``: Starts on ``student_reg_start`` and never ends, so students can still open the registration
+  main page after registration closes.
 * ``Student/Profile``: Starts on ``student_reg_start``.
 * ``Teacher/All``: Dated with ``teacher_reg_start`` and ``teacher_reg_end``.
 * ``Teacher/Classes/View``, ``Teacher/MainPage``, ``Teacher/Profile``: Start on ``teacher_reg_start``.
@@ -134,9 +134,9 @@ Student Permissions with Lotteries
 * ``Student/PhaseZero``: Dated with ``student_lottery_start`` and ``student_lottery_end``.
 * ``Student/Classes/Lottery``: Dated with ``class_lottery_start`` and ``class_lottery_end``.
 * ``Student/Classes``: Dated with ``class_reg_start`` and ``student_reg_end``.
-* The other steps (``Student/MainPage``, ``Student/Acknowledgement``, ``Student/FormstackMedliab``,
-  ``Student/Applications``, ``Student/Classes/Lunch``, ``Student/Confirm``, ``Student/Cancel``, ``Student/Finaid``,
-  ``Student/ExtraCosts`` and ``Student/Payment``): Dated with ``student_reg_start`` and ``student_reg_end``.
+* The other steps (``Student/Acknowledgement``, ``Student/FormstackMedliab``, ``Student/Applications``,
+  ``Student/Classes/Lunch``, ``Student/Confirm``, ``Student/Cancel``, ``Student/Finaid``, ``Student/ExtraCosts`` and
+  ``Student/Payment``): Dated with ``student_reg_start`` and ``student_reg_end``.
 
 ``Student/Removal`` and ``Student/Webapp`` are not created, so open them on the deadlines page if you need them.
 Neither is ``Student/Catalog``: the catalog is open unless that deadline exists and is closed.

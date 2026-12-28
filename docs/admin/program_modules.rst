@@ -861,7 +861,7 @@ To open some steps before others, such as profiles before class registration:
 
 1. Set each module's Active Window.
 2. Close ``Student/All`` for students, or they can sign up for classes before the window opens by going straight to a page's address.
-3. Make sure that ``Student/MainPage`` is open for students, or they can't open the registration main page. New programs open it for all of student registration.
+3. Make sure that ``Student/MainPage`` is open for students, or they can't open the registration main page. New programs open it when student registration opens, and never close it.
 4. Give every other step its own open deadline, as in step 6 of `With both lotteries`_.
 
 With both lotteries

@@ -2852,7 +2852,7 @@ class NewProgramLotteryDatesTest(TestCase):
         deadlines = self.student_deadlines(self.create_program([]))
         period = (self.day(-1), self.day(40))
         self.assertEqual(deadlines['Student/All'], period)
-        self.assertEqual(deadlines['Student/MainPage'], period)
+        self.assertEqual(deadlines['Student/MainPage'], (self.day(-1), None))
         self.assertEqual(deadlines['Student/Classes'], period)
 
     def test_lotteries_get_their_own_deadlines(self):
@@ -2870,7 +2870,8 @@ class NewProgramLotteryDatesTest(TestCase):
             #   The module management page starts out with the same dates
             pmo = ProgramModuleObj.objects.get(program=program, module__handler=handler)
             self.assertEqual((pmo.start_date, pmo.end_date), dates)
-        for perm_type in ('Student/MainPage', 'Student/Confirm', 'Student/Finaid', 'Student/Payment'):
+        self.assertEqual(deadlines['Student/MainPage'], (self.day(-1), None))
+        for perm_type in ('Student/Confirm', 'Student/Finaid', 'Student/Payment'):
             self.assertEqual(deadlines[perm_type], (self.day(-1), self.day(40)))
 
     def test_one_lottery(self):
@@ -2892,6 +2893,18 @@ class NewProgramLotteryDatesTest(TestCase):
         self.assertTrue(self.client.login(username=student.username, password='password'))
         #   Which goes straight to registration when only one program is open
         self.assertRedirects(self.client.get('/myesp/redirect'), '/learn/%s/studentreg' % program.getUrlBase())
+
+    def test_main_page_stays_open_after_registration(self):
+        program = self.create_program([], student_reg_start=-30, student_reg_end=-1)
+        student = make_user('Student')
+        profile = RegistrationProfile.getLastProfile(student)
+        profile.program = program
+        profile.student_info = StudentInfo.objects.create(user=student, graduation_year=ESPUser.YOGFromGrade(9))
+        profile.save()
+        self.assertTrue(self.client.login(username=student.username, password='password'))
+        self.assertTemplateUsed(self.client.get('/learn/%s/studentreg' % program.getUrlBase()),
+                                'program/modules/studentregcore/mainpage.html')
+        self.assertFalse(Permission.user_has_perm(student, 'Student/Classes', program=program))
 
     def test_template_dates_are_filled_in(self):
         template = self.create_program(['student_lottery', 'class_lottery'], **self.BOTH_DATES)

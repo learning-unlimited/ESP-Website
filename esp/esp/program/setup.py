@@ -49,9 +49,8 @@ LOTTERY_STAGES = (
 # Not Student/Catalog (which would close the catalog afterwards), or Student/Removal
 # and Student/Webapp (which are for after registration and during the program).
 UNSTAGED_STUDENT_PERMS = (
-    'Student/MainPage', 'Student/Acknowledgement', 'Student/FormstackMedliab', 'Student/Applications',
-    'Student/Classes/Lunch', 'Student/Confirm', 'Student/Cancel', 'Student/Finaid', 'Student/ExtraCosts',
-    'Student/Payment',
+    'Student/Acknowledgement', 'Student/FormstackMedliab', 'Student/Applications', 'Student/Classes/Lunch',
+    'Student/Confirm', 'Student/Cancel', 'Student/Finaid', 'Student/ExtraCosts', 'Student/Payment',
 )
 
 #   Changed this function to accept a dictionary so that it can be called directly
@@ -71,8 +70,8 @@ def prepare_program(program, data):
         perms += [(perm_type, None, data.get('student_reg_start'), data.get('student_reg_end')) for perm_type in UNSTAGED_STUDENT_PERMS]
     else:
         perms += [('Student/All', None, data.get('student_reg_start'), data.get('student_reg_end'))] #it is recursive
-        # Keeps the main page open if Student/All is closed early
-        perms += [('Student/MainPage', None, data.get('student_reg_start'), data.get('student_reg_end'))]
+    # Stays open so that students can see their schedules after registration closes
+    perms += [('Student/MainPage', None, data.get('student_reg_start'), None)]
     perms += [('Student/Profile', None, data.get('student_reg_start'), None)]
     perms += [('Teacher/All', None, data.get('teacher_reg_start'), data.get('teacher_reg_end'))]
     perms += [('Teacher/Classes/View', None, data.get('teacher_reg_start'), None)]
