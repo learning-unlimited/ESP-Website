@@ -215,6 +215,8 @@ Student Application (StudentJunctionAppModule)
 
 This is a module to allow students to fill out a global application for the program.  It is typically used in conjunction with the TeacherReviewApps module which allows teachers to specify application questions for each of their questions.
 
+The step is done once the student has answered (or checked "complete" for) every question: those for the whole program, and those for the classes they have applied to or enrolled in.
+
 Student Lunch Selection (StudentLunchSelection)
 -----------------------------------------------
 
