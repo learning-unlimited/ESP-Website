@@ -14,7 +14,7 @@ reg-layout.css keeps it open (and hides the toggle) everywhere else.
   <section class="card reg-panel reg-checklist">
 
     {% with progress=checklist.progress gate=checklist.gate %}
-    {% if progress.total or gate %}
+    {% if progress.total or gate or progress.missed %}
     <div class="reg-progress">
       {% if progress.total and checklist.gate_status != 'refused' %}
       <div class="reg-progress-label">
@@ -60,7 +60,7 @@ reg-layout.css keeps it open (and hides the toggle) everywhere else.
         {{ step.get_link_title }} opens{% if step.opens_on %} on {{ step.opens_on|date:"F j" }}{% else %} later{% endif %}.
         {% endwith %}
         {% elif progress.missed %}
-        The required steps that haven't closed are done. Closed before you did them: {% for step in progress.missed %}{{ step.get_link_title }}{% if not forloop.last %}, {% endif %}{% endfor %}.
+        {% if progress.total %}The required steps that haven't closed are done. {% endif %}Closed before you did them: {% for step in progress.missed %}{{ step.get_link_title }}{% if not forloop.last %}, {% endif %}{% endfor %}.
         {% else %}
         All registration requirements are done.
         {% endif %}

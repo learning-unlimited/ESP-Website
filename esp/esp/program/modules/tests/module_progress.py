@@ -673,6 +673,18 @@ class ClosedStepsTest(ProgramFrameworkTest):
             self.assertNotContains(response, missed)
             self.assertContains(response, all_done)
 
+    def test_the_checklist_names_missed_steps_when_no_other_steps_are_required(self):
+        self._require('StudentClassRegModule')
+        classreg = self._pmo('StudentClassRegModule')
+        classreg.end_date = datetime(2000, 1, 1)
+        classreg.save()
+        StudentRegistration.objects.filter(user=self.student).delete()
+        self.assertEqual(get_checklist_progress(self._checklist())['total'], 0)
+        response = self.client.get('/learn/%s/studentreg' % self.program.url)
+        self.assertContains(response, 'Closed before you did them: Sign up for Classes.')
+        self.assertNotContains(response, "The required steps that haven't closed are done.")
+        self.assertNotContains(response, 'registration requirements done')
+
     def test_a_lunch_period_doesnt_count_as_signing_up_for_classes(self):
         self._require('StudentClassRegModule')
         lunch, _ = ClassCategories.objects.get_or_create(category='Lunch', symbol='L', is_lunch=True)
