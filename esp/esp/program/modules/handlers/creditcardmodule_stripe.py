@@ -30,6 +30,7 @@ Learning Unlimited, Inc.
 
 from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, main_call, aux_call, meets_cap
 from esp.program.modules.admin_search import AdminSearchEntry, SEARCH_CATEGORY_FINANCIAL
+from esp.program.modules.checklist import get_checklist_context
 from esp.utils.web import render_to_response
 from esp.dbmail.models import send_mail
 from esp.users.models import ESPUser
@@ -433,7 +434,11 @@ class CreditCardModule_Stripe(ProgramModuleObj):
 
         #   Render the success page, which doesn't do much except direct back to studentreg.
         context['amount_paid'] = totalcost_dollars
-        context['can_confirm'] = self.deadline_met('/Confirm')
+        #   Following the receipt link confirms their registration, so only show it if that would work.
+        context['can_confirm'] = prog.isConfirmed(request.user) or (
+            self.deadline_met('/Confirm') and prog.user_can_join(request.user)
+            and get_checklist_context(request.user, prog, 'learn',
+                                      onsite=getattr(request.user, 'onsite_local', False))['completedAll'])
         return render_to_response(self.baseDir() + 'success.html', request, context)
 
     def isStep(self):

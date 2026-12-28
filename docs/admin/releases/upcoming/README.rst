@@ -74,7 +74,7 @@ While "Force show required modules" is on:
 
 Whether or not "Force show required modules" is on:
 
-- **Confirming registration:** students can't confirm until every required step has opened, and the registration main page lists the steps still to open. Previously only the required steps that were already open counted, so students could confirm without any classes before class registration opened. If Student Class Registration is required, students in a class lottery can now only confirm once class registration opens. Students who have already confirmed stay confirmed.
+- **Confirming registration:** students can't confirm until every required step has opened, and the registration main page lists the steps still to open. Previously only the required steps that were already open counted, so students could confirm without any classes before class registration opened. If Student Class Registration is required, students in a class lottery can now only confirm once class registration opens. Students who have already confirmed stay confirmed. After paying by credit card, students only see the link to print their registration receipt once they can confirm, or if they already have.
 
 .. figure:: ../../images/studentreg/lottery_steps_after_lotteries.png
 

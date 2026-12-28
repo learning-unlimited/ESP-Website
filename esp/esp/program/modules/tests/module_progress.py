@@ -37,8 +37,9 @@ from unittest import mock
 
 from django.contrib.auth.models import Group
 from django.template import Context
-from django.test import RequestFactory, SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase, override_settings
 
+from esp.accounting.controllers import IndividualAccountingController
 from esp.program.models import ClassCategories, Program, ProgramModule, StudentRegistration
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context, get_checklist_progress, get_module_page_checklist_context
@@ -573,6 +574,37 @@ class ClosedStepsTest(ProgramFrameworkTest):
         self.assertEqual(Record.objects.filter(user=self.student, event__name='reg_confirmed').count(), 1)
         with mock.patch.object(Program, 'user_can_join', return_value=False):
             self.assertEqual(self.client.get(confirm).status_code, 200)
+
+    @override_settings(STRIPE_CONFIG={'secret_key': 'sk_test_' + 'A' * 24, 'publishable_key': 'pk_test_' + 'A' * 24})
+    def _pay_by_card(self):
+        """The page shown after paying, with only the call to Stripe replaced."""
+        iac = IndividualAccountingController(self.program, self.student)
+        iac.ensure_required_transfers()
+        with mock.patch('esp.program.modules.handlers.creditcardmodule_stripe.stripe.Charge.create') as charge:
+            charge.return_value.id = 'ch_test'
+            response = self.client.post('/learn/%s/charge_payment' % self.program.url, {
+                'totalcost_cents': int(iac.amount_due() * 100), 'stripeToken': 'tok_visa', 'ponumber': iac.get_id()})
+        charge.assert_called_once()
+        self.assertContains(response, 'We have received your credit card payment')
+        return response
+
+    def test_the_payment_page_links_to_the_receipt_once_students_can_confirm(self):
+        self._require('StudentClassRegModule', 'CreditCardModule_Stripe')
+        self._sign_up_for_class()
+        self._open_only('Student/All')
+        classreg = self._pmo('StudentClassRegModule')
+        classreg.start_date = datetime(2099, 11, 12)
+        classreg.save()
+        self.assertNotContains(self._pay_by_card(), '/confirmreg"')
+        classreg.start_date = datetime(2000, 1, 1)
+        classreg.save()
+        self.assertContains(self._pay_by_card(), '/confirmreg"')
+        with mock.patch.object(Program, 'user_can_join', return_value=False):
+            self.assertNotContains(self._pay_by_card(), '/confirmreg"')
+        StudentRegistration.objects.filter(user=self.student).delete()
+        self.assertNotContains(self._pay_by_card(), '/confirmreg"')
+        Record.objects.create(user=self.student, program=self.program, event=RecordType.objects.get(name='reg_confirmed'))
+        self.assertContains(self._pay_by_card(), '/confirmreg"')
 
     def test_steps_whose_window_has_ended_dont_count_for_administrators(self):
         """Administrators' lists of open modules include the closed ones."""
