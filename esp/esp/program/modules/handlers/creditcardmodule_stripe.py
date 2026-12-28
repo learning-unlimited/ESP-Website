@@ -28,7 +28,7 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
-from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, main_call, aux_call, meets_cap
+from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, main_call, aux_call, meets_cap, _checkDeadline_helper
 from esp.program.modules.admin_search import AdminSearchEntry, SEARCH_CATEGORY_FINANCIAL
 from esp.program.modules.checklist import get_checklist_context
 from esp.utils.web import render_to_response
@@ -436,7 +436,7 @@ class CreditCardModule_Stripe(ProgramModuleObj):
         context['amount_paid'] = totalcost_dollars
         #   Following the receipt link confirms their registration, so only show it if that would work.
         context['can_confirm'] = prog.isConfirmed(request.user) or (
-            self.deadline_met('/Confirm') and prog.user_can_join(request.user)
+            _checkDeadline_helper(None, '/Confirm', self, request, tl)[0] and prog.user_can_join(request.user)
             and get_checklist_context(request.user, prog, 'learn',
                                       onsite=getattr(request.user, 'onsite_local', False))['completedAll'])
         return render_to_response(self.baseDir() + 'success.html', request, context)

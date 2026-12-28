@@ -454,10 +454,13 @@ class ClosedStepsTest(ProgramFrameworkTest):
         self.program.program_modules.add(profile)
         url = '/learn/%s/profile' % self.program.url
         self.assertNotContains(self.client.get(url), '/finaid"')
+        self._register_onsite()
+        self.assertContains(self.client.get(url), '/finaid"')
+
+    def _register_onsite(self):
         session = self.client.session
         session['user_morph'] = {'onsite': True, 'olduser_id': self.admins[0].id, 'retTitle': 'OnSite Registration!'}
         session.save()
-        self.assertContains(self.client.get(url), '/finaid"')
 
     def _assert_confirming(self, allowed):
         """Check the main page's button and the page it leads to."""
@@ -544,7 +547,19 @@ class ClosedStepsTest(ProgramFrameworkTest):
         self._assert_confirming(False)
         self._open('Student/All', role=role, start_date=datetime(2000, 1, 1), end_date=datetime(2000, 2, 1))
         self._assert_confirming(False)
+        # Nor does closing one of its deadlines before it opens
+        self._open('Student/Classes/Lottery', user=self.student, start_date=datetime(2099, 11, 11), end_date=datetime(2000, 2, 1))
+        self._assert_confirming(False)
         self._open('Student/Classes/Lottery', role=role, start_date=datetime(2000, 1, 1), end_date=datetime(2000, 2, 1))
+        self._assert_confirming(True)
+
+    def test_a_class_lottery_closed_before_it_opens_doesnt_stop_students_confirming(self):
+        self.program.program_modules.add(ProgramModule.objects.get(handler='StudentRegTwoPhase'))
+        self.program.getModules()
+        self._require('StudentRegTwoPhase')
+        self._open_only('Student/All')
+        self._open('Student/Classes/Lottery', user=self.student, start_date=datetime(2099, 11, 12), end_date=datetime(2000, 2, 1))
+        self.assertEqual(self._states()['StudentRegTwoPhase'], 'closed')
         self._assert_confirming(True)
 
     def test_steps_stay_linked_while_a_required_step_is_still_to_open(self):
@@ -604,6 +619,15 @@ class ClosedStepsTest(ProgramFrameworkTest):
         StudentRegistration.objects.filter(user=self.student).delete()
         self.assertNotContains(self._pay_by_card(), '/confirmreg"')
         Record.objects.create(user=self.student, program=self.program, event=RecordType.objects.get(name='reg_confirmed'))
+        self.assertContains(self._pay_by_card(), '/confirmreg"')
+
+    def test_the_payment_page_links_to_the_receipt_for_students_registered_onsite(self):
+        self._require('StudentClassRegModule')
+        self._sign_up_for_class()
+        self._open_only('Student/MainPage')
+        self._open('Student/Classes', role=Group.objects.get(name='Student'), start_date=datetime(2099, 11, 12))
+        self.assertNotContains(self._pay_by_card(), '/confirmreg"')
+        self._register_onsite()
         self.assertContains(self._pay_by_card(), '/confirmreg"')
 
     def test_steps_whose_window_has_ended_dont_count_for_administrators(self):

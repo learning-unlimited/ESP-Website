@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 
 from django.conf import settings
 from django.contrib import messages
-from django.db.models import Min, Q
+from django.db.models import F, Min, Q
 from django.http import HttpResponse, HttpResponseBadRequest, Http404
 from django.template.loader import render_to_string
 
@@ -70,6 +70,9 @@ def _parse_json_id(value):
 
 class StudentRegTwoPhase(ProgramModuleObj):
     doc = """Allows students to set preferences for the class lottery."""
+
+    # Closing a deadline before it opens leaves it ending before it starts, so it never opens
+    _NOT_CANCELLED = Q(start_date=None) | Q(end_date=None) | Q(start_date__lte=F('end_date'))
 
     def students(self, QObject = False):
         q_sr = Q(studentregistration__section__parent_class__parent_program=self.program) & nest_Q(StudentRegistration.is_valid_qobject(), 'studentregistration')
@@ -117,7 +120,7 @@ class StudentRegTwoPhase(ProgramModuleObj):
         deadlines = self._lottery_deadlines(user)
         if deadlines.filter(Permission.is_valid_qobject(now)).exists():
             return 'open'
-        if deadlines.filter(start_date__gt=now).exists():
+        if deadlines.filter(self._NOT_CANCELLED, start_date__gt=now).exists():
             return 'upcoming'
         if deadlines.filter(end_date__lt=now).exists():
             return 'ended'
@@ -125,7 +128,7 @@ class StudentRegTwoPhase(ProgramModuleObj):
 
     def _deadlines_opened_before(self, user):
         """Student/All doesn't open the class lottery, so an earlier one doesn't count (see _lottery_state)."""
-        return self._lottery_deadlines(user).filter(end_date__lt=datetime.datetime.now()).exists()
+        return self._lottery_deadlines(user).filter(self._NOT_CANCELLED, end_date__lt=datetime.datetime.now()).exists()
 
     def is_open(self, user=None):
         return super().is_open(user) and self._lottery_state(user) in ('open', None)
@@ -138,7 +141,7 @@ class StudentRegTwoPhase(ProgramModuleObj):
             return self.start_date
         if user is None:
             user = getattr(get_current_request(), 'user', None)
-        starts = self._lottery_deadlines(user).filter(start_date__gt=datetime.datetime.now()).aggregate(Min('start_date'))
+        starts = self._lottery_deadlines(user).filter(self._NOT_CANCELLED, start_date__gt=datetime.datetime.now()).aggregate(Min('start_date'))
         return max(filter(None, [self.start_date, starts['start_date__min']]))
 
     def isCompleted(self, user=None):
