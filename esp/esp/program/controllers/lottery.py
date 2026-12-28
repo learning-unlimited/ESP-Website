@@ -44,7 +44,7 @@ import numpy.random
 
 from datetime import date, datetime
 
-from esp.users.models import ESPUser, StudentInfo
+from esp.users.models import ESPUser, Permission, StudentInfo
 from esp.program.models import StudentRegistration, StudentSubjectInterest, RegistrationType, RegistrationProfile, ClassSection
 from esp.program.models.class_ import ClassCategories
 from esp.mailman import add_list_members, remove_list_member, list_contents
@@ -52,7 +52,7 @@ from esp.tagdict.models import Tag
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Min
+from django.db.models import Min, Q
 import os
 import operator
 import zlib
@@ -90,11 +90,17 @@ class LotteryAssignmentController(object):
         'assign_lunches': (True, 'Whether to enroll students in a lunch section after their classes are assigned')
     }
 
-    def __init__(self, program, **kwargs):
-        """ Set constant parameters for a lottery assignment. """
+    def __init__(self, program, require_preferences=True, **kwargs):
+        """ Set constant parameters for a lottery assignment.
+
+            Saving assignments generated earlier (import_assignments and save_assignments) doesn't need
+            current preferences, so with require_preferences=False a program whose selected students have
+            since withdrawn them all still loads, without what generating assignments needs. """
 
 
         self.program = program
+        self.options = {key: value[0] for key, value in LotteryAssignmentController.default_options.items()}
+        self.options.update(kwargs)
 
         if Tag.getProgramTag('program_size_by_grade', self.program):
             # TODO(benkraft): Consider implementing this.  Stanford's use case
@@ -119,22 +125,40 @@ class LotteryAssignmentController(object):
             self.lotteried_students = students['lotteried_students']
         else:
             raise Exception('Cannot retrieve lottery preferences for program, please ensure that it has the lottery module.')
+        # Students the student lottery (phase zero) didn't select take no part, even with preferences saved
+        student_lottery_run = Tag.getBooleanTag('student_lottery_run', self.program)
+        if student_lottery_run:
+            ids = self.lotteried_students
+            if hasattr(ids, 'values_list'):
+                ids = list(ids.values_list('id', flat=True))
+            selected = self.student_lottery_winners(ids)
+            self.lotteried_students = sorted(i for i in ids if i in selected)
+            if not self.lotteried_students:
+                if require_preferences:
+                    raise LotteryException('None of the students the student lottery selected have class preferences.')
+                return
         self.sections = self.program.sections().filter(status__gt=0, parent_class__status__gt=0, registration_status=0, meeting_times__isnull=False).order_by('id').select_related('parent_class', 'parent_class__parent_program').prefetch_related('meeting_times').distinct()
         self.timeslots = self.program.getTimeSlots()
         self.num_timeslots = len(self.timeslots)
         self.num_students = len(self.lotteried_students)
         self.num_sections = len(self.sections)
+        if not self.num_sections:
+            # initialize() can't index an empty list of sections
+            if require_preferences:
+                raise LotteryException('No class sections can take part in the lottery: they need to be approved, '
+                                       'open for registration and scheduled.')
+            return
         self.real_priority_limit = self.program.priorityLimit() # For most purposes, you probably want to use self.effective_priority_limit instead.
         self.grade_range_exceptions = self.program.useGradeRangeExceptions()
         self.effective_priority_limit = self.real_priority_limit + 1 if self.grade_range_exceptions else self.real_priority_limit
-
-        self.options = {key: value[0] for key, value in LotteryAssignmentController.default_options.items()}
-        self.options.update(kwargs)
 
         self.now = datetime.now()
         numpy.random.seed(self.now.microsecond)
 
         self.initialize()
+        # A selected student with only an enrollment left is still listed, so check for actual preferences
+        if require_preferences and student_lottery_run and not (self.interest.any() or any(p.any() for p in self.priority)):
+            raise LotteryException('None of the students the student lottery selected have class preferences.')
 
         if self.options['stats_display']:
             logger.info('Initialized lottery assignment for %d students, %d sections, %d timeslots', self.num_students, self.num_sections, self.num_timeslots)
@@ -156,6 +180,25 @@ class LotteryAssignmentController(object):
         """ Get an array of the IDs of the objects stored in the QuerySet qs. """
 
         return numpy.array(qs.order_by('id').values_list('id', flat=True))
+
+    def student_lottery_winners(self, student_ids):
+        """Those of student_ids whom the program's student lottery selected, i.e. who can skip phase zero
+        (ESPUser.can_skip_phase_zero), worked out in a few queries rather than one check per student."""
+        perms = Permission.q_permissions_on_program(Q(), 'OverridePhaseZero', self.program)
+        # Administrators pass, as ESPUser.isAdministrator counts them: Administer here or on every program
+        admin = Permission.objects.filter(Permission.is_valid_qobject(), Q(program=None) | Q(program=self.program),
+                                          permission_type='Administer')
+        selected = set(ESPUser.objects.filter(id__in=student_ids).filter(
+            Q(id__in=perms.filter(user__isnull=False).values('user')) |
+            Q(groups__in=perms.filter(user__isnull=True, role__isnull=False).values('role')) |
+            Q(groups__name='Administrator') |
+            Q(id__in=admin.filter(user__isnull=False).values('user')) |
+            Q(groups__in=admin.filter(user__isnull=True, role__isnull=False).values('role'))).values_list('id', flat=True))
+        if perms.filter(user_filter__isnull=False).exists():
+            # Dynamic user filters need the full check
+            rest = ESPUser.objects.filter(id__in=set(student_ids) - selected)
+            selected |= {user.id for user in rest if user.can_skip_phase_zero(self.program)}
+        return selected
 
     def get_ids_and_indices(self, qs):
         """ Get a tuple of the IDs and lookup indices of the objects stored in the QuerySet qs. """
@@ -286,16 +329,19 @@ class LotteryAssignmentController(object):
                 continue
             self.lunch_sections_by_timeslot.setdefault(ts_index, []).append(sec_index)
 
+        #   Only the lottery's students' preferences, which leaves out students the student lottery didn't select
+        in_lottery = list(self.student_ids)
+
         #   Populate interest matrix; this uses both the StudentRegistrations (which apply to a particular section) and StudentSubjectIntegests (which apply to all sections of the class).  If one does not exist, ignore it.  Be careful to only return SRs and SSIs for accepted sections of accepted classes; this might matter for SSIs where only some sections of the class are accepted.
-        interest_regs_sr = StudentRegistration.valid_objects().filter(section__parent_class__parent_program=self.program, section__status__gt=0, section__parent_class__status__gt=0, section__registration_status=0, section__meeting_times__isnull=False, relationship__name='Interested').values_list('user__id', 'section__id').distinct()
-        interest_regs_ssi = StudentSubjectInterest.valid_objects().filter(subject__parent_program=self.program, subject__status__gt=0, subject__sections__status__gt=0, subject__sections__registration_status=0, subject__sections__meeting_times__isnull=False).values_list('user__id', 'subject__sections__id').distinct()
+        interest_regs_sr = StudentRegistration.valid_objects().filter(user__id__in=in_lottery, section__parent_class__parent_program=self.program, section__status__gt=0, section__parent_class__status__gt=0, section__registration_status=0, section__meeting_times__isnull=False, relationship__name='Interested').values_list('user__id', 'section__id').distinct()
+        interest_regs_ssi = StudentSubjectInterest.valid_objects().filter(user__id__in=in_lottery, subject__parent_program=self.program, subject__status__gt=0, subject__sections__status__gt=0, subject__sections__registration_status=0, subject__sections__meeting_times__isnull=False).values_list('user__id', 'subject__sections__id').distinct()
         self.put_prefs_in_array(interest_regs_sr, self.interest)
         self.put_prefs_in_array(interest_regs_ssi, self.interest)
 
         #   Populate priority matrix
-        priority_regs = [StudentRegistration.valid_objects().filter(section__parent_class__parent_program=self.program, relationship__name='Priority/%s'%i).values_list('user__id', 'section__id').distinct() for i in range(self.real_priority_limit+1)]
+        priority_regs = [StudentRegistration.valid_objects().filter(user__id__in=in_lottery, section__parent_class__parent_program=self.program, relationship__name='Priority/%s'%i).values_list('user__id', 'section__id').distinct() for i in range(self.real_priority_limit+1)]
         if self.grade_range_exceptions:
-            priority_regs.append(StudentRegistration.valid_objects().filter(section__parent_class__parent_program=self.program, relationship__name='GradeRangeException').values_list('user__id', 'section__id').distinct())
+            priority_regs.append(StudentRegistration.valid_objects().filter(user__id__in=in_lottery, section__parent_class__parent_program=self.program, relationship__name='GradeRangeException').values_list('user__id', 'section__id').distinct())
         for i in range(1, self.effective_priority_limit+1):
             self.put_prefs_in_array(priority_regs[i], self.priority[i])
         if self.options['use_student_apps']:
@@ -324,7 +370,8 @@ class LotteryAssignmentController(object):
         #   Populate student grades; grade will be assumed to be 0 if not entered on profile
         self.student_grades = numpy.zeros((self.num_students,))
         gradyear_pairs = numpy.array(RegistrationProfile.objects.filter(user__id__in=list(self.student_ids), most_recent_profile=True, student_info__graduation_year__isnull=False).values_list('user__id', 'student_info__graduation_year'), dtype=numpy.uint32)
-        self.student_grades[self.student_indices[gradyear_pairs[:, 0]]] = 12 + ESPUser.program_schoolyear(self.program) - gradyear_pairs[:, 1]
+        if gradyear_pairs.size:
+            self.student_grades[self.student_indices[gradyear_pairs[:, 0]]] = 12 + ESPUser.program_schoolyear(self.program) - gradyear_pairs[:, 1]
 
         #   Find section capacities (TODO: convert to single query)
         for sec in self.sections:
@@ -959,6 +1006,19 @@ class LotteryAssignmentController(object):
         self.student_sections = numpy.loadtxt(BytesIO(data_parts[0]), ndmin=2)
         self.student_ids = numpy.loadtxt(BytesIO(data_parts[1]), ndmin=1)
         self.section_ids = numpy.loadtxt(BytesIO(data_parts[2]), ndmin=1)
+        # Assignments generated before the student lottery ran may include students it didn't select; refuse them
+        # rather than save something other than what the admin reviewed. Only selection counts here, not whether
+        # a student still has preferences
+        if Tag.getBooleanTag('student_lottery_run', self.program):
+            winners = self.student_lottery_winners({int(i) for i in self.student_ids})
+            assigned = {int(i) for i in self.student_ids[self.student_sections.any(axis=1)]}
+            if assigned - winners:
+                raise LotteryException("These schedules give classes to students the student lottery didn't select, "
+                                       "so they weren't saved. Generate the student schedules again.")
+            # Drop the students it didn't select who have no classes too, so they don't go on the program's mailing list
+            keep = numpy.array([int(i) in winners for i in self.student_ids], dtype=bool)
+            self.student_sections = self.student_sections[keep]
+            self.student_ids = self.student_ids[keep]
 
     def clear_mailman_list(self, list_name):
         contents = list_contents(list_name)
@@ -968,15 +1028,19 @@ class LotteryAssignmentController(object):
     def update_mailman_lists(self, delete=True):
         if hasattr(settings, 'USE_MAILMAN') and settings.USE_MAILMAN:
             program_list = f"{self.program.program_type}_{self.program.program_instance}-students"
+            # The sections in the assignments being saved, which may have been imported rather than computed here.
+            # A class's list covers all its sections, so gather every list's students before changing any list.
+            members = {}
+            for i in range(len(self.section_ids)):
+                section = ClassSection.objects.get(id=self.section_ids[i])
+                list_names = [f"{section.emailcode()}-students", f"{section.parent_class.emailcode()}-students"]
+                student_ids = self.student_ids[numpy.nonzero(self.student_sections[:, i])]
+                for list_name in list_names:
+                    members.setdefault(list_name, set()).update(student_ids.tolist())
             self.clear_mailman_list(program_list)
             # Add all registered students into the program mailing list, even
             # if they didn't get enrolled into any classes.
             add_list_members(program_list, ESPUser.objects.filter(id__in=list(self.student_ids)).distinct())
-            for i in range(self.num_sections):
-                section = ClassSection.objects.get(id=self.section_ids[i])
-                list_names = [f"{section.emailcode()}-students", f"{section.parent_class.emailcode()}-students"]
-                student_ids = self.student_ids[numpy.nonzero(self.student_sections[:, i])]
-                students = ESPUser.objects.filter(id__in=student_ids).distinct()
-                for list_name in list_names:
-                    self.clear_mailman_list(list_name)
-                    add_list_members(list_name, students)
+            for list_name, student_ids in members.items():
+                self.clear_mailman_list(list_name)
+                add_list_members(list_name, ESPUser.objects.filter(id__in=student_ids).distinct())

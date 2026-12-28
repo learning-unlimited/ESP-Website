@@ -775,6 +775,12 @@ modules.  Click the "Generate Student Schedules" button to run the lottery,
 examine the statistics, and then click "Save Schedules to Website".  This
 clobbers any existing student registrations, so use with care.
 
+If the program has run a student lottery (phase zero), only the students it
+selected take part in the class lottery: the preferences of students who
+weren't selected, or didn't enter, are left out. Schedules generated before
+the student lottery was run can't be saved if they give classes to students it
+didn't select; generate them again.
+
 Onsite modules
 ==============
 
