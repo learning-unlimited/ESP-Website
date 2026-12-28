@@ -228,7 +228,7 @@ Bug Fixes
 - In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
 - While the class lottery holds a student, the registration checklist no longer shows the steps after it (such as "Sign up for Classes") as done, or counts them in its progress bar. Submitting class lottery preferences counted as signing up for classes, so students waiting on the class lottery saw a tick there and "4 of 4 registration requirements done".
 - The registration checklist no longer lists "Confirm Registration" as opening before "Sign up for Classes" when the class lottery closes before class registration opens.
-- Saving the class lottery's results again now also updates pages for students who lost a class and got nothing in its place. They could still be shown as enrolled in it.
+- Saving the class lottery's results again now also updates pages for students who lost a class and got nothing in its place. They could still be shown as enrolled in it. Students who load a page while results are being saved also no longer keep seeing their old classes, or none, afterwards.
 - The page shown after submitting class lottery preferences no longer says that the step must be completed to proceed.
 - Students who entered the student lottery alone are no longer told that "your group was not selected". That page also no longer causes a JavaScript error when students can't change groups.
 - On the class lottery's starring and ranking pages, the save button no longer covers the heading, and the box holding them no longer runs past the edge of the page in some themes.

@@ -7,6 +7,7 @@ Tests for the lottery gates in the required-module flow: the student lottery
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
+import numpy
 from django.contrib.auth.models import Group
 from django.db.models import Q, QuerySet
 
@@ -293,6 +294,29 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         lottery.program = self.program
         lottery.clear_saved_assignments()
         self.assertContains(self.client.get(self.studentreg), "You aren't enrolled in any classes yet.")
+
+    def test_classes_cached_while_results_are_saved_are_cleared_on_commit(self):
+        """Until the save commits, other requests still read, and can cache, the old enrollments."""
+        lost, won = self.program.sections()[:2]
+        StudentRegistration.objects.create(user=self.student, section=lost,
+                                           relationship=RegistrationType.objects.get(name='Enrolled'))
+        lottery = LotteryAssignmentController.__new__(LotteryAssignmentController)
+        lottery.program = self.program
+        lottery.options = {'stats_display': False}
+        lottery.student_ids = numpy.array([self.students[1].id])
+        lottery.section_ids = numpy.array([won.id])
+        lottery.student_sections = numpy.array([[True]])
+        with self.captureOnCommitCallbacks() as callbacks:
+            lottery.save_assignments(try_mailman=False)
+        cached = ESPUser.getEnrolledSectionsFromProgram
+        cached.set([self.student, self.program], [lost])
+        cached.set([self.students[1], self.program], [])
+        self.assertEqual(self.student.getEnrolledSectionsFromProgram(self.program), [lost])
+        self.assertEqual(self.students[1].getEnrolledSectionsFromProgram(self.program), [])
+        for callback in callbacks:
+            callback()
+        self.assertEqual(self.student.getEnrolledSectionsFromProgram(self.program), [])
+        self.assertEqual(self.students[1].getEnrolledSectionsFromProgram(self.program), [won])
 
     def test_clearing_class_lottery_results_includes_ones_saved_just_before(self):
         """Such as by another run that finishes between this one's queries."""

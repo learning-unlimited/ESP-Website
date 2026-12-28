@@ -965,6 +965,7 @@ class LotteryAssignmentController(object):
             # Trigger any relevant caches
             for sr in srs:
                 sr.save()
+            self._clear_caches_on_commit(srs)
             if self.options['stats_display']:
                 logger.info("StudentRegistration enrollments all created to start at %s", self.now)
                 logger.info('Created %d registrations', student_ids.shape[0])
@@ -985,8 +986,18 @@ class LotteryAssignmentController(object):
             now = datetime.now()
             old_registrations.filter(StudentRegistration.is_valid_qobject(now)).update(end_date=now)
             # update() doesn't send the signals that clear cached enrollments
-            for reg in old_registrations.filter(end_date=now).select_related('user', 'section'):
+            expired = list(old_registrations.filter(end_date=now).select_related('user', 'section'))
+            for reg in expired:
                 post_save.send(sender=StudentRegistration, instance=reg)
+            self._clear_caches_on_commit(expired)
+
+    def _clear_caches_on_commit(self, registrations):
+        """ Clear these registrations' caches again on commit: until then, other requests can cache the old enrollments. """
+
+        def clear_caches():
+            for reg in registrations:
+                post_save.send(sender=StudentRegistration, instance=reg)
+        transaction.on_commit(clear_caches)
 
     def export_assignments(self):
         def export_array(arr):
