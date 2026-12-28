@@ -10,6 +10,7 @@ from unittest.mock import patch
 import numpy
 from django.contrib.auth.models import Group
 from django.db.models import Q, QuerySet
+from django.db.models.signals import post_save
 
 from esp.program.controllers.lottery import LotteryAssignmentController
 from esp.program.models import PhaseZeroRecord, Program, RegistrationType, StudentRegistration
@@ -295,7 +296,7 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         lottery.clear_saved_assignments()
         self.assertContains(self.client.get(self.studentreg), "You aren't enrolled in any classes yet.")
 
-    def test_classes_cached_while_results_are_saved_are_cleared_on_commit(self):
+    def _save_results_and_cache_old_enrollments(self):
         """Until the save commits, other requests still read, and can cache, the old enrollments."""
         lost, won = self.program.sections()[:2]
         StudentRegistration.objects.create(user=self.student, section=lost,
@@ -313,10 +314,31 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         cached.set([self.students[1], self.program], [])
         self.assertEqual(self.student.getEnrolledSectionsFromProgram(self.program), [lost])
         self.assertEqual(self.students[1].getEnrolledSectionsFromProgram(self.program), [])
-        for callback in callbacks:
-            callback()
+        return callbacks, won
+
+    def _assert_enrollments_are_current(self, won):
         self.assertEqual(self.student.getEnrolledSectionsFromProgram(self.program), [])
         self.assertEqual(self.students[1].getEnrolledSectionsFromProgram(self.program), [won])
+
+    def test_classes_cached_while_results_are_saved_are_cleared_on_commit(self):
+        callbacks, won = self._save_results_and_cache_old_enrollments()
+        for callback in callbacks:
+            callback()
+        self._assert_enrollments_are_current(won)
+
+    def test_a_cache_failure_after_results_are_saved_doesnt_stop_the_rest(self):
+        callbacks, won = self._save_results_and_cache_old_enrollments()
+
+        def fail(**kwargs):
+            raise ConnectionError('cache is down')
+
+        post_save.connect(fail, sender=StudentRegistration)
+        self.addCleanup(post_save.disconnect, fail, sender=StudentRegistration)
+        with self.assertLogs('django.dispatch', 'ERROR') as logs:
+            for callback in callbacks:
+                callback()
+        self.assertEqual(len(logs.records), 2)
+        self._assert_enrollments_are_current(won)
 
     def test_clearing_class_lottery_results_includes_ones_saved_just_before(self):
         """Such as by another run that finishes between this one's queries."""

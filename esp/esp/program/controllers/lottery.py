@@ -996,7 +996,8 @@ class LotteryAssignmentController(object):
 
         def clear_caches():
             for reg in registrations:
-                post_save.send(sender=StudentRegistration, instance=reg)
+                # The results are already saved, so a failure is only logged
+                post_save.send_robust(sender=StudentRegistration, instance=reg)
         transaction.on_commit(clear_caches)
 
     def export_assignments(self):
