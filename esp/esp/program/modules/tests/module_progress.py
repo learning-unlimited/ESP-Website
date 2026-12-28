@@ -637,10 +637,11 @@ class ClosedStepsTest(ProgramFrameworkTest):
         self.program.getModules()
         self._sign_up_for_class()
         self._open_only('Student/All')
-        self.assertIsNone(self._pmo('StudentRegTwoPhase').start_date)
+        lottery = next(m for m in self.program.getModules(tl='learn') if m.module.handler == 'StudentRegTwoPhase')
+        self.assertIsNone(lottery.start_date)
         # Its only deadline was still to open when the state was read, but isn't any more
         with mock.patch.object(StudentRegTwoPhase, '_lottery_state', return_value='upcoming'):
-            self.assertIsNone(self._pmo('StudentRegTwoPhase').opens_at(self.student))
+            self.assertIsNone(lottery.opens_at(self.student))
             self._pay_by_card()
 
     def test_steps_whose_window_has_ended_dont_count_for_administrators(self):
