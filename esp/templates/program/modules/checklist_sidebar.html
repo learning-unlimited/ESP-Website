@@ -55,6 +55,8 @@ reg-layout.css keeps it open (and hides the toggle) everywhere else.
         {% endwith %}
         {% elif progress.next_record %}
         Next: {{ progress.next_record.full_event }}
+        {% elif progress.missed %}
+        The required steps that haven't closed are done. Closed before you did them: {% for step in progress.missed %}{{ step.get_link_title }}{% if not forloop.last %}, {% endif %}{% endfor %}.
         {% else %}
         All registration requirements are done.
         {% endif %}
