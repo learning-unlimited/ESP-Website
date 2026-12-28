@@ -127,14 +127,17 @@ def get_checklist_progress(checklist, include_steps=True):
     other registration requirements (records).  Returns ``done``, ``total``,
     ``percent``, and the first unfinished item as ``next_step`` (a module) or
     ``next_record`` (a record dict).  If students can do the steps in any
-    order, that's an open step if there is one.
+    order, that's an open step if there is one.  ``missed`` lists the required
+    steps that closed before they were done, which no longer count.
     """
-    steps = []
+    steps, missed = [], []
     if include_steps:
         # A step after a lottery still holding the user isn't done yet, whatever it records (two-phase
         # class preferences count as signing up for classes, for instance)
         steps = [(m, m.isCompleted() and not m.after_gate) for m in checklist['modules']
                  if m.isStep() and m.isRequired() and _counts_toward_progress(m)]
+        missed = [m for m in checklist['modules'] if m.isStep() and m.isRequired()
+                  and not m.hide_in_checklist and not _counts_toward_progress(m)]
     records = checklist.get('records') or []
 
     done = sum(1 for m, completed in steps if completed) + sum(1 for r in records if r['isCompleted'])
@@ -150,6 +153,7 @@ def get_checklist_progress(checklist, include_steps=True):
         'percent': round(100 * done / total) if total else 100,
         'next_step': next_step,
         'next_record': next_record,
+        'missed': missed,
     }
 
 

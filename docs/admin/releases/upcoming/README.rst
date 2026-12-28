@@ -231,6 +231,7 @@ Bug Fixes
 - In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
 - While the class lottery holds a student, the registration checklist no longer shows the steps after it (such as "Sign up for Classes") as done, or counts them in its progress bar. Submitting class lottery preferences counted as signing up for classes, so students waiting on the class lottery saw a tick there and "4 of 4 registration requirements done".
 - The student registration checklist now shows steps whose deadline isn't open (such as "Financial Aid Application" or "Credit Card Payment") as "(closed)", or with the date they open. They used to stay links, which led to a page saying that student registration was closed.
+- When a required step closes before a user does it, the registration checklist now names that step once the others are done, instead of saying "All registration requirements are done."
 - A lunch period no longer counts as signing up for a class. Students with only a lunch period saw a tick beside "Sign up for Classes", and could confirm their registration without any classes even if that step was required.
 - Closing a class lottery deadline before it opens now closes the class lottery for those students. The checklist used to keep saying that it would open on the original date.
 - Students who have confirmed their registration can still view their receipt if they later have a required step left to do, such as after dropping all of their classes.

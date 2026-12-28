@@ -43,6 +43,7 @@ from esp.accounting.controllers import IndividualAccountingController
 from esp.program.models import ClassCategories, Program, ProgramModule, StudentRegistration
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context, get_checklist_progress, get_module_page_checklist_context
+from esp.program.modules.handlers.studentcustomformmodule import StudentCustomFormModule
 from esp.program.templatetags.modules import registration_checklist
 from esp.program.tests import ProgramFrameworkTest
 from esp.themes.controllers import ThemeController
@@ -640,6 +641,25 @@ class ClosedStepsTest(ProgramFrameworkTest):
         progress = get_checklist_progress(self._checklist(self.admins[0]))
         self.assertEqual(progress['total'], 1)
         self.assertEqual(progress['next_step'].module.handler, 'StudentCustomFormModule')
+
+    def test_the_checklist_names_required_steps_that_ended_before_they_were_done(self):
+        self._require('StudentClassRegModule', 'StudentCustomFormModule')
+        classreg = self._pmo('StudentClassRegModule')
+        classreg.end_date = datetime(2000, 1, 1)
+        classreg.save()
+        url = '/learn/%s/studentreg' % self.program.url
+        missed = 'Closed before you did them: Sign up for Classes.'
+        all_done = 'All registration requirements are done.'
+        StudentRegistration.objects.filter(user=self.student).delete()
+        self.assertNotContains(self.client.get(url), missed)
+        with mock.patch.object(StudentCustomFormModule, 'isCompleted', return_value=True):
+            response = self.client.get(url)
+            self.assertContains(response, missed)
+            self.assertNotContains(response, all_done)
+            self.program.sections()[0].preregister_student(self.student, overridefull=True)
+            response = self.client.get(url)
+            self.assertNotContains(response, missed)
+            self.assertContains(response, all_done)
 
     def test_a_lunch_period_doesnt_count_as_signing_up_for_classes(self):
         self._require('StudentClassRegModule')

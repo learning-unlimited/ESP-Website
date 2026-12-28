@@ -59,6 +59,8 @@ reg-layout.css keeps it open (and hides the toggle) everywhere else.
         {% with step=checklist.still_to_open.0 %}
         {{ step.get_link_title }} opens{% if step.opens_on %} on {{ step.opens_on|date:"F j" }}{% else %} later{% endif %}.
         {% endwith %}
+        {% elif progress.missed %}
+        The required steps that haven't closed are done. Closed before you did them: {% for step in progress.missed %}{{ step.get_link_title }}{% if not forloop.last %}, {% endif %}{% endfor %}.
         {% else %}
         All registration requirements are done.
         {% endif %}
