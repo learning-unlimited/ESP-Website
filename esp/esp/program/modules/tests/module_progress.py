@@ -39,7 +39,7 @@ from django.contrib.auth.models import Group
 from django.template import Context
 from django.test import RequestFactory, SimpleTestCase
 
-from esp.program.models import ClassCategories, ProgramModule, StudentRegistration
+from esp.program.models import ClassCategories, Program, ProgramModule, StudentRegistration
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context, get_checklist_progress, get_module_page_checklist_context
 from esp.program.templatetags.modules import registration_checklist
@@ -543,6 +543,19 @@ class ClosedStepsTest(ProgramFrameworkTest):
         self.assertNotContains(self.client.get(mainpage), 'disabled="disabled"')
         self.assertEqual(self.client.get(confirm).status_code, 200)
         self.assertEqual(Record.objects.filter(user=self.student, event__name='reg_confirmed').count(), 1)
+        with mock.patch.object(Program, 'user_can_join', return_value=False):
+            self.assertEqual(self.client.get(confirm).status_code, 200)
+
+    def test_steps_whose_window_has_ended_dont_count_for_administrators(self):
+        """Administrators' lists of open modules include the closed ones."""
+        self._require('FinancialAidAppModule', 'StudentCustomFormModule')
+        finaid = self._pmo('FinancialAidAppModule')
+        finaid.seq = -1
+        finaid.end_date = datetime(2000, 1, 1)
+        finaid.save()
+        progress = get_checklist_progress(self._checklist(self.admins[0]))
+        self.assertEqual(progress['total'], 1)
+        self.assertEqual(progress['next_step'].module.handler, 'StudentCustomFormModule')
 
     def test_a_lunch_period_doesnt_count_as_signing_up_for_classes(self):
         self._require('StudentClassRegModule')

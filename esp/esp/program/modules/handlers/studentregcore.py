@@ -203,7 +203,7 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
 
         context['owe_money'] = ( context['balance'] != Decimal("0.0") )
 
-        if not prog.user_can_join(user):
+        if new_reg and not prog.user_can_join(user):
             raise ESPError("This program has filled!  It can't accept any more students.  Please try again next session.", log=False)
 
         modules = prog.getModules(user, tl)

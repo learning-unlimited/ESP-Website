@@ -41,6 +41,7 @@ def get_checklist_context(user, prog, tl, modules=None, onsite=False):
         m.opens_on = m.opens_at(user) if m.schedule_state == 'upcoming' else None
         m.after_gate = None
         m.hide_in_checklist = False
+        m.closed_by_deadline = False
 
     checklist = {
         'modules': modules,
@@ -63,6 +64,7 @@ def get_checklist_context(user, prog, tl, modules=None, onsite=False):
             # Deadlines may open only for the students a lottery selects, so leave the steps after it
             if m.isStep() and m.schedule_state == 'open' and not m.after_gate:
                 m.schedule_state, m.opens_on = m.main_view_deadline_state(user)
+                m.closed_by_deadline = m.schedule_state == 'closed'
     checklist['still_to_open'] = required_steps_still_to_open(user, modules, onsite) if tl == 'learn' else []
     for m in checklist['still_to_open']:
         m.opens_on = m.opens_on or m.next_deadline(user)
@@ -156,7 +158,7 @@ def _counts_toward_progress(module):
     without them."""
     if module.hide_in_checklist:
         return False
-    if module.schedule_state != 'closed' or not module.checklist_only:
+    if module.schedule_state != 'closed' or module.closed_by_deadline:
         return True
     return module.gate_lifts == 'completed' or module.isCompleted()
 
