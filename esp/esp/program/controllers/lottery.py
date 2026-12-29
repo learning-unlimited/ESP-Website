@@ -53,6 +53,7 @@ from esp.tagdict.models import Tag
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Min, Q
+from django.db.models.signals import post_save
 import os
 import operator
 import zlib
@@ -964,6 +965,7 @@ class LotteryAssignmentController(object):
             # Trigger any relevant caches
             for sr in srs:
                 sr.save()
+            self._clear_caches_on_commit(srs)
             if self.options['stats_display']:
                 logger.info("StudentRegistration enrollments all created to start at %s", self.now)
                 logger.info('Created %d registrations', student_ids.shape[0])
@@ -981,7 +983,22 @@ class LotteryAssignmentController(object):
         if delete:
             old_registrations.delete()
         else:
-            old_registrations.filter(StudentRegistration.is_valid_qobject()).update(end_date=datetime.now())
+            now = datetime.now()
+            old_registrations.filter(StudentRegistration.is_valid_qobject(now)).update(end_date=now)
+            # update() doesn't send the signals that clear cached enrollments
+            expired = list(old_registrations.filter(end_date=now).select_related('user', 'section'))
+            for reg in expired:
+                post_save.send(sender=StudentRegistration, instance=reg)
+            self._clear_caches_on_commit(expired)
+
+    def _clear_caches_on_commit(self, registrations):
+        """ Clear these registrations' caches again on commit: until then, other requests can cache the old enrollments. """
+
+        def clear_caches():
+            for reg in registrations:
+                # The results are already saved, so a failure is only logged
+                post_save.send_robust(sender=StudentRegistration, instance=reg)
+        transaction.on_commit(clear_caches)
 
     def export_assignments(self):
         def export_array(arr):
