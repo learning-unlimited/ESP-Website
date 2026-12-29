@@ -454,7 +454,7 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         self.assertNotContains(response, 'registration is no longer open')
         self.assertNotContains(response, 'Your space in a class is saved immediately')
 
-    def test_students_with_only_preferences_can_confirm_before_the_class_registration_deadline_opens(self):
+    def test_students_with_only_preferences_cant_confirm_before_the_class_registration_deadline_opens(self):
         self._select_student()
         self._close(self.twophase)
         classreg = self._module('StudentClassRegModule')
@@ -467,8 +467,8 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
                                       program=self.program, start_date=start)
         self._register('Priority/1')
         response = self.client.get('/learn/%s/confirmreg' % self.program.getUrlBase())
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(Record.objects.filter(user=self.student, program=self.program, event__name='reg_confirmed').exists())
+        self.assertContains(response, 'Still to open: Sign up for Classes', status_code=500)
+        self.assertFalse(Record.objects.filter(user=self.student, program=self.program, event__name='reg_confirmed').exists())
 
     def test_confirming_isnt_listed_as_opening_before_class_registration(self):
         self._select_student()

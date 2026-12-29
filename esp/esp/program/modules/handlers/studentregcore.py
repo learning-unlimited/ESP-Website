@@ -33,7 +33,7 @@ Learning Unlimited, Inc.
 """
 from argcache            import cache_function
 from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, CoreModule, main_call, aux_call, _checkDeadline_helper, meets_cap
-from esp.program.modules.checklist import get_checklist_context
+from esp.program.modules.checklist import get_checklist_context, required_steps_still_to_open
 from esp.program.controllers.confirmation import ConfirmationEmailController
 from esp.program.controllers.studentclassregmodule import RegistrationTypeController as RTC
 from esp.tagdict.models import Tag
@@ -217,6 +217,10 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
 
         # Students who have already confirmed can still view their receipt
         if new_reg:
+            still_to_open = required_steps_still_to_open(user, prog.getModules(tl=tl), getattr(user, 'onsite_local', False))
+            if still_to_open:
+                raise ESPError("You can't confirm your registration until all of the required steps have opened. Still to open: %s." %
+                               ', '.join(m.get_link_title() for m in still_to_open), log=False)
             if completedAll:
                 rt = RecordType.objects.get(name="reg_confirmed")
                 rec = Record.objects.create(user=user, event=rt,

@@ -204,17 +204,54 @@ class ProgramModuleObj(ExpirableModel):
                 self._main_view = None
         return self._main_view
 
-    def main_view_deadline_state(self, user):
-        """Whether the deadlines that the module's main view checks (see meets_deadline) let the user open it:
-        'open', 'upcoming' or 'closed', and when it opens if it's upcoming."""
+    def _main_view_deadlines(self):
+        """The names of the deadlines that the module's main view checks (see meets_deadline)."""
         view = getattr(self, self.main_view) if self.main_view else None
         while view is not None and not hasattr(view, 'deadline_extensions'):
             view = getattr(view, 'method', None)
         if view is None:
-            return 'open', None
+            return []
         prefix = {'learn': 'Student', 'teach': 'Teacher', 'volunteer': 'Volunteer'}[self.module.module_type]
-        names = [prefix + extension for extension in view.deadline_extensions]
-        if any(_deadline_open(user, name, self.program) for name in names):
+        return [prefix + extension for extension in view.deadline_extensions]
+
+    def _own_deadlines(self):
+        """The deadlines that its main view checks or, for modules without any (such as class registration, which is
+        on the registration main page), the ones it is scheduled with."""
+        return self._main_view_deadlines() or self.permission_types
+
+    def next_deadline(self, user):
+        """When the module's own deadlines open for the user, if they're closed now but one will."""
+        return self._deadline_state(user, self._own_deadlines())[1]
+
+    def still_to_open(self, user, onsite=False):
+        """Whether the module hasn't opened for the user yet: its window is still to start, or its own deadlines are
+        and none has been open for them before. Deadlines don't hold 'onsite' students."""
+        if self.has_ended(user):
+            return False
+        if not self.is_valid():
+            return True
+        # Some modules' is_open() also depends on their deadlines (see StudentRegTwoPhase)
+        if onsite or (self.is_open(user) and not self.next_deadline(user)):
+            return False
+        return not self._deadlines_opened_before(user)
+
+    def _deadlines_opened_before(self, user):
+        """Whether the module's own deadlines were open for the user at some point, but have closed since."""
+        for name in self._own_deadlines():
+            ends = Permission.q_permissions_on_program(
+                Q(user=user) | Q(user=None), name, self.program, is_valid=False,
+            ).filter(end_date__lt=datetime.now()).values_list('end_date', flat=True).distinct()
+            if any(_deadline_open(user, name, self.program, when=end) for end in ends):
+                return True
+        return False
+
+    def main_view_deadline_state(self, user):
+        """Whether the deadlines that the module's main view checks (see meets_deadline) let the user open it:
+        'open', 'upcoming' or 'closed', and when it opens if it's upcoming."""
+        return self._deadline_state(user, self._main_view_deadlines())
+
+    def _deadline_state(self, user, names):
+        if not names or any(_deadline_open(user, name, self.program) for name in names):
             return 'open', None
         opens = []
         for name in names:
