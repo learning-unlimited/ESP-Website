@@ -297,14 +297,13 @@ function ModeratorDirectory(el, moderators) {
      */
     this.assignModerator = function (section) {
         var override = this.matrix.sectionInfoPanel.override;
-        var moderator = this.selectedModerator;
         this.matrix.sections.apiClient.assign_moderator(
             section.id,
-            moderator.id,
+            this.selectedModerator.id,
             override,
             function () {
-                // If successful, update moderator info
-                this.assignModeratorLocal(section, moderator);
+                // If successful, update moderator info, including any later change by another admin
+                this.matrix.scheduler.changelogFetcher.getChanges();
             }.bind(this),
             function (msg) {
                 // If unsuccessful, report the error message
@@ -317,7 +316,7 @@ function ModeratorDirectory(el, moderators) {
         this.matrix.sectionInfoPanel.override = false;
     };
 
-    this.assignModeratorLocal = function (section, moderator = this.selectedModerator) {
+    this.assignModeratorLocal = function (section, moderator) {
         if (this.selectedModerator === moderator) {
             this.unselectModerator();
         }
@@ -337,13 +336,12 @@ function ModeratorDirectory(el, moderators) {
      * @param section: A section object
      */
     this.unassignModerator = function (section) {
-        var moderator = this.selectedModerator;
         this.matrix.sections.apiClient.unassign_moderator(
             section.id,
-            moderator.id,
+            this.selectedModerator.id,
             function () {
-                // If successful, update moderator info
-                this.unassignModeratorLocal(section, moderator);
+                // If successful, update moderator info, including any later change by another admin
+                this.matrix.scheduler.changelogFetcher.getChanges();
             }.bind(this),
             function (msg) {
                 // If unsuccessful, report the error message
@@ -355,7 +353,7 @@ function ModeratorDirectory(el, moderators) {
         this.matrix.sectionInfoPanel.override = false;
     };
 
-    this.unassignModeratorLocal = function (section, moderator = this.selectedModerator) {
+    this.unassignModeratorLocal = function (section, moderator) {
         if (this.selectedModerator === moderator) {
             this.unselectModerator();
         }
