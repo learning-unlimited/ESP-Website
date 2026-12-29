@@ -626,6 +626,8 @@ class StudentRegTwoPhase(ProgramModuleObj):
             event=rt,
             program=prog,
         )
+        # The step is done now, so don't show the "required" banner set before this ran
+        request.mod_required = False
 
         # Send confirmation email
         self.send_confirmation_email(request.user, schedule, starred_classes)

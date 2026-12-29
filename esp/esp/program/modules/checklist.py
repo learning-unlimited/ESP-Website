@@ -14,10 +14,11 @@ def get_checklist_context(user, prog, tl, modules=None, onsite=False):
     The modules are listed in the order users meet them: when registration
     forces required modules, those come first; otherwise by seq.  Modules
     outside their schedule window are listed too, with ``checklist_only``
-    set so the main pages don't render them; each module gets a
-    ``schedule_state`` of 'open', 'upcoming' or 'closed', which for students
-    also depends on the deadline that the module's page checks, unless
-    ``onsite``: deadlines don't hold students whom onsite staff are registering.
+    set so the main pages don't render them (except those also marked
+    ``view_only``); each module gets a ``schedule_state`` of 'open',
+    'upcoming' or 'closed', which for students also depends on the deadline
+    that the module's page checks, unless ``onsite``: deadlines don't hold
+    students whom onsite staff are registering.
     Students can confirm once ``completedAll``: the required steps that are
     open are done (``open_steps_done``), and none are ``still_to_open``.
     """
@@ -71,6 +72,8 @@ def get_checklist_context(user, prog, tl, modules=None, onsite=False):
             m.schedule_state = 'upcoming'
         m.opens_on = m.opens_on or m.next_deadline(user)
     checklist['completedAll'] = checklist['open_steps_done'] and not checklist['still_to_open']
+    for m in modules:
+        m.view_only = m.checklist_only and m.view_only_outside_window and not m.hide_in_checklist
     return checklist
 
 
@@ -106,6 +109,13 @@ def _add_gates(checklist, user):
             m.opens_on = max(m.opens_on or gate.end_date, gate.end_date)
         if m.gate_lifts and statuses.get(m.id, 'passed') != 'passed':
             gate = m
+    # Class registration's deadline can open after the gate closes.  Confirming comes last, so don't list
+    # it as opening before class registration.
+    signup = next((m for m in checklist['modules'] if m.module.handler == 'StudentClassRegModule'), None)
+    signup_opens = signup and max(filter(None, [signup.opens_on, signup.opens_later(user)]), default=None)
+    for m in checklist['modules']:
+        if m.module.handler in ('StudentClassRegModule', 'StudentRegConfirm') and m.after_gate and signup_opens:
+            m.opens_on = max(m.opens_on or signup_opens, signup_opens)
     if checklist['gate_status'] == 'refused':
         for m in checklist['modules']:
             m.hide_in_checklist = m.after_gate is not None

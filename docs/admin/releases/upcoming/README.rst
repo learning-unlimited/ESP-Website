@@ -234,6 +234,12 @@ Bug Fixes
 - The student registration checklist now shows steps whose deadline isn't open (such as "Financial Aid Application" or "Credit Card Payment") as "(closed)", or with the date they open. They used to stay links, which led to a page saying that student registration was closed.
 - A lunch period no longer counts as signing up for a class. Students with only a lunch period saw a tick beside "Sign up for Classes", and could confirm their registration without any classes even if that step was required.
 - Students who have confirmed their registration can still view their receipt if they later have a required step left to do, such as after dropping all of their classes.
+- When class registration has an opening date that is still to come, the schedule on the student registration main page now shows that date. It used to say "Student registration is no longer open", for instance to students looking at their class lottery results.
+- The default text above that schedule, which links to the catalog and tells students to click "Confirm", is now left out until that date, and after the "Sign up for Classes" module's end date. Text you have written there still shows.
+- When registration is closed, the note above that schedule now names the button that shows students their receipt or confirms their registration, and only if the button is on the page. It used to call it "Save".
+- Saving the class lottery's results again now also updates pages for students who lost a class and got nothing in its place. They could still be shown as enrolled in it.
+- Students who entered the student lottery alone are no longer told that "your group was not selected". That page also no longer causes a JavaScript error when students can't change groups.
+- On the class lottery's starring and ranking pages, the save button no longer covers the heading.
 - The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing.
 - Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL.
 - The comm panel now warns you when embedded (pasted) images are removed from an email.

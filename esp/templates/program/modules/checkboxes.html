@@ -19,7 +19,7 @@ the user are never shown as done.
 {% endifchanged %}{% endif %}
 <tr{% if module.after_gate or module.schedule_state != 'open' %} class="reg-step-unavailable"{% endif %}>
 <td>{% if lock_links or module.schedule_state != 'open' %}
-{{ module.get_link_title }}{% if module.schedule_state == 'closed' %} <i>(closed)</i>{% endif %}
+{{ module.get_link_title }}{% if module.schedule_state == 'closed' %} <i>(closed)</i>{% elif module.schedule_state == 'upcoming' and module.isCompleted and module.opens_on and not module.after_gate %} <i>(opens {{ module.opens_on|date:"M j" }})</i>{% endif %}
 {% elif module.useTemplate %}
 {% if is_module_page %}
 <a href="{{ mainpage_url }}" title="{{ module.module.link_title }}">{{ module.module.link_title }}</a>
