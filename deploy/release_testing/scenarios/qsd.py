@@ -56,8 +56,9 @@ def inline(run):
         page = run.page
         run.goto(f'/{URL}.html')
         run.shot('The page as an admin, with its "editable text" bar')
-        page.locator('.qsd_header').first.click()
-        editor = page.locator('.qsd_bits:has(.jodit_container)').first
+        # A theme can have other editable text above the page's own
+        page.locator(f'.qsd_header[data-qsd-url="{URL}"]').click()
+        editor = page.locator(f'.qsd_bits[data-qsd-url="{URL}"]:has(.jodit_container)')
         editor.locator('.jodit_container').wait_for()
         type_into_editor(page, editor, new_text)
         run.shot('Editing the text inline', full_page=False)

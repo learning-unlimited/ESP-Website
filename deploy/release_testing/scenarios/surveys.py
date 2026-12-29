@@ -7,6 +7,7 @@ from collections import Counter
 
 from scenarios import cleanup, scenario
 from scenarios.program_management import PROG, class_by_code, program, submit
+from scenarios.support import new_rows_removed
 
 SPARK = 'SparkDev/2026'
 TEACHER_SURVEY = 'Release check teacher survey'
@@ -226,9 +227,19 @@ def create_teacher_survey(run):
 
 @scenario('Surveys > Teacher can fill out the survey', themed=True)
 def teacher_fill(run):
-    from esp.survey.models import Answer
+    from esp.survey.models import Question, QuestionType, Survey
     prog = program()
     survey = ensure_survey(run, TEACHER_SURVEY, 'teach', TEACHER_QUESTIONS)
+    with new_rows_removed(Survey):
+        other = Survey.objects.create(name='Release check second teacher survey', category='teach', program=prog)
+        Question.objects.create(survey=other, name='Anything to add?', seq=1,
+                                question_type=QuestionType.objects.get(name='Yes-No Response'))
+        fill_teacher_survey(run, prog, survey, other)
+
+
+def fill_teacher_survey(run, prog, survey, other):
+    """teacher1 fills in both parts of `survey`, then looks at the program's `other` teacher survey."""
+    from esp.survey.models import Answer
     reset_progress('teacher1', prog, 'teacher_survey')
     run.login_as('teacher1')
     run.goto(f'/teach/{PROG}/survey')
@@ -250,7 +261,7 @@ def teacher_fill(run):
               answers.count() == len([q for q in TEACHER_QUESTIONS if not q[3]]),
               [(a.question.name, a.answer) for a in answers])
     run.shot('The list after both parts')
-    run.goto(f'/teach/{PROG}/survey?survey_id={release_survey("Dev Teacher Survey - Splash Dev").id}')
+    run.goto(f'/teach/{PROG}/survey?survey_id={other.id}')
     if 'Completed' in run.page.locator('#program_form').inner_text():
         run.shot("The program's other teacher survey, which teacher1 has not filled in")
         run.note('The other teacher survey for this program also shows its general part as Completed: '
@@ -312,7 +323,8 @@ def sheet_html(workbook):
 
 
 @scenario('Surveys > Review all survey results', 'Surveys > Review all survey results (PDF format)',
-          'Surveys > Export all survey results (XLS format)', 'Surveys > List the favorite classes')
+          'Surveys > Export all survey results (XLS format)', 'Surveys > List the favorite classes',
+          needs=['student_fill'])
 def review_results(run):
     import openpyxl
     from esp.program.models import ClassSubject
@@ -409,7 +421,7 @@ def run_user_sections(username, prog):
     return sorted(ESPUser.objects.get(username=username).getEnrolledSections(prog), key=lambda s: s.id)
 
 
-@scenario('Surveys > Teacher survey review', themed=True)
+@scenario('Surveys > Teacher survey review', themed=True, needs=['student_fill'])
 def teacher_review(run):
     from esp.survey.models import Answer
     prog = program()

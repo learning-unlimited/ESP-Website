@@ -55,6 +55,16 @@ def current_theme():
     return ThemeController().get_current_theme()
 
 
+@contextmanager
+def on_fruitsalad():
+    """theme_preserved, with the site on fruitsalad, for scenarios that check that theme's own markup."""
+    from esp.themes.controllers import ThemeController
+    with theme_preserved():
+        if current_theme() != 'fruitsalad':
+            ThemeController().load_theme('fruitsalad')
+        yield
+
+
 def template_settings():
     from esp.themes.controllers import ThemeController
     return ThemeController().get_template_settings()
@@ -105,7 +115,8 @@ def theme_changer(run):
         options = run.page.locator('#id_theme option').all_inner_texts()
         run.shot('The theme selector')
         run.check('The selector lists the themes and marks the current one',
-                  f'{start} (current)' in options and {'bigpicture', 'droplets'} <= set(options), options)
+                  f'{start} (current)' in options
+                  and {'bigpicture', 'droplets'} <= {o.removesuffix(' (current)') for o in options}, options)
         fresh_home(run)
         before = stylesheet_marker(run)
         other = 'droplets' if start != 'droplets' else 'bigpicture'
@@ -140,7 +151,7 @@ LINK_TEXT = "Parents' night"
 @scenario('Theme setup (/themes/setup) > Nav structure', 'Theme setup (/themes/setup) > Contact info',
           'Contact info customization (/themes/setup)')
 def theme_setup(run):
-    with theme_preserved():
+    with on_fruitsalad():
         run.login_as('admin')
         page = run.page
         run.goto('/themes/setup')
@@ -202,7 +213,7 @@ def image(path, colour, size, fmt='PNG'):
           'New logos, headers, and favicons are loaded immediately')
 def logos(run):
     from django.conf import settings
-    with theme_preserved(), tempfile.TemporaryDirectory() as tmp:
+    with on_fruitsalad(), tempfile.TemporaryDirectory() as tmp:
         run.login_as('admin')
         page = run.page
         kinds = [('logo', 'images/theme/logo.png', (120, 120), 'PNG', '#logo', 'src'),
@@ -318,7 +329,7 @@ def rgb(hex_colour):
 @scenario('Theme customization (/themes/customize)', 'Button, text, and link color customization',
           'Reset colors for required variables')
 def colours(run):
-    with theme_preserved():
+    with on_fruitsalad():
         run.login_as('admin')
         page = run.page
         run.goto(EDITOR)
@@ -384,7 +395,7 @@ def colours(run):
           "Can't add these more than once", 'Theme customization (/themes/customize) > '
           'Advanced theme customization for fruitsalad/bigpicture')
 def optional_and_advanced(run):
-    with theme_preserved():
+    with on_fruitsalad():
         run.login_as('admin')
         page = run.page
         run.goto(EDITOR)

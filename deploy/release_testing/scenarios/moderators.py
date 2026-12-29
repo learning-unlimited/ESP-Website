@@ -296,15 +296,22 @@ def printables(run):
 
 @scenario('Moderators (must enable TeacherModeratorModule) > Dashboard and big board stats')
 def stats(run):
-    with moderator_on('H4s1') as mod:
+    from esp.program.models import ClassSection, ModeratorRecord
+    with moderator_on('H4s1'):
         run.login_as('admin')
         page = run.page
         run.goto(f'{MANAGE}/dashboard')
         stats = page.locator('#stats_moderators')
-        stats.wait_for()
-        page.wait_for_timeout(1500)
-        text = stats.inner_text()
-        run.check('The dashboard counts the offered and assigned moderators', 'moderator' in text.lower(), text[:300])
+        stats.locator('.module_group_header').click()
+        numbers = stats.locator('.module_group_body > div')
+        numbers.first.wait_for()
+        shown = dict(line.split(' – ') for line in numbers.all_inner_texts())
+        offered = ModeratorRecord.objects.filter(program=program(), will_moderate=True).count()
+        assigned = (ClassSection.objects.filter(parent_class__parent_program=program(), moderators__isnull=False)
+                    .values('moderators').distinct().count())
+        run.check(f'The dashboard counts the offered ({offered}) and assigned ({assigned}) moderators',
+                  (shown.get('Teachers who have offered to be a moderator'),
+                   shown.get('Moderators who have been assigned to sections')) == (str(offered), str(assigned)), shown)
         run.shot('Dashboard moderator stats', locator=stats)
         run.goto(f'{MANAGE}/teacherbigboard')
         run.check('The teacher big board shows moderators registered', 'moderator' in page.inner_text('body').lower())

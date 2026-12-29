@@ -110,6 +110,25 @@ def timeslots_today(*events):
 
 
 @contextmanager
+def timeslot_now(event):
+    """Move this timeslot so it is in progress (and ends today) while the block runs."""
+    import datetime
+    before = (event.start, event.end)
+    now = datetime.datetime.now()
+    half_hour = datetime.timedelta(minutes=30)
+    event.start = max(now - half_hour, now.replace(hour=0, minute=0))
+    event.end = min(now + half_hour, now.replace(hour=23, minute=59))
+    event.save()
+    flush_cache()
+    try:
+        yield
+    finally:
+        event.start, event.end = before
+        event.save()
+        flush_cache()
+
+
+@contextmanager
 def temp_user(username, role, first='Release', last='Check'):
     """A new user with this role (e.g. 'Teacher') and contact info, deleted with what it owns afterwards."""
     from esp.users.models import ContactInfo, ESPUser
@@ -138,7 +157,7 @@ def temp_student(username, prog, grade=10, profile=True):
     from esp.users.models import ContactInfo, ESPUser, StudentInfo
     with temp_user(username, 'Student', first='Student', last='Release') as student:
         info = StudentInfo.objects.create(user=student, graduation_year=ESPUser.YOGFromGrade(
-            grade, ESPUser.program_schoolyear(prog)), dob=timezone.now().date().replace(year=timezone.now().year - grade - 6))
+            grade, ESPUser.program_schoolyear(prog)), dob=timezone.now().date().replace(year=timezone.now().year - grade - 6, day=1))
         if profile:
             guardian = ContactInfo.objects.create(user=student, first_name='Guardian', last_name='Release',
                                                   e_mail='guardian@example.com', phone_day='555-0197')

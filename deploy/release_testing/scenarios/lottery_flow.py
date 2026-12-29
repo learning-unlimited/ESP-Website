@@ -40,6 +40,8 @@ def program_state_restored(prog):
     tags = list(Tag.objects.filter(content_type=prog_type, object_id=prog.id).values())
     scrmi = type(prog.studentclassregmoduleinfo).objects.filter(id=prog.studentclassregmoduleinfo.id)
     scrmi_before = scrmi.values()[0]
+    winners = Group.objects.filter(name=f'{prog} Winner').first()
+    winners_before = list(winners.user_set.all()) if winners else None
     regs = StudentRegistration.objects.filter(section__parent_class__parent_program=prog)
     reg_ends = dict(regs.values_list('id', 'end_date'))
     try:
@@ -57,8 +59,20 @@ def program_state_restored(prog):
         scrmi.update(**scrmi_before)
         for reg_id, end in reg_ends.items():
             StudentRegistration.objects.filter(id=reg_id).update(end_date=end)
-        Group.objects.filter(name=f'{prog} Winner').delete()
-        flush_cache()
+        if winners_before is None:
+            Group.objects.filter(name=f'{prog} Winner').delete()
+        else:
+            winners.user_set.set(winners_before)
+        recount_enrolled(prog)
+
+
+def recount_enrolled(prog):
+    """Update each section's stored count of enrolled students, which bulk updates of registrations skip."""
+    from esp.program.models import ClassSection
+    flush_cache()
+    for sec in ClassSection.objects.filter(parent_class__parent_program=prog):
+        ClassSection.objects.filter(id=sec.id).update(enrolled_students=sec.count_enrolled_students())
+    flush_cache()
 
 
 def time_passes(prog, days):
@@ -226,7 +240,10 @@ def lottery_to_fcfs(run):
         # A program that hasn't had any registration yet: the seeded enrollments come back afterwards
         StudentRegistration.valid_objects().filter(section__parent_class__parent_program=prog).update(
             end_date=datetime.datetime.now())
-        flush_cache()
+        # The checks below need students held at each required step, whatever the seed's settings are
+        scrmi = prog.studentclassregmoduleinfo
+        type(scrmi).objects.filter(id=scrmi.id).update(force_show_required_modules=True, show_checklist=True)
+        recount_enrolled(prog)
 
         # 1. Admin setup
         run.login_as('admin')
@@ -285,7 +302,6 @@ def lottery_to_fcfs(run):
         submit(run, section_submit(run.page.locator('[name=program_size_by_grade]')))
         run.check(f'The grade caps are saved ({caps}: one place for the two students who enter)',
                   Tag.getProgramTag('program_size_by_grade', prog) == caps, Tag.getProgramTag('program_size_by_grade', prog))
-        scrmi = prog.studentclassregmoduleinfo
         scrmi.refresh_from_db()
         run.check('"Force show required modules" and "Show checklist" are on',
                   scrmi.force_show_required_modules and scrmi.show_checklist)
@@ -354,8 +370,9 @@ def lottery_to_fcfs(run):
         run.check('and isn\'t shown the later steps', step(steps, 'Two-Phase') is None and
                   step(steps, 'Sign up for Classes') is None, steps)
         student_view(run, absent.username, 'A student who never entered the student lottery')
-        run.check('A student who never entered is told the lottery is over', 'Registration' not in run.page.url or
-                  run.page.locator('#submit_form').count() == 0, heading(run))
+        run.check('A student who never entered is told the lottery is over',
+                  'is now closed and it appears you did not enter' in ' '.join(run.page.inner_text('body').split())
+                  and run.page.locator('#submit_form').count() == 0, heading(run))
 
         # 5. Class lottery open
         time_passes(prog, 1)

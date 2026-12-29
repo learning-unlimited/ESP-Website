@@ -1,5 +1,7 @@
 """Custom forms: building them, and teachers and students filling them in during registration."""
 
+import datetime
+
 from scenarios import cleanup, scenario
 from scenarios.program_management import PROG, program, submit
 
@@ -8,6 +10,7 @@ STUDENT_FORM = 'Release check student form'
 LABEL_HTML = 'Favorite <b>color</b>'
 HELP_HTML = 'Use <i>one</i> word'
 INSTRUCTIONS_HTML = 'Please answer <a href="https://example.org/">honestly</a>.'
+STARTED = datetime.datetime.now()
 MAJOR = 'Release check major'
 BAD_PHONE = '555-555-0199'
 PHONE = '(544) 555-0199'
@@ -41,7 +44,11 @@ def remove_release_forms():
     from esp.customforms.DynamicModel import DynamicModelHandler
     from esp.customforms.models import Form
     from esp.tagdict.models import Tag
+    from esp.users.models import Record
     prog = program()
+    # Submitting a form marks its registration step as done
+    Record.objects.filter(program=prog, event__name__in=['teacher_extra_form_done', 'student_extra_form_done'],
+                          time__gte=STARTED).delete()
     for form in Form.objects.filter(title__in=[TEACHER_FORM, STUDENT_FORM]):
         for key in ('teach_extraform_id', 'learn_extraform_id'):
             if Tag.getProgramTag(key, prog) == str(form.id):
@@ -222,7 +229,7 @@ def next_or_submit(run):
           'a teacher and view the responses from /customforms as an admin',
           'Teacher registration > Teacher custom form > Verify that the form is only visible to teachers (it should ask '
           'you to log in if you aren\'t, and supply a helpful error message if you have a different account type)',
-          title='Custom forms: a teacher fills in the teacher form', themed=True)
+          title='Custom forms: a teacher fills in the teacher form', themed=True, needs=['build_forms'])
 def teacher_form(run):
     from esp.customforms.DynamicModel import DynamicModelHandler
     from esp.customforms.models import Field
@@ -315,7 +322,7 @@ def teacher_form(run):
 
 @scenario('Custom forms > Student/teacher modules', 'Student registration > Student custom form',
           title='Custom forms: a student fills in the student form',
-          themed=True)
+          themed=True, needs=['build_forms'])
 def student_form(run):
     from esp.customforms.DynamicModel import DynamicModelHandler
     from esp.users.models import ESPUser

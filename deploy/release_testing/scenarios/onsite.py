@@ -1,11 +1,9 @@
 """Onsite pages for the seeded Splash Dev program. Rows the scenarios add (check-ins, registrations,
 resource assignments, accounting) are deleted again, and moved timeslots put back, when each scenario ends."""
 
-import datetime
-
 from scenarios import scenario
 from scenarios.program_management import PROG, program
-from scenarios.support import new_rows_removed, program_accounting, timeslots_today
+from scenarios.support import new_rows_removed, program_accounting, timeslot_now, timeslots_today
 
 ONSITE = f'/onsite/{PROG}'
 
@@ -158,11 +156,6 @@ def checkout(run):
         run.shot('After checking out', full_page=False)
 
 
-def today_query():
-    """?when= for attendance pages: a date whose copy of the timeslot's end is after today's records."""
-    return (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
-
-
 @scenario('Attendance > General stats', 'Attendance > Timeslot stats', 'Attendance > Section attendance',
           'Section attendance (/teacherreg → scroll down → "student list options" → section 1 → attendance) > '
           'Onsite version')
@@ -171,7 +164,8 @@ def attendance(run):
     sec = ClassSection.objects.get(id=2)
     ts = sec.get_meeting_times()[0]
     student = sec.students().order_by('id').first()
-    with onsite_rows():
+    # The timeslot page shows who is attending at the end of the timeslot, and attendance only lasts for today
+    with onsite_rows(), timeslot_now(ts):
         run.login_as('admin')
         page = run.page
         run.goto(f'{ONSITE}/section_attendance/{ts.id}?secid={sec.id}')
@@ -186,16 +180,23 @@ def attendance(run):
 
         run.goto(f'{ONSITE}/attendance')
         run.shot('Attendance: general stats')
-        run.goto(f'{ONSITE}/attendance/{ts.id}?when={today_query()}')
-        text = page.inner_text('body')
+        run.goto(f'{ONSITE}/attendance/{ts.id}')
+        # The first table has the numbers checked in, enrolled and attending
+        counts = page.locator('table', has_text='Attending Classes').first.locator('td').all_inner_texts()
+        run.check('The timeslot page counts one student attending', counts[-1:] == ['1'], counts)
         run.shot(f'Attendance for the {ts.short_description} timeslot')
         # Clicking removes .collapsed, so collect the buttons with a selector that clicking doesn't change
         for button in page.locator('button.accordion-button').all():
             button.click()
         page.wait_for_timeout(400)
         run.shot('The same page with its lists opened')
-        run.check(f'The timeslot page lists {student.username} among those attending', student.last_name in
-                  page.inner_text('body'), text[:300])
+        lists = page.locator('button.accordion-button').evaluate_all(
+            """bs => Object.fromEntries(bs.map(b => [b.innerText.trim(),
+                document.querySelector(b.dataset.bsTarget)?.innerText || '']))""")
+        checked_in = next((v for k, v in lists.items() if k.startswith('Students Checked In Between')), '')
+        missing = next((v for k, v in lists.items() if 'But Not Attending' in k), student.username)
+        run.check(f'It lists {student.username} as checked in, and not as missing class',
+                  student.username in checked_in and student.username not in missing, lists)
 
 
 @scenario('Section attendance (/teacherreg → scroll down → "student list options" → section 1 → attendance) > '

@@ -4,6 +4,7 @@ import time
 
 from scenarios import scenario
 from scenarios.program_management import PROG, class_by_code, flush_cache, pick_users, program, submit
+from scenarios.support import tags_set
 
 LIST_DONE = '#recipient_list_done'
 
@@ -51,10 +52,16 @@ def student_schedules(run):
 
 @scenario('Printables - check... > Student schedules > Student schedule formatter form')
 def schedule_formatter(run):
-    from esp.tagdict.models import Tag
     from esp.users.models import ESPUser
     prog = program()
     student = ESPUser.objects.get(username='student1')
+    with tags_set(dict.fromkeys(('student_schedule_format', 'student_schedule_pretext', 'student_schedule_posttext')),
+                  target=prog):
+        format_schedule(run, prog, student)
+
+
+def format_schedule(run, prog, student):
+    from esp.tagdict.models import Tag
     run.login_as('admin')
     run.goto(f'/manage/{PROG}/studentscheduleform')
     run.shot('The student schedule formatter')
