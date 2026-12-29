@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import numpy
 from django.contrib.auth.models import Group
+from django.db.models import Q
 from django.test import override_settings
 
 from esp.program.controllers.lottery import LotteryAssignmentController, LotteryException
@@ -30,7 +31,7 @@ from esp.program.models import (
 from esp.program.models.class_ import ClassCategories
 from esp.program.tests import ProgramFrameworkTest
 from esp.tagdict.models import Tag
-from esp.users.models import ESPUser, Permission, StudentInfo
+from esp.users.models import ESPUser, Permission, PersistentQueryFilter, StudentInfo
 
 
 # ---------------------------------------------------------------------------
@@ -655,6 +656,17 @@ class LotteryStudentLotteryTest(LotteryTestBase):
         Permission.objects.create(user=self.students[5], permission_type='Administer', program=None)
         self._select(self.students[:2], individually=[])
         self.assertIn(self.students[5].id, self._make_controller().lotteried_students)
+
+    def test_role_selection_with_a_user_filter_only_counts_the_filter_members(self):
+        # Like Permission.user_has_perm: a role permission that also has a user filter applies only to the filter's members
+        group = Group.objects.create(name='%s Winner' % self.program)
+        group.user_set.add(*self.students[:4])
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(id__in=[s.id for s in self.students[:2]]), ESPUser)
+        Permission.objects.create(role=group, user_filter=pqf, permission_type='OverridePhaseZero', program=self.program)
+        Tag.setTag('student_lottery_run', target=self.program, value='True')
+        self.assertFalse(self.students[2].can_skip_phase_zero(self.program))
+        ctrl = self._make_controller()
+        self.assertEqual(set(ctrl.lotteried_students), {s.id for s in self.students[:2]})
 
 
 # ---------------------------------------------------------------------------
