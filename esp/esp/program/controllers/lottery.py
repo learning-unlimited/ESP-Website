@@ -1020,7 +1020,11 @@ class LotteryAssignmentController(object):
         # ndmin is for corner cases where one of the array dimensions is 1.  If you don't include the ndmin parameter,
         # then "mono-dimensional axes will be squeezed" (see the numpy documentation), and the resulting array
         # would not have the right shape.
-        lottery_student_ids = set(self.student_ids.tolist())    # this program's lottery students, before the data replaces them
+        # This program's lottery students. Not self.student_ids: __init__ can return before setting it
+        lottery_student_ids = self.lotteried_students
+        if hasattr(lottery_student_ids, 'values_list'):
+            lottery_student_ids = lottery_student_ids.values_list('id', flat=True)
+        lottery_student_ids = set(lottery_student_ids)
         self.student_sections = numpy.loadtxt(BytesIO(data_parts[0]), ndmin=2)
         self.student_ids = numpy.loadtxt(BytesIO(data_parts[1]), ndmin=1)
         self.section_ids = numpy.loadtxt(BytesIO(data_parts[2]), ndmin=1)
@@ -1037,6 +1041,8 @@ class LotteryAssignmentController(object):
             keep = numpy.array([int(i) in winners for i in self.student_ids], dtype=bool)
             self.student_sections = self.student_sections[keep]
             self.student_ids = self.student_ids[keep]
+            # Selected students who withdrew their preferences since are still in this program's lottery
+            lottery_student_ids |= winners
 
         # The data comes back from the page, so refuse sections of other programs before anything is saved
         program_sections = set(ClassSection.objects.filter(parent_class__parent_program=self.program).values_list('id', flat=True))
