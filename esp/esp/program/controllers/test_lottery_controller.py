@@ -668,6 +668,17 @@ class LotteryStudentLotteryTest(LotteryTestBase):
         ctrl = self._make_controller()
         self.assertEqual(set(ctrl.lotteried_students), {s.id for s in self.students[:2]})
 
+    def test_administrator_role_with_a_user_filter_only_counts_the_filter_members(self):
+        # Like ESPUser.isAdministrator: an Administer role permission with a user filter covers only the filter's members
+        group = Group.objects.create(name='%s Filtered Admins' % self.program)
+        group.user_set.add(self.students[5], self.students[6])
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(id=self.students[5].id), ESPUser)
+        Permission.objects.create(role=group, user_filter=pqf, permission_type='Administer', program=self.program)
+        self._select(self.students[:2], individually=[])
+        self.assertFalse(self.students[6].isAdministrator(program=self.program))
+        self.assertEqual(set(self._make_controller().lotteried_students),
+                         {s.id for s in self.students[:2]} | {self.students[5].id})
+
 
 # ---------------------------------------------------------------------------
 # LotteryImportProgramScopingTest
