@@ -345,6 +345,31 @@ function Matrix(
         }
     };
 
+    /**
+     * Unhighlight the available cells for the selected section or moderator, without unselecting it
+     */
+    this.hideAvailability = function() {
+        if(this.sections.selectedSection) {
+            this.unhighlightTimeslots(this.sections.availableTimeslots);
+        } else if(this.moderatorDirectory && this.moderatorDirectory.selectedModerator) {
+            this.unhighlightTimeslots(this.moderatorDirectory.availableTimeslots, this.moderatorDirectory.selectedModerator);
+        }
+    };
+
+    /**
+     * Update and highlight the available cells for the selected section or moderator
+     */
+    this.showAvailability = function() {
+        var section = this.sections.selectedSection;
+        if(section) {
+            this.sections.availableTimeslots = this.sections.getAvailableTimeslots(section);
+            this.highlightTimeslots(this.sections.availableTimeslots, section, null, { recurringMode: this.sections.recurringSelectionMode });
+        } else if(this.moderatorDirectory && this.moderatorDirectory.selectedModerator) {
+            var moderator = this.moderatorDirectory.selectedModerator;
+            this.moderatorDirectory.availableTimeslots = this.moderatorDirectory.getAvailableTimeslots(moderator);
+            this.highlightTimeslots(this.moderatorDirectory.availableTimeslots, null, moderator);
+        }
+    };
 
     /**
      * Initialize the sections that have already been scheduled. Must be called at the end

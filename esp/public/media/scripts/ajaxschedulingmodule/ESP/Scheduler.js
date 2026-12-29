@@ -212,7 +212,8 @@ function Scheduler(
             }
         }.bind(this));
 
-        $j("body").on("mouseleave click", "td.teacher-available-cell", function(evt, ui) {
+        // any cell, as the one with the ghost may have become unavailable while hovering
+        $j("body").on("mouseleave click", "td.matrix-cell", function(evt, ui) {
             this.sections.unscheduleAsGhost();
         }.bind(this));
 
