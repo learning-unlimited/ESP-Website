@@ -303,6 +303,15 @@ describe("Staying in sync with other admins", function() {
         expect(sections.scheduleAssignments[1].room_id).toEqual(1);
     });
 
+    it("keeps a new move that was already sent when the previous one is rejected", function() {
+        sections.scheduleSection(sections.getById(1), 4, 1);
+        sections.scheduleSection(sections.getById(1), 5, 1);
+        api.schedule_section.calls[0].args[5]("rejected");
+        expect(sections.scheduleAssignments[1].room_id).toEqual(5);
+        api.schedule_section.calls[1].args[5]("rejected");
+        expect(sections.scheduleAssignments[1].room_id).toEqual(1);
+    });
+
     it("puts the sections back when a swap is rejected", function() {
         sections.swapSections(sections.getById(1), sections.getById(2));
         expect(cell(1, 1)).toBe(sections.getById(2));

@@ -557,6 +557,7 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         }
 
         this.scheduleSectionLocal(section, room_id, schedule_timeslots);
+        var new_assignment = this.scheduleAssignments[section.id];
         this.apiClient.schedule_section(
             section.id,
             schedule_timeslots,
@@ -564,7 +565,7 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             override,
             callback,
             function(msg) {
-                this.restoreSavedAssignments([section]);
+                this.restoreSavedAssignments([section], [new_assignment]);
                 this.matrix.messagePanel.addMessage("Error: " + msg, "error");
                 console.log(msg);
             }.bind(this)
@@ -792,9 +793,9 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
      * Put sections back where the server has them, after it rejects a change to them.
      *
      * @param sections: A list of sections
+     * @param rejected: The sections' assignments right after the change was made locally
      */
-    this.restoreSavedAssignments = function(sections) {
-        var rejected = sections.map(section => this.scheduleAssignments[section.id]);
+    this.restoreSavedAssignments = function(sections, rejected) {
         // Fetch any change another admin made in the meantime first
         this.matrix.scheduler.changelogFetcher.getChanges(function() {
             this.matrix.hideAvailability();
@@ -852,12 +853,13 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
 
         // Optimistically make local changes to unschedule the class
         this.unscheduleSectionLocal(section);
+        var new_assignment = this.scheduleAssignments[section.id];
         this.apiClient.unschedule_section(
             section.id,
             callback,
             // If the server returns an error, put the class back in its original spot
             function(msg){
-                this.restoreSavedAssignments([section]);
+                this.restoreSavedAssignments([section], [new_assignment]);
                 this.matrix.messagePanel.addMessage("Error: " + msg, "error");
                 console.log(msg);
             }.bind(this)
@@ -1004,6 +1006,8 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         var override = this.matrix.sectionInfoPanel.override;
         // Make local changes (asynchronously)
         this.swapSectionsLocal(new_assignments1, new_assignments2);
+        var swapped_sections = new_assignments1.concat(new_assignments2).map(asmt => this.getById(asmt.section));
+        var swapped_assignments = swapped_sections.map(section => this.scheduleAssignments[section.id]);
         
         // Make server changes
         this.apiClient.swap_sections(
@@ -1015,7 +1019,7 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             }.bind(this),
             // If there's an error, locally reschedule the sections in their old locations
             function(msg) {
-                this.restoreSavedAssignments(new_assignments1.concat(new_assignments2).map(asmt => this.getById(asmt.section)));
+                this.restoreSavedAssignments(swapped_sections, swapped_assignments);
                 this.matrix.messagePanel.addMessage("Error: " + msg, "error");
                 console.log(msg);
             }.bind(this)
