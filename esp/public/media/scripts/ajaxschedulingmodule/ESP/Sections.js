@@ -739,7 +739,10 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         for (timeslot_index in old_assignment.timeslots) {
             var timeslot_id = old_assignment.timeslots[timeslot_index];
             var cell = this.matrix.getCell(old_assignment.room_id, timeslot_id);
-            cell.removeSection();
+            // Another section may have been moved here already
+            if(cell.section === section) {
+                cell.removeSection();
+            }
         }
         if(this.selectedSection === section) {
             this.unselectSection();
@@ -999,8 +1002,8 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
                         JSON.stringify(current.timeslots) == JSON.stringify(swapped.timeslots);
                 }.bind(this);
                 this.swapSectionsLocal(old_assignments1.filter(stillSwapped), old_assignments2.filter(stillSwapped));
-                // Clearing a section's old cells also clears any section a changelog
-                // update moved into them, so redraw those cells from the assignments.
+                // Putting a section back also covers any section a changelog update
+                // moved into its old cells, so redraw those cells from the assignments.
                 this.redrawCells(touchedCells);
                 // Fetch any change another admin committed while this swap was pending
                 this.matrix.scheduler.changelogFetcher.getChanges();
@@ -1145,7 +1148,9 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         } else {
             // if this is from the changelog, just update the appearance of the cells
             updateCells();
-            this.unselectSection();
+            if(this.selectedSection === section) {
+                this.unselectSection();
+            }
             if (onSuccess) {
                 onSuccess();
             }

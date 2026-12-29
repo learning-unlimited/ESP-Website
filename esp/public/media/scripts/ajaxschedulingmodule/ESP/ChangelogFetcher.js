@@ -64,8 +64,20 @@ function ChangelogFetcher(matrix, api_client){
         }
 
         if (data.changelog) {
-            $j.each(data.changelog, function(id, change){
-                var section = matrix.sections.getById(change.id);
+            // The log includes this browser's own changes, so only apply the last of each kind for a section:
+            // replaying the earlier ones would undo and redo it
+            var kind = function(change){
+                return [change.id, !!change.is_scheduling, !!change.is_moderator, change.moderator].join();
+            };
+            var last = {};
+            $j.each(data.changelog, function(i, change){
+                last[kind(change)] = i;
+            });
+            $j.each(data.changelog, function(i, change){
+                if (last[kind(change)] !== i) {
+                    return;
+                }
+                var section = this.matrix.sections.getById(change.id);
                 if (change.is_scheduling) {
                     if (change.timeslots.length == 0){
                         this.matrix.sections.unscheduleSectionLocal(section);
@@ -73,11 +85,16 @@ function ChangelogFetcher(matrix, api_client){
                         this.matrix.sections.scheduleSectionLocal(section, parseInt(change.room_name,10), change.timeslots);
                     }
                 } else if (change.is_moderator) {
-                    this.matrix.moderatorDirectory.selectModerator(this.matrix.moderatorDirectory.getById(change.moderator));
-                    if (change.assigned) {
-                        this.matrix.moderatorDirectory.assignModeratorLocal(section);
-                    } else {
-                        this.matrix.moderatorDirectory.unassignModeratorLocal(section);
+                    var moderator = this.matrix.moderatorDirectory.getById(change.moderator);
+                    if (section.moderators.includes(moderator.id) !== change.assigned) {
+                        if (this.matrix.sections.selectedSection === section) {
+                            this.matrix.sections.unselectSection();
+                        }
+                        if (change.assigned) {
+                            this.matrix.moderatorDirectory.assignModeratorLocal(section, moderator);
+                        } else {
+                            this.matrix.moderatorDirectory.unassignModeratorLocal(section, moderator);
+                        }
                     }
                 } else {
                     this.matrix.sections.setComment(section, change.comment, change.locked, true);

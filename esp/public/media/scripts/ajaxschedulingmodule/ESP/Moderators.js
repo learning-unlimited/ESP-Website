@@ -312,9 +312,10 @@ function ModeratorDirectory(el, moderators) {
         this.matrix.sectionInfoPanel.override = false;
     };
 
-    this.assignModeratorLocal = function (section) {
-        var moderator = this.selectedModerator;
-        this.unselectModerator();
+    this.assignModeratorLocal = function (section, moderator = this.selectedModerator) {
+        if (this.selectedModerator === moderator) {
+            this.unselectModerator();
+        }
         if (!section.moderators.includes(moderator.id)) {
             moderator.sections.push(section.id);
             section.moderators.push(moderator.id);
@@ -348,9 +349,10 @@ function ModeratorDirectory(el, moderators) {
         this.matrix.sectionInfoPanel.override = false;
     };
 
-    this.unassignModeratorLocal = function (section) {
-        var moderator = this.selectedModerator;
-        this.unselectModerator();
+    this.unassignModeratorLocal = function (section, moderator = this.selectedModerator) {
+        if (this.selectedModerator === moderator) {
+            this.unselectModerator();
+        }
         if (section.moderators.includes(moderator.id)) {
             moderator.sections.splice(moderator.sections.indexOf(section.id), 1);
             section.moderators.splice(section.moderators.indexOf(moderator.id), 1);
