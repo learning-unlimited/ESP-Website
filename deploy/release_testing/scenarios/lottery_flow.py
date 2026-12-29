@@ -16,7 +16,7 @@ from scenarios import scenario
 from scenarios.program_management import PROG, flush_cache, program, submit
 from scenarios.program_setup import deadline_row, role_deadline_open, section_submit
 from scenarios.student_reg import LEARN, catalog_entry, enrolled, section
-from scenarios.support import new_rows_removed, temp_student
+from scenarios.support import new_rows_removed, recount_students, temp_student
 
 MANAGE = f'/manage/{PROG}'
 DATETIME_LOCAL = '%Y-%m-%dT%H:%M'
@@ -63,16 +63,7 @@ def program_state_restored(prog):
             Group.objects.filter(name=f'{prog} Winner').delete()
         else:
             winners.user_set.set(winners_before)
-        recount_enrolled(prog)
-
-
-def recount_enrolled(prog):
-    """Update each section's stored count of enrolled students, which bulk updates of registrations skip."""
-    from esp.program.models import ClassSection
-    flush_cache()
-    for sec in ClassSection.objects.filter(parent_class__parent_program=prog):
-        ClassSection.objects.filter(id=sec.id).update(enrolled_students=sec.count_enrolled_students())
-    flush_cache()
+        recount_students()
 
 
 def time_passes(prog, days):
@@ -243,7 +234,7 @@ def lottery_to_fcfs(run):
         # The checks below need students held at each required step, whatever the seed's settings are
         scrmi = prog.studentclassregmoduleinfo
         type(scrmi).objects.filter(id=scrmi.id).update(force_show_required_modules=True, show_checklist=True)
-        recount_enrolled(prog)
+        recount_students()
 
         # 1. Admin setup
         run.login_as('admin')

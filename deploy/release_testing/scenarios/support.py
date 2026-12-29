@@ -52,6 +52,17 @@ def tags_set(values, target=None):
         flush_cache()
 
 
+def recount_students():
+    """Update the sections' stored counts of enrolled and attending students, which deleting or bulk updating
+    registrations skips, and empty the cache."""
+    from esp.program.models import ClassSection
+    flush_cache()
+    for sec in ClassSection.objects.all():
+        ClassSection.objects.filter(id=sec.id).update(enrolled_students=sec.count_enrolled_students(),
+                                                      attending_students=sec.count_attending_students())
+    flush_cache()
+
+
 @contextmanager
 def new_rows_removed(*models):
     """Delete rows of these models that were added while the block ran."""
@@ -63,7 +74,7 @@ def new_rows_removed(*models):
         # Newest first, so rows that point at others go before them
         for model, mark in reversed(marks):
             model.objects.filter(id__gt=mark).delete()
-        flush_cache()
+        recount_students()
 
 
 @contextmanager
@@ -117,7 +128,7 @@ def timeslot_now(event):
     now = datetime.datetime.now()
     half_hour = datetime.timedelta(minutes=30)
     event.start = max(now - half_hour, now.replace(hour=0, minute=0))
-    event.end = min(now + half_hour, now.replace(hour=23, minute=59))
+    event.end = min(now + half_hour, now.replace(hour=23, minute=59, second=59))
     event.save()
     flush_cache()
     try:
@@ -146,7 +157,7 @@ def temp_user(username, role, first='Release', last='Check'):
         # A fee's paid_in link protects the payment it points to, which would stop the user's delete
         Transfer.objects.filter(user=user).update(paid_in=None)
         ESPUser.objects.filter(id=user.id).delete()
-        flush_cache()
+        recount_students()
 
 
 @contextmanager
