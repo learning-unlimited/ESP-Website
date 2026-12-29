@@ -517,6 +517,18 @@ class ClosedStepsTest(ProgramFrameworkTest):
         self.assertContains(response, 'Sign up for Classes (November 12).')
         self.assertContains(response, 'Sign up for Classes opens on November 12.')
 
+    def test_a_required_step_opens_once_its_window_and_deadline_both_have(self):
+        self._require('FinancialAidAppModule')
+        self._open_only('Student/MainPage', 'Student/Confirm')
+        self._open('Student/Finaid', role=Group.objects.get(name='Student'), start_date=datetime(2099, 11, 12))
+        finaid = self._pmo('FinancialAidAppModule')
+        for start, opens in ((1, 12), (20, 20)):
+            finaid.start_date = datetime(2099, 11, start)
+            finaid.save()
+            self.assertContains(self._assert_confirming(False), '%s (November %s).' % (finaid.get_link_title(), opens))
+            # Deadlines don't hold students registered onsite
+            self.assertEqual([m.opens_on for m in self._checklist(onsite=True)['still_to_open']], [finaid.start_date])
+
     def test_the_checklist_gives_the_date_of_an_unfinished_step_on_the_main_page(self):
         """Class registration has no page of its own, so its deadline isn't its main view's."""
         self._require('StudentClassRegModule')

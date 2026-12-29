@@ -70,7 +70,8 @@ def get_checklist_context(user, prog, tl, modules=None, onsite=False):
     for m in checklist['still_to_open']:
         if m.schedule_state == 'open':
             m.schedule_state = 'upcoming'
-        m.opens_on = m.opens_on or m.next_deadline(user)
+        # It opens once both its window and, unless they're onsite, its deadline have
+        m.opens_on = max(filter(None, [m.opens_on, None if onsite else m.next_deadline(user)]), default=None)
     checklist['completedAll'] = checklist['open_steps_done'] and not checklist['still_to_open']
     for m in modules:
         m.view_only = m.checklist_only and m.view_only_outside_window and not m.hide_in_checklist
