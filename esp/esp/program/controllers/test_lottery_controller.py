@@ -781,6 +781,13 @@ class LotteryImportProgramScopingTest(LotteryTestBase):
         with self.assertRaises(LotteryException):
             ctrl.import_assignments(self._data_with_student(outsider.id))
 
+    def test_import_refuses_student_only_in_another_program(self):
+        outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')
+        StudentRegistration.objects.create(user=outsider, section=self.other_section, relationship=self.priority_rt)
+        ctrl = self._make_controller()
+        with self.assertRaises(LotteryException):
+            ctrl.import_assignments(self._data_with_student(outsider.id))
+
     def test_lottery_save_refuses_student_outside_lottery(self):
         outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')
         self.assertTrue(self.client.login(username='lotteryprogadmin', password='password'))
