@@ -240,6 +240,8 @@ Bug Fixes
 - Saving the class lottery's results again now also updates pages for students who lost a class and got nothing in its place. They could still be shown as enrolled in it.
 - Students who entered the student lottery alone are no longer told that "your group was not selected". That page also no longer causes a JavaScript error when students can't change groups.
 - On the class lottery's starring and ranking pages, the save button no longer covers the heading.
+- Student application questions for the whole program (rather than for a class) now have to be answered before "Extra Application Info" counts as done, and students' answers to them are saved. The step was marked done without them, and the answers were lost.
+- Submitting a copy of the student application page that was opened before a question was added to it (for instance, by signing up for a class with its own question in another tab) no longer erases the student's saved answer to that question.
 - The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing.
 - Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL.
 - The comm panel now warns you when embedded (pasted) images are removed from an email.
