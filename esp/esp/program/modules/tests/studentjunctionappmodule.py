@@ -107,6 +107,31 @@ class StudentJunctionAppModuleTest(ModuleHandlerTestMixin, ProgramFrameworkTest)
             self.assertEqual(response.response, answer)
         self.assertTrue(self.module.isCompleted(user=student))
 
+    def test_submitting_an_older_page_keeps_answers_to_questions_it_didnt_show(self):
+        student = self.students[2]
+        cls = self.program.classes()[0]
+        cls.get_sections()[0].preregister_student(student, overridefull=True)
+        self.client.login(username=student.username, password='password')
+        url = f'/learn/{self.program.url}/application'
+        self.client.get(url)
+        responses = student.getApplication(self.program).responses
+        first = responses.get(question=self.question)
+        for attached_to in ({'program': self.program}, {'subject': cls}):
+            with self.subTest(attached_to=attached_to):
+                question = StudentAppQuestion.objects.create(question='Added later', **attached_to)
+                self.client.get(url)
+                later = responses.get(question=question)
+                self.client.post(url, {f'response_{first.id}-response': 'To learn',
+                                       f'response_{later.id}-response': 'Because'})
+                self.client.post(url, {f'response_{first.id}-response': 'To learn more'})
+                first.refresh_from_db()
+                later.refresh_from_db()
+                self.assertEqual((first.response, later.response), ('To learn more', 'Because'))
+                # Answers can still be cleared from a page that shows them
+                self.client.post(url, {f'response_{later.id}-response': ''})
+                later.refresh_from_db()
+                self.assertEqual(later.response, '')
+
     def test_is_completed_ignores_questions_of_classes_the_student_left(self):
         student = self.students[1]
         cls = self.program.classes()[0]

@@ -123,7 +123,8 @@ class StudentJunctionAppModule(ProgramModuleObj):
             data = request.POST.copy()
             forms = app.get_forms(data)
             for form in forms:
-                if form.is_valid():
+                # Keep saved answers to questions that weren't on the submitted page
+                if form.add_prefix('response') in data and form.is_valid():
                     form.target.update(form)
             submitform = request.POST.get('submitform', '').lower()
             if submitform == 'complete':
