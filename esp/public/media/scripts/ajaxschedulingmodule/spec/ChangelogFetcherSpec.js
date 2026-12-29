@@ -288,6 +288,21 @@ describe("Staying in sync with other admins", function() {
         expect(cell(1, 1)).toBe(null);
     });
 
+    it("keeps a new move made while a rejected one is being undone", function() {
+        var respond;
+        spyOn(api, "get_change_log").andCallFake(function(index, callback) {
+            respond = callback;
+        });
+        sections.scheduleSection(sections.getById(1), 4, 1);
+        api.schedule_section.mostRecentCall.args[5]("rejected");
+        sections.scheduleSection(sections.getById(1), 5, 1);
+        respond({ changelog: [] });
+        expect(sections.scheduleAssignments[1].room_id).toEqual(5);
+        api.schedule_section.mostRecentCall.args[5]("rejected");
+        respond({ changelog: [] });
+        expect(sections.scheduleAssignments[1].room_id).toEqual(1);
+    });
+
     it("puts the sections back when a swap is rejected", function() {
         sections.swapSections(sections.getById(1), sections.getById(2));
         expect(cell(1, 1)).toBe(sections.getById(2));

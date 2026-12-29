@@ -794,12 +794,16 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
      * @param sections: A list of sections
      */
     this.restoreSavedAssignments = function(sections) {
+        var rejected = sections.map(section => this.scheduleAssignments[section.id]);
         // Fetch any change another admin made in the meantime first
         this.matrix.scheduler.changelogFetcher.getChanges(function() {
             this.matrix.hideAvailability();
-            sections.forEach(function(section) {
-                var saved = this.savedAssignments[section.id];
-                this.scheduleSectionLocal(section, saved.room_id, saved.timeslots);
+            sections.forEach(function(section, i) {
+                // Leave it alone if it has been moved again since
+                if(this.scheduleAssignments[section.id] === rejected[i]) {
+                    var saved = this.savedAssignments[section.id];
+                    this.scheduleSectionLocal(section, saved.room_id, saved.timeslots);
+                }
             }.bind(this));
             this.matrix.showAvailability();
         }.bind(this));
