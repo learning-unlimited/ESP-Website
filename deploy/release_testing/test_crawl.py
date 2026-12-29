@@ -17,7 +17,7 @@ from crawl import (SESSION_CANARY, classify, compare, crawl, load_progress, main
                    open_progress, slug, verdict)
 from report import write_report  # noqa: E402
 from scenarios.support import slot_around  # noqa: E402
-from screens import plan  # noqa: E402
+from screens import merge_earlier, plan  # noqa: E402
 
 PAGE = {'expected_roles': 'teacher, admin', 'kind': 'page'}
 
@@ -180,6 +180,16 @@ def test_failed_cleanups_are_reported_and_the_rest_still_run(monkeypatch):
     assert [name for name, _ in failed] == ['a.broken'] and 'stuck' in failed[0][1]
 
 
+def test_a_partial_run_keeps_earlier_results_and_failed_cleanups():
+    earlier = {'generated_at': 'then', 'code': 'v1', 'results': [{'id': 'm.a', 'n': 1}, {'id': 'm.b', 'n': 1}],
+               'cleanup_errors': [{'cleanup': 'm.tidy', 'traceback': ''}]}
+    data = {'results': [{'id': 'm.a', 'n': 2, 'run_at': 'now'}], 'cleanup_errors': []}
+    merge_earlier(data, earlier, ['m.b', 'm.a'])
+    assert [(r['id'], r['n'], r['run_at']) for r in data['results']] == [('m.b', 1, 'then'), ('m.a', 2, 'now')]
+    # The same module's cleanup worked this time, but the warning stays
+    assert [(c['cleanup'], c['run_at']) for c in data['cleanup_errors']] == [('m.tidy', 'then')]
+
+
 def test_select_adds_the_scenarios_a_chosen_one_needs():
     made = [{'id': 'm.make', 'module': 'm', 'needs': []}, {'id': 'm.use', 'module': 'm', 'needs': ['m.make']},
             {'id': 'm.other', 'module': 'm', 'needs': []}]
@@ -192,12 +202,12 @@ def test_report_links_each_covered_line_to_its_run(tmp_path):
               'steps': [], 'checks': [], 'manual': [], 'notes': [], 'js_errors': [], 'error': None,
               'seconds': 1, 'status': 'review'}
     write_report({'generated_at': '', 'base_url': '', 'results': [result],
-                  'cleanup_errors': [{'cleanup': 'm.tidy', 'traceback': 'Trace <1>'}]}, str(tmp_path / 'report.html'))
+                  'cleanup_errors': [{'cleanup': 'm.tidy', 'traceback': 'Trace <1>', 'run_at': 'then'}]}, str(tmp_path / 'report.html'))
     page = (tmp_path / 'report.html').read_text()
     assert page.count('id="m.run"') == 1
     line = page.split('id="L3"')[1].split('</div>')[0]
     assert 'Shown under <a href="#L2">' in line
-    assert 'm.tidy' in page and 'Trace &lt;1&gt;' in page
+    assert 'm.tidy (run then)' in page and 'Trace &lt;1&gt;' in page
 
 
 def test_plan_runs_a_scenario_after_the_themed_one_it_needs():

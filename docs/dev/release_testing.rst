@@ -235,7 +235,8 @@ Run each command from the top of the repository.
    ``--only accounts`` runs one module, and ``--only program_setup.deadlines``
    one scenario, plus any scenario that makes data it needs; ``--list`` lists
    the runs. Results of partial runs are merged
-   into the existing report. Pages each theme draws differently (login and
+   into the existing report, which keeps every warning about a failed clean-up
+   until the next full run. Pages each theme draws differently (login and
    account pages, surveys, custom forms and one printable so far) run once on each theme in ``--themes`` (default
    ``bigpicture,droplets,fruitsalad``), shown in the report with a tab per
    theme; everything else runs on ``--theme``

@@ -387,7 +387,8 @@ def write_report(data, path):
         f'</span></li>' for l in failed) + '</ul></div>') if failed else '<div class="attn">No line failed.</div>'
     if data.get('cleanup_errors'):
         attn += ('<div class="attn"><b>Clean-up that failed, so its test data may still be on the site</b><ul>' + ''.join(
-            f'<li>{esc(c["cleanup"])}<details><summary>Traceback</summary><pre>{esc(c["traceback"])}</pre></details></li>'
+            f'<li>{esc(c["cleanup"])}{" (run " + esc(c["run_at"]) + ")" if c.get("run_at") else ""}'
+            f'<details><summary>Traceback</summary><pre>{esc(c["traceback"])}</pre></details></li>'
             for c in data['cleanup_errors']) + '</ul></div>')
     cells = ''.join(
         f'<div><h4><a href="#{s["line"]["id"]}">{esc(short(s["line"]["text"], 48))}</a></h4><div class="cells">'

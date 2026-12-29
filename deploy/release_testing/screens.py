@@ -296,6 +296,17 @@ def run_scenarios(runs, browser, base_url, out_dir):
     return results
 
 
+def merge_earlier(data, earlier_data, order):
+    """Add an earlier run's results to a partial run's, which replaces just its own scenarios."""
+    for r in earlier_data['results'] + earlier_data.get('cleanup_errors', []):
+        r.setdefault('run_at', earlier_data.get('generated_at'))
+        r.setdefault('code', earlier_data.get('code'))
+    merged = {r['id']: r for r in earlier_data['results'] + data['results']}
+    data['results'] = sorted(merged.values(), key=lambda r: order.index(r['id']) if r['id'] in order else 1e9)
+    # Every failed cleanup stays, since a later one that works may not put back what the failed one should have
+    data['cleanup_errors'] += earlier_data.get('cleanup_errors', [])
+
+
 def code_version(esp_dir):
     """The commit of the code under test, if it is a git checkout."""
     try:
@@ -368,33 +379,21 @@ def main(argv=None):
             results = run_scenarios(runs, browser, args.base_url, args.out)
         finally:
             browser.close()
-            cleaned = {s['module'] for s in scenarios}
-            cleanup_errors = run_cleanups(cleaned)
+            cleanup_errors = run_cleanups({s['module'] for s in scenarios})
             # Leave the site on the base theme
             use_theme(args.theme)
 
     data = {'generated_at': time.strftime('%Y-%m-%d %H:%M'), 'base_url': args.base_url,
             'code': code_version(args.esp_dir), 'results': results,
             'cleanup_errors': [{'cleanup': name, 'traceback': tb} for name, tb in cleanup_errors]}
-    # Each result keeps when and on what code it ran, since a partial run mixes runs
-    for r in results:
+    # Each result and failed cleanup keeps when and on what code it ran, since a partial run mixes runs
+    for r in results + data['cleanup_errors']:
         r['run_at'], r['code'] = data['generated_at'], data['code']
     results_path = os.path.join(args.out, 'results.json')
     if only and os.path.exists(results_path):
-        # A partial run replaces just its own scenarios in an earlier run's results
         with open(results_path, encoding='utf-8') as f:
             earlier_data = json.load(f)
-        earlier = {}
-        for r in earlier_data['results']:
-            r.setdefault('run_at', earlier_data.get('generated_at'))
-            r.setdefault('code', earlier_data.get('code'))
-            earlier[r['id']] = r
-        earlier.update({r['id']: r for r in results})
-        # An earlier failed cleanup still stands unless this run did it again
-        data['cleanup_errors'] += [c for c in earlier_data.get('cleanup_errors', [])
-                                   if c['cleanup'].split('.')[0] not in cleaned]
-        order = [run_id for _, _, run_id in plan(load_scenarios(), args.theme, themes)]
-        data['results'] = sorted(earlier.values(), key=lambda r: order.index(r['id']) if r['id'] in order else 1e9)
+        merge_earlier(data, earlier_data, [run_id for _, _, run_id in plan(load_scenarios(), args.theme, themes)])
     with open(results_path, 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=1)
     write_report(data, os.path.join(args.out, 'report.html'))
