@@ -178,7 +178,6 @@ async def visit(context, base_url, row, role, args):
         response = await page.goto(base_url + url, wait_until='load', timeout=args.timeout * 1000)
         if args.settle_ms:
             await page.wait_for_timeout(args.settle_ms)
-        status = response.status if response else None
         # A page may navigate once more after load (e.g. the login page's meta refresh); let it settle
         for attempt in range(3):
             try:
@@ -189,6 +188,8 @@ async def visit(context, base_url, row, role, args):
                 if 'context was destroyed' not in str(e) or attempt == 2:
                     raise
                 await page.wait_for_load_state('load', timeout=args.timeout * 1000)
+        # The status of the page the text came from, which may not be the first one that loaded
+        status = doc_statuses[-1] if doc_statuses else response.status if response else None
         final = urlparse(page.url)
         result.update(status=status, final_url=final.path + (f'?{final.query}' if final.query else ''),
                       title=title[:200])
@@ -242,11 +243,15 @@ async def visit(context, base_url, row, role, args):
     return result
 
 
-async def session_alive(context, base_url):
+async def session_problem(context, base_url, logged_out):
+    """`logged_out` if the role's session no longer works, why that couldn't be checked, or None."""
+    from playwright.async_api import Error as PlaywrightError
     page = await context.new_page()
     try:
         await page.goto(base_url + SESSION_CANARY, wait_until='load')
-        return not urlparse(page.url).path.startswith(LOGIN_PATHS)
+        return logged_out if urlparse(page.url).path.startswith(LOGIN_PATHS) else None
+    except PlaywrightError as e:
+        return f'could not check the session: {str(e).splitlines()[0][:300]}'
     finally:
         await page.close()
 
@@ -269,9 +274,11 @@ async def crawl(rows, sessions, args, done_keys, progress):
             contexts[role] = context
 
         for role in args.roles:
-            if role != 'anonymous' and not await session_alive(contexts[role], base_url):
-                warnings.append(f'{role}: session is not logged in before the crawl; '
-                                'recreate sessions.json')
+            if role != 'anonymous':
+                problem = await session_problem(contexts[role], base_url, 'session is not logged in before the '
+                                                'crawl; recreate sessions.json')
+                if problem:
+                    warnings.append(f'{role}: {problem}')
 
         jobs = [(row, role) for row in rows for role in args.roles if (row['url'], role) not in done_keys]
         semaphore = asyncio.Semaphore(args.concurrency)
@@ -290,9 +297,11 @@ async def crawl(rows, sessions, args, done_keys, progress):
         results = await asyncio.gather(*(run(row, role) for row, role in jobs))
 
         for role in args.roles:
-            if role != 'anonymous' and not await session_alive(contexts[role], base_url):
-                warnings.append(f'{role}: session was logged out during the crawl; '
-                                'its later results may show spurious login redirects')
+            if role != 'anonymous':
+                problem = await session_problem(contexts[role], base_url, 'session was logged out during the '
+                                                'crawl; its later results may show spurious login redirects')
+                if problem:
+                    warnings.append(f'{role}: {problem}')
         await browser.close()
     return list(results), warnings
 
@@ -308,6 +317,15 @@ def load_progress(path):
                 except json.JSONDecodeError:
                     pass
     return results
+
+
+def open_progress(path, resume):
+    """Open progress.jsonl for writing. When resuming, a half-written last line is dropped, so the next
+    result starts on its own line."""
+    if resume and os.path.exists(path):
+        with open(path, 'rb+') as f:
+            f.truncate(f.read().rfind(b'\n') + 1)
+    return open(path, 'a' if resume else 'w', encoding='utf-8')
 
 
 def load_results(path):
@@ -467,7 +485,7 @@ def main(argv=None):
     done_keys = {(r['url'], r['role']) for r in earlier}
     print(f'Crawling {len(rows)} URLs as {", ".join(args.roles)}'
           + (f' ({len(done_keys)} visits already done)' if done_keys else ''), flush=True)
-    with open(progress_path, 'a' if args.resume else 'w', encoding='utf-8') as progress:
+    with open_progress(progress_path, args.resume) as progress:
         results, warnings = asyncio.run(crawl(rows, sessions, args, done_keys, progress))
     results = earlier + results
     changes = compare(results, load_results(args.compare)) if args.compare else []

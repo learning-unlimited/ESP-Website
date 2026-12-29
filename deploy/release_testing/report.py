@@ -69,6 +69,7 @@ h3{font-size:19px;margin:0}
 .row.d0 .txt{font-weight:700}
 .row.ctx{opacity:.55}
 .txt{flex:1}
+.see{font-size:14px;color:var(--soft)}.see a{color:inherit}
 .cnt{font-size:13px;color:var(--soft);white-space:nowrap;flex:none}
 .cards{padding:0 0 10px calc(var(--d,0)*20px + 22px)}
 .chip{font-size:13px;font-weight:600;padding:1px 8px;border-radius:3px;color:#fff;white-space:nowrap;flex:none}
@@ -304,20 +305,24 @@ def theme_tabs(runs, line_text):
             f'<div class="tabs" role="tablist" aria-label="Theme">{tabs}</div>{panels}</div>')
 
 
-def row(l, st, anc, sec, runs_by_scenario):
-    """One checklist line; a line with runs folds open to show them, and starts open if it failed."""
+def row(l, st, anc, sec, runs_by_scenario, elsewhere=()):
+    """One checklist line; a line with runs folds open to show them, and starts open if it failed.
+    `elsewhere` holds the lines whose cards show the other runs that cover this one."""
     runs = [r for rs in runs_by_scenario for r in rs]
     attrs = (f'id="{l["id"]}" class="row d{l["depth"]}" style="--d:{l["depth"]}" data-depth="{l["depth"]}" '
              f'data-status="{st}" data-sec="{sec}" data-anc="{" ".join(anc)}" '
              f'data-q="{esc(" ".join([l["text"]] + [r["title"] for r in runs]).lower())}"')
     head = f'<span class="chip s-{st}">{STATUS_TEXT[st]}</span><span class="txt">{esc(l["text"])}</span>'
+    links = ', '.join(f'<a href="#{e["id"]}">{esc(short(e["text"], 40))}</a>' for e in elsewhere)
+    if links:
+        links = f'<span class="see">Shown under {links}</span>'
     if not runs:
-        return f'<div {attrs}>{head}</div>'
+        return f'<div {attrs}>{head}{links}</div>'
     shots = sum(len(r['steps']) for r in runs)
     count = (f'{len(runs)} runs' if len(runs) > 1 else '1 run') + (f' · {shots} shots' if shots else '')
     cards = ''.join(theme_tabs(rs, l['text']) if len(rs) > 1 else card(rs[0], l['text']) for rs in runs_by_scenario)
     return (f'<details {attrs}{" open" if st == "failed" else ""}><summary>{head}<span class="cnt">{count}</span>'
-            f'</summary><div class="cards">{cards}</div></details>')
+            f'</summary><div class="cards">{links}{cards}</div></details>')
 
 
 def write_report(data, path):
@@ -328,9 +333,13 @@ def write_report(data, path):
     lines = load_checklist()
     status = {l['id']: line_status(l, results) for l in lines}
     counts = Counter(status.values())
-    first_line = {}
+    # Each run's card goes under the first line it covers; its other lines link there
+    first_line, other_lines = {}, {}
     for r in results:
         first_line.setdefault(r['lines'][0], []).append(r)
+        for lid in r['lines'][1:]:
+            other_lines.setdefault(lid, {})[r['lines'][0]] = True
+    by_id = {l['id']: l for l in lines}
 
     # One section per top-level checklist line, holding the lines under it
     sections, stack = [], []
@@ -343,7 +352,8 @@ def write_report(data, path):
         for r in first_line.get(l['id'], []):
             by_scenario.setdefault(r.get('scenario', r['id']), []).append(r)
         sec['rows'].append(row(l, status[l['id']], [a['id'] for a in stack], sec['line']['id'],
-                               list(by_scenario.values())))
+                               list(by_scenario.values()),
+                               [by_id[first] for first in other_lines.get(l['id'], ()) if first != l['id']]))
         sec['counts'][status[l['id']]] += 1
         sec['lines'].append(l)
         stack.append(l)
@@ -375,6 +385,10 @@ def write_report(data, path):
     attn = ('<div class="attn"><b>Failed lines</b><ul>' + ''.join(
         f'<li><a href="#{l["id"]}">{esc(l["text"])}</a><span class="detail">{esc(short(sec_of[l["id"]]["line"]["text"]))}'
         f'</span></li>' for l in failed) + '</ul></div>') if failed else '<div class="attn">No line failed.</div>'
+    if data.get('cleanup_errors'):
+        attn += ('<div class="attn"><b>Clean-up that failed, so its test data may still be on the site</b><ul>' + ''.join(
+            f'<li>{esc(c["cleanup"])}<details><summary>Traceback</summary><pre>{esc(c["traceback"])}</pre></details></li>'
+            for c in data['cleanup_errors']) + '</ul></div>')
     cells = ''.join(
         f'<div><h4><a href="#{s["line"]["id"]}">{esc(short(s["line"]["text"], 48))}</a></h4><div class="cells">'
         + ''.join(f'<a class="s-{status[c["id"]]}" href="#{c["id"]}" title="{esc(c["text"][:80])}: '

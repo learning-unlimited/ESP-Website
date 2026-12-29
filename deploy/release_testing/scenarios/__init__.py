@@ -8,12 +8,15 @@ short with '...'. Scenarios run in MODULES order, then in definition order.
 A scenario marked themed=True runs once on each theme given to screens.py,
 for pages each theme draws differently. Themed runs on the other themes come
 after everything else, so data that several scenarios share is removed by a
-function marked @cleanup, which runs once all the runs are done.
+function marked @cleanup, which runs once all the runs are done. A scenario
+that uses data another one makes names it in needs, so that choosing only the
+later one runs both.
 """
 
 import importlib
 import os
 import re
+import traceback
 
 MODULES = ['accounts', 'program_setup', 'program_management', 'printables', 'surveys', 'program_tools', 'custom_forms', 'user_lists', 'themes', 'onsite', 'teacher_reg', 'moderators', 'student_reg', 'lottery_flow', 'volunteer', 'qsd', 'static_files', 'new_features']
 CHECKLIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'checklist.txt')
@@ -58,12 +61,14 @@ def resolve(spec, lines):
     return found[0]
 
 
-def scenario(*covers, title=None, themed=False):
-    """Register a function as the scenario for one or more checklist lines."""
+def scenario(*covers, title=None, themed=False, needs=()):
+    """Register a function as the scenario for one or more checklist lines. `needs` names the scenarios
+    earlier in its module that make the data it uses."""
     def wrap(func):
         module = func.__module__.rsplit('.', 1)[-1]
         _registry.append({'id': f'{module}.{func.__name__}', 'module': module, 'covers': covers,
-                          'title': title, 'themed': themed, 'func': func})
+                          'title': title, 'themed': themed, 'func': func,
+                          'needs': [f'{module}.{name}' for name in needs]})
         return func
     return wrap
 
@@ -75,9 +80,29 @@ def cleanup(func):
 
 
 def run_cleanups(modules):
+    """Run the cleanups for these modules. Returns (name, traceback) for each one that failed."""
+    failed = []
     for c in _cleanups:
         if c['module'] in modules:
-            c['func']()
+            try:
+                c['func']()
+            except Exception:
+                failed.append((f'{c["module"]}.{c["func"].__name__}', traceback.format_exc()))
+    return failed
+
+
+def select(scenarios, only):
+    """The scenarios named by module or id plus the ones they need, or all of them if none are named."""
+    if not only:
+        return scenarios
+    needs = {s['id']: s['needs'] for s in scenarios}
+    chosen, queue = set(), [s['id'] for s in scenarios if s['module'] in only or s['id'] in only]
+    while queue:
+        sid = queue.pop()
+        if sid not in chosen:
+            chosen.add(sid)
+            queue += needs[sid]
+    return [s for s in scenarios if s['id'] in chosen]
 
 
 def load_scenarios():

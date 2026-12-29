@@ -1,11 +1,20 @@
 """Tests for crawl.py's result handling. Run with: python -m pytest deploy/release_testing"""
 
+import asyncio
 import os
 import sys
+import threading
+from argparse import Namespace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from crawl import classify, compare, load_progress, main, slug, verdict  # noqa: E402
+import scenarios  # noqa: E402
+from crawl import (classify, compare, crawl, load_progress, main, open_progress, slug,  # noqa: E402
+                   verdict)
+from report import write_report  # noqa: E402
 
 PAGE = {'expected_roles': 'teacher, admin', 'kind': 'page'}
 
@@ -62,6 +71,16 @@ def test_load_progress_skips_a_half_written_line(tmp_path):
     assert load_progress(str(tmp_path / 'missing.jsonl')) == []
 
 
+def test_resuming_after_a_half_written_line_keeps_the_next_result(tmp_path):
+    path = tmp_path / 'progress.jsonl'
+    path.write_text('{"url": "/a", "role": "admin"}\n{"url": "/b", "ro')
+    with open_progress(str(path), resume=True) as f:
+        f.write('{"url": "/c", "role": "admin"}\n')
+    assert [r['url'] for r in load_progress(str(path))] == ['/a', '/c']
+    open_progress(str(path), resume=False).close()
+    assert load_progress(str(path)) == []
+
+
 def test_slug_is_unique_per_url():
     assert slug('/learn/a?b') != slug('/learn/a_b')
 
@@ -73,3 +92,92 @@ def test_refuses_remote_sites_without_confirmation(tmp_path):
         assert 'not a local address' in str(e)
     else:
         raise AssertionError('expected SystemExit')
+
+
+PAGES = {'/start': (200, '<script>location.replace("/broken")</script>'), '/broken': (500, 'It broke'),
+         '/fine': (200, 'Fine')}
+
+
+@pytest.fixture
+def site():
+    """A small site whose /start page loads, then moves on to a page that fails, and which drops the
+    connection for any other address."""
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path not in PAGES:
+                self.connection.close()
+                return
+            status, body = PAGES[self.path]
+            self.send_response(status)
+            self.send_header('Content-Type', 'text/html')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, *args):
+            pass
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f'http://127.0.0.1:{server.server_port}'
+    server.shutdown()
+
+
+def run_crawl(site, tmp_path, urls, roles):
+    pytest.importorskip('playwright')
+    from playwright.sync_api import Error, sync_playwright
+    chromium = os.environ.get('CRAWL_CHROMIUM')
+    try:
+        with sync_playwright() as p:
+            p.chromium.launch(executable_path=chromium).close()
+    except Error as e:
+        pytest.skip(f'no browser: {e.message.splitlines()[0]}')
+    args = Namespace(base_url=site, roles=roles, chromium=chromium, ignore_https_errors=False, concurrency=1,
+                     timeout=10, settle_ms=200, screenshots='none', allow_post=False, out=str(tmp_path))
+    sessions = {'cookie_name': 'sessionid', 'roles': {r: {'session_key': 'x'} for r in roles if r != 'anonymous'}}
+    with open(tmp_path / 'progress.jsonl', 'w') as progress:
+        return asyncio.run(crawl([dict(PAGE, url=u) for u in urls], sessions, args, set(), progress))
+
+
+def test_status_is_the_final_pages(site, tmp_path):
+    results, _ = run_crawl(site, tmp_path, ['/start', '/fine'], ['anonymous'])
+    assert [(r['url'], r['final_url'], r['status'], r['outcome']) for r in results] == [
+        ('/start', '/broken', 500, 'server-error'), ('/fine', '/fine', 200, 'ok')]
+
+
+def test_a_failed_session_check_is_a_warning(site, tmp_path):
+    results, warnings = run_crawl(site, tmp_path, ['/fine'], ['teacher'])
+    assert [r['outcome'] for r in results] == ['ok']
+    assert len(warnings) == 2 and all('teacher: could not check the session' in w for w in warnings)
+
+
+def test_failed_cleanups_are_reported_and_the_rest_still_run(monkeypatch):
+    ran = []
+
+    def broken():
+        raise RuntimeError('stuck')
+    monkeypatch.setattr(scenarios, '_cleanups', [
+        {'module': 'a', 'func': broken}, {'module': 'a', 'func': lambda: ran.append('a')},
+        {'module': 'b', 'func': lambda: ran.append('b')}])
+    failed = scenarios.run_cleanups({'a'})
+    assert ran == ['a']
+    assert [name for name, _ in failed] == ['a.broken'] and 'stuck' in failed[0][1]
+
+
+def test_select_adds_the_scenarios_a_chosen_one_needs():
+    made = [{'id': 'm.make', 'module': 'm', 'needs': []}, {'id': 'm.use', 'module': 'm', 'needs': ['m.make']},
+            {'id': 'm.other', 'module': 'm', 'needs': []}]
+    assert [s['id'] for s in scenarios.select(made, {'m.use'})] == ['m.make', 'm.use']
+    assert scenarios.select(made, {'m'}) == scenarios.select(made, set()) == made
+
+
+def test_report_links_each_covered_line_to_its_run(tmp_path):
+    result = {'id': 'm.run', 'scenario': 'm.run', 'theme': None, 'title': 'A run', 'lines': ['L2', 'L3'],
+              'steps': [], 'checks': [], 'manual': [], 'notes': [], 'js_errors': [], 'error': None,
+              'seconds': 1, 'status': 'review'}
+    write_report({'generated_at': '', 'base_url': '', 'results': [result],
+                  'cleanup_errors': [{'cleanup': 'm.tidy', 'traceback': 'Trace <1>'}]}, str(tmp_path / 'report.html'))
+    page = (tmp_path / 'report.html').read_text()
+    assert page.count('id="m.run"') == 1
+    line = page.split('id="L3"')[1].split('</div>')[0]
+    assert 'Shown under <a href="#L2">' in line
+    assert 'm.tidy' in page and 'Trace &lt;1&gt;' in page

@@ -32,6 +32,7 @@ from urllib.parse import urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCAL_HOSTS = {'localhost', '127.0.0.1', '::1'}
+SEEDED_CLASSES = {'H1', 'X2', 'X3', 'H4', 'E5', 'M6', 'C7', 'A8'}
 FILE_EMAIL_BACKEND = 'django.core.mail.backends.filebased.EmailBackend'
 VIEWPORT = {'width': 1280, 'height': 800}
 # Full-page screenshots are cut to this height so very long pages stay readable
@@ -312,11 +313,21 @@ def check_safe(base_url, allow_real_email):
     os.makedirs(settings.EMAIL_FILE_PATH, exist_ok=True)
 
 
+def check_seed():
+    """The scenarios find the seeded classes by email code, which ends in the class's database id."""
+    from esp.program.models import ClassSubject
+    codes = {c.emailcode() for c in ClassSubject.objects.filter(parent_program__url='SplashDev/2026')}
+    missing = sorted(SEEDED_CLASSES - codes)
+    if missing:
+        sys.exit(f'Splash Dev has no class {", ".join(missing)}. Run seed_dummy_data on a new database: with '
+                 '--flush, or after other classes were made, the seeded classes get other codes.')
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--base-url', default='http://127.0.0.1:8000')
     parser.add_argument('--out', required=True, help='Directory for results.json, report.html and shots/')
-    parser.add_argument('--only', default='', help='Comma-separated scenario modules or ids to run')
+    parser.add_argument('--only', default='', help='Comma-separated scenario modules or ids to run, with any they need')
     parser.add_argument('--esp-dir', default=os.path.join(HERE, '..', '..', 'esp'),
                         help='The esp/ directory of the code under test (default: this checkout)')
     parser.add_argument('--chromium', help='Path to a Chromium binary (default: Playwright\'s own)')
@@ -332,9 +343,9 @@ def main(argv=None):
 
     setup_django(os.path.abspath(args.esp_dir))
     sys.path.insert(0, HERE)
-    from scenarios import load_scenarios, run_cleanups
+    from scenarios import load_scenarios, run_cleanups, select
     only = {s.strip() for s in args.only.split(',') if s.strip()}
-    scenarios = [s for s in load_scenarios() if not only or s['module'] in only or s['id'] in only]
+    scenarios = select(load_scenarios(), only)
     themes = [t.strip() for t in args.themes.split(',') if t.strip()]
     runs = plan(scenarios, args.theme, themes)
     if args.list:
@@ -342,6 +353,7 @@ def main(argv=None):
             print(f'{run_id:48} {s["title"][:70]}')
         return
     check_safe(args.base_url, args.allow_real_email)
+    check_seed()
     os.makedirs(os.path.join(args.out, 'shots'), exist_ok=True)
 
     from playwright.sync_api import sync_playwright
@@ -352,12 +364,13 @@ def main(argv=None):
             results = run_scenarios(runs, browser, args.base_url, args.out)
         finally:
             browser.close()
-            run_cleanups({s['module'] for s in scenarios})
+            cleanup_errors = run_cleanups({s['module'] for s in scenarios})
             # Leave the site on the base theme
             use_theme(args.theme)
 
     data = {'generated_at': time.strftime('%Y-%m-%d %H:%M'), 'base_url': args.base_url,
-            'code': code_version(args.esp_dir), 'results': results}
+            'code': code_version(args.esp_dir), 'results': results,
+            'cleanup_errors': [{'cleanup': name, 'traceback': tb} for name, tb in cleanup_errors]}
     # Each result keeps when and on what code it ran, since a partial run mixes runs
     for r in results:
         r['run_at'], r['code'] = data['generated_at'], data['code']
@@ -379,6 +392,10 @@ def main(argv=None):
     write_report(data, os.path.join(args.out, 'report.html'))
     failed = sum(r['status'] == 'failed' for r in results)
     print(f'{len(results)} scenario runs, {failed} failed. Report: {os.path.join(args.out, "report.html")}')
+    if cleanup_errors:
+        for name, tb in cleanup_errors:
+            print(f'Cleanup {name} failed, so its test data may still be on the site:\n{tb}', file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == '__main__':

@@ -48,10 +48,11 @@ Useful columns:
     needs arguments (e.g. a class ID), the view only accepts POST, the view's
     name suggests it changes data (``delete``, ``signout``, ``checkin``...), or
     ``writes_on_get`` is set. A ``skip_reason`` of "no access decorator found"
-    on a crawlable row means the view may still check access in its body.
+    on a crawlable row means the view may still check access in its body. Pages
+    under ``/manage/`` are expected to be for admins only even without one.
 ``writes_on_get``
     Calls in the view that look like database writes (``.save()``,
-    ``.delete()``, ``objects.create()``...) and aren't behind a POST check.
+    ``.delete()``, ``.get_or_create()``...) and aren't behind a POST check.
     This reads only the view's own code, not the functions it calls. If a
     flagged write is harmless, add the view to ``GET_WRITES_REVIEWED`` in
     ``esp/utils/url_inventory.py`` with the reason, so the crawl visits it.
@@ -66,23 +67,25 @@ release. Filter the CSV on that column to build the manual checklist.
 Running a crawl
 ---------------
 
+Run each command from the top of the repository.
+
 1. Restore a copy of a chapter's database (or seed a dev database with
-   ``./manage.py seed_dummy_data``) and run the release's migrations on it.
+   ``esp/manage.py seed_dummy_data``) and run the release's migrations on it.
    Start the site. On a fresh dev site, load a theme first (e.g. from
    ``/themes/``) or every page will report a missing ``theme_compiled.css``.
 
 2. Write the inventory::
 
-     cd esp
-     ./manage.py url_inventory --program Splash/2026 --out-dir /tmp/crawl
+     esp/manage.py url_inventory --program Splash/2026 --out-dir /tmp/crawl
 
 3. Create login sessions, one user per role::
 
-     ./manage.py crawl_sessions --program Splash/2026 --out /tmp/crawl/sessions.json
+     esp/manage.py crawl_sessions --program Splash/2026 --out /tmp/crawl/sessions.json
 
    For each role it picks an active user, preferring one involved in the
    program (a teacher of one of its classes, an enrolled student...) and never
-   an admin for the non-admin roles. Choose users yourself with
+   an admin, of the whole site or of one program, for the non-admin roles. The
+   onsite user has a current onsite permission. Choose users yourself with
    ``--user teacher=jdoe``. ``--create-missing`` creates ``crawl_<role>`` users
    for roles with no suitable user. Sessions last 4 hours (``--hours``).
 
@@ -113,7 +116,7 @@ Running a crawl
 
 6. Open ``/tmp/crawl/results/report.html``. Then revoke the sessions::
 
-     ./manage.py crawl_sessions --revoke /tmp/crawl/sessions.json
+     esp/manage.py crawl_sessions --revoke /tmp/crawl/sessions.json
 
 Comparing two versions
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -187,7 +190,9 @@ and checks the database (for example, that an imported classroom exists). The
 report lists every checklist line with its screenshots and checks, and marks
 the lines no scenario covers yet as "by hand".
 
-Scenarios so far cover user accounts and login, and program initial setup.
+Scenarios cover most of the checklist, from accounts and program setup through
+teacher and student registration (both lotteries included) to onsite pages,
+printables, surveys, custom forms and themes.
 
 .. warning::
 
@@ -197,7 +202,11 @@ Scenarios so far cover user accounts and login, and program initial setup.
    refuses hosts other than ``localhost``, and sites whose email isn't saved to
    files unless given ``--allow-real-email``.
 
-1. Make a separate seeded database, and save its outgoing email to files by
+Run each command from the top of the repository.
+
+1. Make a new, separate database to seed (the scenarios find classes by codes
+   such as H1, which come out differently after ``seed_dummy_data --flush``, so
+   ``screens.py`` stops if the codes aren't the expected ones), and save its outgoing email to files by
    adding this to ``esp/esp/local_settings.py``::
 
      # Release screenshot runs: save outgoing email to files instead of sending it
@@ -212,8 +221,8 @@ Scenarios so far cover user accounts and login, and program initial setup.
      export DATABASE_NAME=esp_screens MEMCACHED_LOCATION=127.0.0.1:11212 \
             ESP_EMAIL_FILE_PATH=/tmp/esp-screens-mail
      memcached -d -p 11212
-     cd esp && ./manage.py migrate && ./manage.py seed_dummy_data
-     ./manage.py runserver 127.0.0.1:8001
+     esp/manage.py migrate && esp/manage.py seed_dummy_data
+     esp/manage.py runserver 127.0.0.1:8001
 
 3. In another shell with the same variables and the site's Python
    environment (with Playwright installed, as for the crawl, and
@@ -223,7 +232,8 @@ Scenarios so far cover user accounts and login, and program initial setup.
          --base-url http://127.0.0.1:8001 --out /tmp/screens
 
    ``--only accounts`` runs one module, and ``--only program_setup.deadlines``
-   one scenario; ``--list`` lists the runs. Results of partial runs are merged
+   one scenario, plus any scenario that makes data it needs; ``--list`` lists
+   the runs. Results of partial runs are merged
    into the existing report. Pages each theme draws differently (login and
    account pages, surveys, custom forms and one printable so far) run once on each theme in ``--themes`` (default
    ``bigpicture,droplets,fruitsalad``), shown in the report with a tab per
@@ -243,8 +253,9 @@ Scenarios so far cover user accounts and login, and program initial setup.
    record of having filled them in, are removed once all the runs are done.
    The custom form scenarios do the same with two "Release check" forms
    linked to Splash Dev's teacher and student custom form modules, which are
-   turned on only while a scenario needs them; teacher1's major and daytime
-   phone, which the teacher form changes, are put back. The theme scenarios
+   turned on only while a scenario needs them; the records that the forms were
+   filled in are removed too, and teacher1's major and daytime phone, which the
+   teacher form changes, are put back. The theme scenarios
    switch themes, change the theme settings, upload logos and recompile the
    stylesheet; each one copies the theme tags and the theme files under
    ``MEDIA_ROOT`` first and puts them back when it ends. The onsite
@@ -252,8 +263,10 @@ Scenarios so far cover user accounts and login, and program initial setup.
    check out a test projector and add a template override; the records,
    registrations and other rows they add are deleted when each one ends.
    While they run, Splash Dev briefly gets accounts and line items (the seed
-   has none, and "Paid?" needs them), and one section's timeslots move to
-   today so the teacher check-in buttons work; both are undone afterwards.
+   has none, and "Paid?" needs them), one section's timeslots move to today
+   so the teacher check-in buttons work, and another's moves to the current
+   time so its attendance page shows who is there now; all are undone
+   afterwards.
    The teacher registration scenarios mostly register a throwaway teacher
    (``relteach``), who is deleted with their classes and records when each
    one ends; the quiz form, meetings, resource type and the ``Teacher/Webapp``
@@ -296,7 +309,9 @@ Scenarios so far cover user accounts and login, and program initial setup.
    checklist section at a time, the counts at the top filter lines by status,
    and the search box searches every section. Click a line to see its
    screenshots and checks (failed lines start open). A link such as
-   ``report.html#L35`` opens that checklist line.
+   ``report.html#L35`` opens that checklist line. If removing the test data
+   fails, the report and ``screens.py``'s output say so, and it exits with
+   status 1.
 
 A scenario is a function in a module listed in ``scenarios/__init__.py``,
 registered with ``@scenario('checklist line', ...)``. Name a line by its text,
@@ -307,4 +322,5 @@ for pages whose look depends on the theme. The function gets a
 ``show_pdf`` (which can POST a form, for printables that pick users that
 way). Themed runs on the other themes come after everything else, so data
 several scenarios share is removed by a function marked ``@cleanup``, which
-runs once all the runs are done.
+runs once all the runs are done. If a scenario uses data another one makes, add
+``needs=['the_other_function']`` so that ``--only`` runs both.
