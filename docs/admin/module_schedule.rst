@@ -266,6 +266,8 @@ Until a gate opens, students held at it see a page saying when it opens, alongsi
 
 The student checklist also marks a step inside its time window as "(closed)", or with its opening date, when the deadline that its page checks with ``meets_deadline`` isn't open for the student (``ProgramModuleObj.main_view_deadline_state``). If the step is required, it still has to be done before the student can confirm, so it still counts in the progress bar.
 
+Students also can't confirm while a required step is still to open for them (``ProgramModuleObj.still_to_open``), even if it's done: when its time window hasn't started, or its own deadline is still to open and hasn't been open for them before. The registration main page lists these steps under the "Confirm" button.
+
 Schedule Conflict Detection Engine
 -----------------------------------
 Phase-based registration programs use mutual exclusion rules (e.g. lottery signup and FCFS registration cannot run concurrently):

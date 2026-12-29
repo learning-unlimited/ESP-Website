@@ -92,6 +92,8 @@ class ChargePaymentStatementDescriptorTest(TestCase):
             'ponumber': self.iac.get_id(),
         })
         request.user = self.student
+        request.program = self.program
+        request.session = {}
 
         fake_charge = MagicMock()
         fake_charge.id = 'ch_test_123'

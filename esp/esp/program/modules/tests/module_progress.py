@@ -37,12 +37,14 @@ from unittest import mock
 
 from django.contrib.auth.models import Group
 from django.template import Context
-from django.test import RequestFactory, SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase, override_settings
 
+from esp.accounting.controllers import IndividualAccountingController
 from esp.program.models import ClassCategories, Program, ProgramModule, StudentRegistration
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context, get_checklist_progress, get_module_page_checklist_context
 from esp.program.modules.handlers.studentcustomformmodule import StudentCustomFormModule
+from esp.program.modules.handlers.studentregtwophase import StudentRegTwoPhase
 from esp.program.templatetags.modules import registration_checklist
 from esp.program.tests import ProgramFrameworkTest
 from esp.themes.controllers import ThemeController
@@ -129,7 +131,7 @@ class RegistrationChecklistTagTest(ProgramFrameworkTest):
 
     def test_reuses_checklist_from_view(self):
         """The main pages pass their own checklist, which the tag must not replace."""
-        checklist = {'modules': [], 'options': self.crmi, 'completedAll': True, 'program': self.program}
+        checklist = {'modules': [], 'options': self.crmi, 'open_steps_done': True, 'program': self.program}
         self.assertIs(self._checklist('teach', checklist=checklist), checklist)
 
     def test_view_can_turn_off_checklist(self):
@@ -454,10 +456,137 @@ class ClosedStepsTest(ProgramFrameworkTest):
         self.program.program_modules.add(profile)
         url = '/learn/%s/profile' % self.program.url
         self.assertNotContains(self.client.get(url), '/finaid"')
+        self._register_onsite()
+        self.assertContains(self.client.get(url), '/finaid"')
+
+    def _register_onsite(self):
         session = self.client.session
         session['user_morph'] = {'onsite': True, 'olduser_id': self.admins[0].id, 'retTitle': 'OnSite Registration!'}
         session.save()
-        self.assertContains(self.client.get(url), '/finaid"')
+
+    def _assert_confirming(self, allowed):
+        """Check the main page's button and the page it leads to."""
+        response = self.client.get('/learn/%s/studentreg' % self.program.url)
+        self.assertContains(response, 'disabled="disabled"', count=int(not allowed))
+        self.client.get('/learn/%s/confirmreg' % self.program.url)
+        self.assertEqual(self.program.isConfirmed(self.student), allowed)
+        return response
+
+    def _sign_up_for_class(self):
+        StudentRegistration.objects.filter(user=self.student).delete()
+        self.program.sections()[0].preregister_student(self.student, overridefull=True)
+
+    def test_students_cant_confirm_before_a_required_step_opens(self):
+        """Even one that's done, such as signing up for classes when the class lottery assigned some."""
+        self._require('StudentClassRegModule')
+        self._sign_up_for_class()
+        self._open_only('Student/All')
+        classreg = self._pmo('StudentClassRegModule')
+        classreg.start_date = datetime(2099, 11, 12)
+        classreg.save()
+        response = self._assert_confirming(False)
+        self.assertContains(response, 'Still to open:')
+        self.assertContains(response, 'Sign up for Classes (November 12).')
+        self.assertContains(response, 'Sign up for Classes opens on November 12.')
+        self.assertNotContains(response, 'All registration requirements are done.')
+        classreg.start_date = datetime(2000, 1, 1)
+        classreg.save()
+        self._assert_confirming(True)
+
+    def test_optional_steps_still_to_open_dont_stop_students_confirming(self):
+        self._open_only('Student/All')
+        finaid = self._pmo('FinancialAidAppModule')
+        finaid.start_date = datetime(2099, 11, 12)
+        finaid.save()
+        self._assert_confirming(True)
+
+    def test_required_steps_that_have_ended_dont_stop_students_confirming(self):
+        self._require('FinancialAidAppModule')
+        self._open_only('Student/All')
+        finaid = self._pmo('FinancialAidAppModule')
+        finaid.end_date = datetime(2000, 1, 1)
+        finaid.save()
+        self._assert_confirming(True)
+
+    def test_students_cant_confirm_before_a_required_steps_deadline_opens(self):
+        self._require('StudentClassRegModule')
+        self._sign_up_for_class()
+        self._open_only('Student/MainPage', 'Student/Confirm')
+        self._open('Student/Classes', role=Group.objects.get(name='Student'), start_date=datetime(2099, 11, 12))
+        response = self._assert_confirming(False)
+        self.assertContains(response, 'Sign up for Classes (November 12).')
+        self.assertContains(response, 'Sign up for Classes opens on November 12.')
+
+    def test_a_required_step_opens_once_its_window_and_deadline_both_have(self):
+        self._require('FinancialAidAppModule')
+        self._open_only('Student/MainPage', 'Student/Confirm')
+        self._open('Student/Finaid', role=Group.objects.get(name='Student'), start_date=datetime(2099, 11, 12))
+        finaid = self._pmo('FinancialAidAppModule')
+        for start, opens in ((1, 12), (20, 20)):
+            finaid.start_date = datetime(2099, 11, start)
+            finaid.save()
+            self.assertContains(self._assert_confirming(False), '%s (November %s).' % (finaid.get_link_title(), opens))
+            # Deadlines don't hold students registered onsite
+            self.assertEqual([m.opens_on for m in self._checklist(onsite=True)['still_to_open']], [finaid.start_date])
+
+    def test_the_checklist_gives_the_date_of_an_unfinished_step_on_the_main_page(self):
+        """Class registration has no page of its own, so its deadline isn't its main view's."""
+        self._require('StudentClassRegModule')
+        StudentRegistration.objects.filter(user=self.student).delete()
+        self._open('Student/Classes', role=Group.objects.get(name='Student'), start_date=datetime(2099, 11, 12))
+        self.assertEqual(self._states()['StudentClassRegModule'], 'upcoming')
+        response = self.client.get('/learn/%s/studentreg' % self.program.url)
+        self.assertContains(response, 'Sign up for Classes opens on November 12.')
+
+    def test_students_can_confirm_between_two_openings_of_a_deadline(self):
+        self._require('StudentClassRegModule')
+        self._sign_up_for_class()
+        self._open_only('Student/MainPage', 'Student/Confirm')
+        role = Group.objects.get(name='Student')
+        self._open('Student/Classes', role=role, start_date=datetime(2000, 1, 1), end_date=datetime(2000, 2, 1))
+        self._open('Student/Classes', role=role, start_date=datetime(2099, 11, 12))
+        self._assert_confirming(True)
+
+    def test_only_a_class_lottery_that_hasnt_opened_before_stops_students_confirming(self):
+        self.program.program_modules.add(ProgramModule.objects.get(handler='StudentRegTwoPhase'))
+        self.program.getModules()
+        self._require('StudentRegTwoPhase')
+        # Student/All doesn't open the class lottery early
+        self._open_only('Student/All')
+        role = Group.objects.get(name='Student')
+        self._open('Student/Classes/Lottery', role=role, start_date=datetime(2099, 11, 12))
+        lottery = next(m for m in self.program.getModules(tl='learn') if m.module.handler == 'StudentRegTwoPhase')
+        self.assertTrue(lottery.still_to_open(self.student))
+        self.assertFalse(lottery.still_to_open(self.student, onsite=True))
+        self._assert_confirming(False)
+        self._open('Student/All', role=role, start_date=datetime(2000, 1, 1), end_date=datetime(2000, 2, 1))
+        self._assert_confirming(False)
+        # Nor does closing one of its deadlines before it opens
+        self._open('Student/Classes/Lottery', user=self.student, start_date=datetime(2099, 11, 11), end_date=datetime(2000, 2, 1))
+        self._assert_confirming(False)
+        self._open('Student/Classes/Lottery', role=role, start_date=datetime(2000, 1, 1), end_date=datetime(2000, 2, 1))
+        self._assert_confirming(True)
+
+    def test_a_class_lottery_closed_before_it_opens_doesnt_stop_students_confirming(self):
+        self.program.program_modules.add(ProgramModule.objects.get(handler='StudentRegTwoPhase'))
+        self.program.getModules()
+        self._require('StudentRegTwoPhase')
+        self._open_only('Student/All')
+        self._open('Student/Classes/Lottery', user=self.student, start_date=datetime(2099, 11, 12), end_date=datetime(2000, 2, 1))
+        self.assertEqual(self._states()['StudentRegTwoPhase'], 'closed')
+        self._assert_confirming(True)
+
+    def test_steps_stay_linked_while_a_required_step_is_still_to_open(self):
+        """Forcing required steps doesn't hold students at one that hasn't opened."""
+        self._require('StudentClassRegModule')
+        self._open_only('Student/All')
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.force_show_required_modules = True
+        scrmi.save()
+        classreg = self._pmo('StudentClassRegModule')
+        classreg.start_date = datetime(2099, 11, 12)
+        classreg.save()
+        self.assertContains(self.client.get('/learn/%s/studentreg' % self.program.url), '/finaid"')
 
     def test_confirmed_students_can_view_their_receipt_with_a_step_left_to_do(self):
         self._require('StudentClassRegModule')
@@ -474,6 +603,58 @@ class ClosedStepsTest(ProgramFrameworkTest):
         self.assertEqual(Record.objects.filter(user=self.student, event__name='reg_confirmed').count(), 1)
         with mock.patch.object(Program, 'user_can_join', return_value=False):
             self.assertEqual(self.client.get(confirm).status_code, 200)
+
+    @override_settings(STRIPE_CONFIG={'secret_key': 'sk_test_' + 'A' * 24, 'publishable_key': 'pk_test_' + 'A' * 24})
+    def _pay_by_card(self):
+        """The page shown after paying, with only the call to Stripe replaced."""
+        iac = IndividualAccountingController(self.program, self.student)
+        iac.ensure_required_transfers()
+        with mock.patch('esp.program.modules.handlers.creditcardmodule_stripe.stripe.Charge.create') as charge:
+            charge.return_value.id = 'ch_test'
+            response = self.client.post('/learn/%s/charge_payment' % self.program.url, {
+                'totalcost_cents': int(iac.amount_due() * 100), 'stripeToken': 'tok_visa', 'ponumber': iac.get_id()})
+        charge.assert_called_once()
+        self.assertContains(response, 'We have received your credit card payment')
+        return response
+
+    def test_the_payment_page_links_to_the_receipt_once_students_can_confirm(self):
+        self._require('StudentClassRegModule', 'CreditCardModule_Stripe')
+        self._sign_up_for_class()
+        self._open_only('Student/All')
+        classreg = self._pmo('StudentClassRegModule')
+        classreg.start_date = datetime(2099, 11, 12)
+        classreg.save()
+        self.assertNotContains(self._pay_by_card(), '/confirmreg"')
+        classreg.start_date = datetime(2000, 1, 1)
+        classreg.save()
+        self.assertContains(self._pay_by_card(), '/confirmreg"')
+        with mock.patch.object(Program, 'user_can_join', return_value=False):
+            self.assertNotContains(self._pay_by_card(), '/confirmreg"')
+        StudentRegistration.objects.filter(user=self.student).delete()
+        self.assertNotContains(self._pay_by_card(), '/confirmreg"')
+        Record.objects.create(user=self.student, program=self.program, event=RecordType.objects.get(name='reg_confirmed'))
+        self.assertContains(self._pay_by_card(), '/confirmreg"')
+
+    def test_the_payment_page_links_to_the_receipt_for_students_registered_onsite(self):
+        self._require('StudentClassRegModule')
+        self._sign_up_for_class()
+        self._open_only('Student/MainPage')
+        self._open('Student/Classes', role=Group.objects.get(name='Student'), start_date=datetime(2099, 11, 12))
+        self.assertNotContains(self._pay_by_card(), '/confirmreg"')
+        self._register_onsite()
+        self.assertContains(self._pay_by_card(), '/confirmreg"')
+
+    def test_the_payment_page_shows_when_the_class_lottery_opens_while_its_date_is_looked_up(self):
+        self.program.program_modules.add(ProgramModule.objects.get(handler='StudentRegTwoPhase'))
+        self.program.getModules()
+        self._sign_up_for_class()
+        self._open_only('Student/All')
+        lottery = next(m for m in self.program.getModules(tl='learn') if m.module.handler == 'StudentRegTwoPhase')
+        self.assertIsNone(lottery.start_date)
+        # Its only deadline was still to open when the state was read, but isn't any more
+        with mock.patch.object(StudentRegTwoPhase, '_lottery_state', return_value='upcoming'):
+            self.assertIsNone(lottery.opens_at(self.student))
+            self._pay_by_card()
 
     def test_steps_whose_window_has_ended_dont_count_for_administrators(self):
         """Administrators' lists of open modules include the closed ones."""
