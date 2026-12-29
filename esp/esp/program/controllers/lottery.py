@@ -1051,8 +1051,16 @@ class LotteryAssignmentController(object):
         program_sections = set(ClassSection.objects.filter(parent_class__parent_program=self.program).values_list('id', flat=True))
         if not set(self.section_ids.tolist()) <= program_sections:
             raise LotteryException("These schedules include class sections that aren't in this program, so they weren't saved.")
-        if not set(self.student_ids.tolist()) <= lottery_student_ids:
-            raise LotteryException("These schedules include students who aren't in this program's lottery, so they weren't saved.")
+        others = [int(i) for i in set(self.student_ids.tolist()) - lottery_student_ids]
+        if others:
+            # Students who withdrew their preferences since the schedules were generated aren't lotteried any more, but
+            # withdrawing expires their stars and priorities rather than deleting them, so those still count
+            lottery_student_ids |= set(StudentRegistration.objects.filter(
+                user__in=others, section__parent_class__parent_program=self.program).values_list('user', flat=True))
+            lottery_student_ids |= set(StudentSubjectInterest.objects.filter(
+                user__in=others, subject__parent_program=self.program).values_list('user', flat=True))
+            if not set(others) <= lottery_student_ids:
+                raise LotteryException("These schedules include students who aren't in this program's lottery, so they weren't saved.")
 
     def clear_mailman_list(self, list_name):
         contents = list_contents(list_name)
