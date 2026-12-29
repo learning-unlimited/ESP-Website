@@ -123,7 +123,7 @@ describe("ChangelogFetcher", function() {
 });
 
 describe("ChangelogFetcher's effect on what is selected", function() {
-    var fetcher, sections, moderators, section, moderator;
+    var fetcher, matrix, sections, moderators, section, moderator;
 
     var scheduling = function(id, room, timeslots) {
         return { id: id, is_scheduling: true, is_moderator: false, room_name: room, timeslots: timeslots };
@@ -155,7 +155,13 @@ describe("ChangelogFetcher's effect on what is selected", function() {
             assignModeratorLocal: jasmine.createSpy("assignModeratorLocal"),
             unassignModeratorLocal: jasmine.createSpy("unassignModeratorLocal"),
         };
-        fetcher = new ChangelogFetcher({ sections: sections, moderatorDirectory: moderators }, {});
+        matrix = {
+            sections: sections,
+            moderatorDirectory: moderators,
+            hideAvailability: jasmine.createSpy("hideAvailability"),
+            showAvailability: jasmine.createSpy("showAvailability"),
+        };
+        fetcher = new ChangelogFetcher(matrix, {});
     });
 
     it("only applies a section's last scheduling change", function() {
@@ -181,6 +187,14 @@ describe("ChangelogFetcher's effect on what is selected", function() {
         expect(moderators.selectModerator).not.toHaveBeenCalled();
         expect(moderators.assignModeratorLocal).not.toHaveBeenCalled();
         expect(moderators.unassignModeratorLocal).not.toHaveBeenCalled();
+    });
+
+    it("updates the selection's availability if anything changed", function() {
+        apply([]);
+        expect(matrix.showAvailability).not.toHaveBeenCalled();
+        apply([scheduling(2, "5", [3])]);
+        expect(matrix.hideAvailability).toHaveBeenCalled();
+        expect(matrix.showAvailability).toHaveBeenCalled();
     });
 
     it("only unselects the section whose moderators changed", function() {

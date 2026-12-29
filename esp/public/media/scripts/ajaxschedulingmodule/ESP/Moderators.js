@@ -137,6 +137,10 @@ function ModeratorDirectory(el, moderators) {
         $j.each(this.filtered_moderators(), function (id, moderator) {
             var row = new ModeratorRow(moderator, $j("<tr/>"), this);
             row.render();
+            if (this.selectedModerator === moderator) {
+                this.selectedModeratorCell = row.moderatorCell;
+                this.selectedModeratorCell.el.addClass("selected-moderator");
+            }
             row.el.appendTo(table);
         }.bind(this))
         table.appendTo(this.el);
@@ -293,13 +297,14 @@ function ModeratorDirectory(el, moderators) {
      */
     this.assignModerator = function (section) {
         var override = this.matrix.sectionInfoPanel.override;
+        var moderator = this.selectedModerator;
         this.matrix.sections.apiClient.assign_moderator(
             section.id,
-            this.selectedModerator.id,
+            moderator.id,
             override,
             function () {
                 // If successful, update moderator info
-                this.assignModeratorLocal(section);
+                this.assignModeratorLocal(section, moderator);
             }.bind(this),
             function (msg) {
                 // If unsuccessful, report the error message
@@ -332,12 +337,13 @@ function ModeratorDirectory(el, moderators) {
      * @param section: A section object
      */
     this.unassignModerator = function (section) {
+        var moderator = this.selectedModerator;
         this.matrix.sections.apiClient.unassign_moderator(
             section.id,
-            this.selectedModerator.id,
+            moderator.id,
             function () {
                 // If successful, update moderator info
-                this.unassignModeratorLocal(section);
+                this.unassignModeratorLocal(section, moderator);
             }.bind(this),
             function (msg) {
                 // If unsuccessful, report the error message

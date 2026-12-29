@@ -63,7 +63,8 @@ function ChangelogFetcher(matrix, api_client){
             }
         }
 
-        if (data.changelog) {
+        if (data.changelog && data.changelog.length > 0) {
+            this.matrix.hideAvailability();
             // The log includes this browser's own changes, so only apply the last of each kind for a section:
             // replaying the earlier ones would undo and redo it
             var kind = function(change){
@@ -101,6 +102,7 @@ function ChangelogFetcher(matrix, api_client){
                 }
                 this.last_applied_index = change.index;
             }.bind(this));
+            this.matrix.showAvailability();
         }
 
         $j("#loadingOverlay").remove();
