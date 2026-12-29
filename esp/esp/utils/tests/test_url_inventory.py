@@ -6,9 +6,11 @@ import json
 import os
 import tempfile
 import textwrap
+from datetime import datetime, timedelta
 from importlib import import_module
 
 from django.conf import settings
+from django.contrib.auth.models import Group
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
 
@@ -16,7 +18,7 @@ from esp.program.models import ProgramModule
 from esp.program.modules.base import main_call
 from esp.qsd.models import QuasiStaticData
 from esp.tests.factories import make_program, make_user
-from esp.users.models import ESPUser
+from esp.users.models import ESPUser, Permission
 from esp.utils import url_inventory as inv
 from esp.utils.management.commands.crawl_sessions import create_user, pick_user
 
@@ -113,6 +115,12 @@ class WritesOnGetTest(SimpleTestCase):
                 Thing.objects.filter(a=1).update(b=2)
         '''), ['Thing.objects.filter(a=1).update()'])
 
+    def test_get_or_create(self):
+        self.assertEqual(self.writes('''
+            def view(self, request):
+                app, created = FinancialAidRequest.objects.get_or_create(user=request.user)
+        '''), ['FinancialAidRequest.objects.get_or_create()'])
+
     def test_nested_blocks_are_scanned(self):
         self.assertEqual(self.writes('''
             def view(self, request):
@@ -185,7 +193,10 @@ class InventoryTest(TestCase):
         self.assertEqual(self.by_url['/manage/programs/']['expected_roles'], 'admin')
         self.assertEqual(self.by_url['/myesp/signout/']['crawlable'], 'no')
         prog_type, prog_term = self.program.url.split('/', 1)
-        self.assertIn(f'/manage/{prog_type}/{prog_term}/module_schedule/', self.by_url)
+        # No access decorator, but it refuses everyone except admins
+        row = self.by_url[f'/manage/{prog_type}/{prog_term}/module_schedule/']
+        self.assertEqual(row['expected_roles'], 'admin')
+        self.assertEqual(self.by_url['/']['crawlable'], 'yes')
 
     def test_django_admin_site_expects_admin(self):
         admin_rows = [r for r in self.rows if r['view'].startswith('django.contrib.admin.')
@@ -245,6 +256,14 @@ class CrawlSessionsTest(TestCase):
         self.run_command(user=['student=crawl_test_student'], roles='student')
         self.assertEqual(os.stat(self.out).st_mode & 0o077, 0)
 
+    def test_an_existing_file_is_made_private(self):
+        with open(self.out, 'w', encoding='utf-8') as f:
+            f.write('{}')
+        os.chmod(self.out, 0o644)
+        make_user('Student', username='crawl_test_student')
+        self.run_command(user=['student=crawl_test_student'], roles='student')
+        self.assertEqual(os.stat(self.out).st_mode & 0o077, 0)
+
     def test_revoke_deletes_the_sessions(self):
         make_user('Student', username='crawl_test_student')
         key = self.run_command(user=['student=crawl_test_student'], roles='student')['roles']['student']['session_key']
@@ -257,6 +276,33 @@ class CrawlSessionsTest(TestCase):
         admin.makeRole('Student')
         student = make_user('Student', username='crawl_test_student')
         self.assertEqual(pick_user('student', None), student)
+
+    def test_pick_user_skips_users_with_admin_permissions(self):
+        program = make_program()
+        now = datetime.now()
+        for name, end in (('one_program', None), ('expired', now - timedelta(days=1))):
+            teacher = make_user('Teacher', username=f'crawl_test_{name}')
+            Permission.objects.create(user=teacher, permission_type='Administer', program=program,
+                                      start_date=now - timedelta(days=2), end_date=end)
+        self.assertEqual(pick_user('teacher', program).username, 'crawl_test_expired')
+
+        # The permission can also come from a group
+        Permission.objects.create(role=Group.objects.get(name='Teacher'), permission_type='Administer')
+        self.assertIsNone(pick_user('teacher', program))
+
+    def test_pick_user_needs_a_current_onsite_permission(self):
+        program, other = make_program(), make_program(program_type='Other')
+        now, day = datetime.now(), timedelta(days=1)
+        for name, prog, start, end in (('expired', program, now - 2 * day, now - day),
+                                       ('future', program, now + day, None),
+                                       ('other', other, now - day, None)):
+            Permission.objects.create(user=make_user('Student', username=f'crawl_test_{name}'),
+                                      permission_type='Onsite', program=prog, start_date=start, end_date=end)
+        self.assertIsNone(pick_user('onsite', program))
+        self.assertEqual(pick_user('onsite', None).username, 'crawl_test_other')
+        current = make_user('Student', username='crawl_test_current')
+        Permission.objects.create(user=current, permission_type='Onsite', program=program, start_date=now - day)
+        self.assertEqual(pick_user('onsite', program), current)
 
     def test_create_user_makes_an_onsite_user(self):
         program = make_program()

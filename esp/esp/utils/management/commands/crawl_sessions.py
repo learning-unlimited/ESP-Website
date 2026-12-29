@@ -20,6 +20,7 @@ from importlib import import_module
 from django.conf import settings
 from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
 from django.core.management.base import BaseCommand, CommandError
+from django.db.models import Q
 from django.utils import timezone
 
 from esp.program.models import Program, StudentRegistration
@@ -30,6 +31,15 @@ LOGIN_ROLES = ['student', 'teacher', 'volunteer', 'onsite', 'admin']
 ROLE_GROUPS = {'student': 'Student', 'teacher': 'Teacher', 'volunteer': 'Volunteer', 'admin': 'Administrator'}
 
 
+def users_with_permission(permission_type, program=None):
+    """A filter for users who hold a permission now, themselves or through a group, for `program` if given."""
+    perms = Permission.objects.filter(Permission.is_valid_qobject(), permission_type=permission_type)
+    if program is not None:
+        perms = perms.filter(Q(program=program) | Q(program=None))
+    return (Q(id__in=perms.filter(user__isnull=False).values('user'))
+            | Q(groups__in=perms.filter(user=None, role__isnull=False).values('role')))
+
+
 def pick_user(role, program):
     """An active user for a role, preferring one involved in the program.
 
@@ -37,14 +47,12 @@ def pick_user(role, program):
     """
     users = ESPUser.objects.filter(is_active=True)
     if role != 'admin':
-        users = users.exclude(groups__name='Administrator')
+        users = users.exclude(groups__name='Administrator').exclude(users_with_permission('Administer'))
     preferred = ESPUser.objects.none()
     if role == 'admin':
         users = users.filter(groups__name='Administrator')
     elif role == 'onsite':
-        users = users.filter(permission__permission_type='Onsite')
-        if program is not None:
-            preferred = users.filter(permission__program=program)
+        users = users.filter(users_with_permission('Onsite', program))
     else:
         users = users.filter(groups__name=ROLE_GROUPS[role])
         if program is not None and role == 'teacher':
@@ -150,8 +158,9 @@ class Command(BaseCommand):
             result['roles'][role] = {'username': user.username, 'session_key': make_session(user, options['hours'])}
             self.stdout.write(f'{role:10} {user.username}')
 
-        # Owner-only permissions: the file holds login tokens
+        # Owner-only permissions, also if the file already exists: it holds login tokens
         fd = os.open(options['out'], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(fd, 0o600)
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
             json.dump(result, f, indent=1)
         self.stdout.write(f'Wrote {options["out"]}. It contains login tokens: '

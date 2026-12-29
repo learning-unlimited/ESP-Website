@@ -69,6 +69,9 @@ UNSAFE_VIEW_WORDS = (
 GET_WRITES_REVIEWED = {
     'StudentRegProfileModule.profile': "copies a legacy e_mail field into the user's own contact info",
     'TeacherRegProfileModule.profile': "copies a legacy e_mail field into the user's own contact info",
+    'esp.web.views.main.home': "adds the 'home' navbar category if the site has none",
+    'StudentRegTwoPhase.studentreg2phase': 'adds any missing Priority/N registration types',
+    'StudentRegTwoPhase.rank_classes': 'adds any missing Priority/N registration types',
 }
 
 FIELDS = [
@@ -106,7 +109,7 @@ NO_INFO = ViewInfo([], '', '', [])
 
 # Method calls that look like database writes
 WRITE_CALLS = {
-    'delete', 'save', 'bulk_create', 'bulk_update', 'update_or_create',
+    'delete', 'save', 'bulk_create', 'bulk_update', 'update_or_create', 'get_or_create',
     'makeRole', 'makeAdmin', 'set_password', 'preregister_student',
     'unpreregister_student', 'send_mail', 'send_email',
 }
@@ -371,6 +374,8 @@ def urlconf_rows(program=None):
             roles, note = ['admin'], 'Django admin site (staff only)'
         else:
             roles, note = expected_roles(decorators)
+            if note == NO_DECORATOR and pattern.startswith('manage/'):
+                roles, note = ['admin'], 'under /manage/ but no access decorator found'
         url = _concrete_url(pattern, fill)
         # Two patterns can produce the same URL; Django serves the first
         if url is not None:
