@@ -191,13 +191,15 @@ class LotteryAssignmentController(object):
                                           permission_type='Administer')
         selected = set(ESPUser.objects.filter(id__in=student_ids).filter(
             Q(id__in=perms.filter(user__isnull=False).values('user')) |
-            # A role permission that also has a user filter is left to the full check below, as in Permission.user_has_perm
+            # Role permissions that also have a user filter are left to the full check below, which applies them only
+            # to the filter's members, as Permission.user_has_perm and ESPUser.isAdministrator do
             Q(groups__in=perms.filter(user__isnull=True, role__isnull=False, user_filter__isnull=True).values('role')) |
             Q(groups__name='Administrator') |
             Q(id__in=admin.filter(user__isnull=False).values('user')) |
-            Q(groups__in=admin.filter(user__isnull=True, role__isnull=False).values('role'))).values_list('id', flat=True))
-        if perms.filter(user_filter__isnull=False).exists():
-            # Dynamic user filters need the full check
+            Q(groups__in=admin.filter(user__isnull=True, role__isnull=False, user_filter__isnull=True).values('role'))
+        ).values_list('id', flat=True))
+        if perms.filter(user_filter__isnull=False).exists() or admin.filter(user_filter__isnull=False).exists():
+            # Dynamic user filters need the full check, which also counts administrators
             rest = ESPUser.objects.filter(id__in=set(student_ids) - selected)
             selected |= {user.id for user in rest if user.can_skip_phase_zero(self.program)}
         return selected
