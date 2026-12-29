@@ -5,6 +5,7 @@ import os
 import sys
 import threading
 from argparse import Namespace
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -15,6 +16,8 @@ import scenarios  # noqa: E402
 from crawl import (SESSION_CANARY, classify, compare, crawl, load_progress, main,  # noqa: E402
                    open_progress, slug, verdict)
 from report import write_report  # noqa: E402
+from scenarios.support import slot_around  # noqa: E402
+from screens import plan  # noqa: E402
 
 PAGE = {'expected_roles': 'teacher, admin', 'kind': 'page'}
 
@@ -195,3 +198,23 @@ def test_report_links_each_covered_line_to_its_run(tmp_path):
     line = page.split('id="L3"')[1].split('</div>')[0]
     assert 'Shown under <a href="#L2">' in line
     assert 'm.tidy' in page and 'Trace &lt;1&gt;' in page
+
+
+def test_plan_runs_a_scenario_after_the_themed_one_it_needs():
+    made = [{'id': 'm.fill', 'themed': True, 'needs': []}, {'id': 'm.review', 'themed': False, 'needs': ['m.fill']},
+            {'id': 'm.other', 'themed': False, 'needs': []}]
+
+    def order(themes):
+        return [run_id for _, _, run_id in plan(made, 'base', themes)]
+
+    assert order(['base', 'x']) == ['m.fill@base', 'm.review', 'm.other', 'm.fill@x']
+    assert order(['x']) == ['m.other', 'm.fill@x', 'm.review']
+
+
+def test_slot_around_stays_in_progress_and_ends_today():
+    day = datetime(2026, 12, 29)
+    assert slot_around(day.replace(hour=12)) == (day.replace(hour=11, minute=30), day.replace(hour=12, minute=30))
+    assert slot_around(day.replace(second=5)) == (day, day.replace(minute=30, second=5))
+    late = day.replace(hour=23, minute=57)
+    assert slot_around(late)[1] == day.replace(hour=23, minute=59, second=59)
+    assert slot_around(late.replace(minute=58, second=30)) is None

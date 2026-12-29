@@ -1,6 +1,8 @@
 """Helpers for scenarios that turn program modules on, set tags, add rows or move timeslots, and put things back."""
 
+import time
 from contextlib import contextmanager
+from datetime import date, datetime, timedelta
 
 from scenarios.program_management import flush_cache
 
@@ -103,10 +105,9 @@ def program_accounting(prog, cost=20):
 @contextmanager
 def timeslots_today(*events):
     """Move these timeslots to today, keeping their times of day, while the block runs."""
-    import datetime
     before = [(e, e.start, e.end) for e in events]
     for event in events:
-        shift = datetime.date.today() - event.start.date()
+        shift = date.today() - event.start.date()
         event.start += shift
         event.end += shift
         event.save()
@@ -120,15 +121,23 @@ def timeslots_today(*events):
         flush_cache()
 
 
+def slot_around(now):
+    """The start and end of a timeslot that is in progress and ends today, or None in the day's last two minutes."""
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    last = midnight + timedelta(days=1, seconds=-1)
+    if last - now < timedelta(minutes=2):
+        return None
+    return max(now - timedelta(minutes=30), midnight), min(now + timedelta(minutes=30), last)
+
+
 @contextmanager
 def timeslot_now(event):
-    """Move this timeslot so it is in progress (and ends today) while the block runs."""
-    import datetime
+    """Move this timeslot so it is in progress (and ends today) while the block runs. Just before midnight, wait
+    for the next day, so the timeslot can't end while the block runs."""
     before = (event.start, event.end)
-    now = datetime.datetime.now()
-    half_hour = datetime.timedelta(minutes=30)
-    event.start = max(now - half_hour, now.replace(hour=0, minute=0))
-    event.end = min(now + half_hour, now.replace(hour=23, minute=59, second=59))
+    while not (slot := slot_around(datetime.now())):
+        time.sleep(5)
+    event.start, event.end = slot
     event.save()
     flush_cache()
     try:

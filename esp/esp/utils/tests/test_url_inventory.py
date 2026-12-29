@@ -299,10 +299,17 @@ class CrawlSessionsTest(TestCase):
             Permission.objects.create(user=make_user('Student', username=f'crawl_test_{name}'),
                                       permission_type='Onsite', program=prog, start_date=start, end_date=end)
         self.assertIsNone(pick_user('onsite', program))
-        self.assertEqual(pick_user('onsite', None).username, 'crawl_test_other')
+        self.assertIsNone(pick_user('onsite', None))
         current = make_user('Student', username='crawl_test_current')
         Permission.objects.create(user=current, permission_type='Onsite', program=program, start_date=now - day)
         self.assertEqual(pick_user('onsite', program), current)
+
+        # Without a program, the permission has to be for all of them
+        self.assertIsNone(pick_user('onsite', None))
+        everywhere = make_user('Student', username='crawl_test_everywhere')
+        Permission.objects.create(user=everywhere, permission_type='Onsite', start_date=now - day)
+        self.assertEqual(pick_user('onsite', None), everywhere)
+        self.assertTrue(everywhere.isOnsite())
 
     def test_create_user_makes_an_onsite_user(self):
         program = make_program()

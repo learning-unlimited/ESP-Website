@@ -1,7 +1,5 @@
 """Custom forms: building them, and teachers and students filling them in during registration."""
 
-import datetime
-
 from scenarios import cleanup, scenario
 from scenarios.program_management import PROG, program, submit
 
@@ -10,7 +8,6 @@ STUDENT_FORM = 'Release check student form'
 LABEL_HTML = 'Favorite <b>color</b>'
 HELP_HTML = 'Use <i>one</i> word'
 INSTRUCTIONS_HTML = 'Please answer <a href="https://example.org/">honestly</a>.'
-STARTED = datetime.datetime.now()
 MAJOR = 'Release check major'
 BAD_PHONE = '555-555-0199'
 PHONE = '(544) 555-0199'
@@ -39,16 +36,26 @@ def disable(prog, handler):
     prog.program_modules.remove(custom_form_modules()[handler])
 
 
+def completion_records(prog, username, event):
+    """The user's records of having done a custom form step."""
+    from esp.users.models import Record
+    return list(Record.objects.filter(user__username=username, program=prog, event__name=event))
+
+
+def restore_completion(prog, username, event, before):
+    """Put these records back, since submitting a form replaces them with a new one."""
+    from esp.users.models import Record
+    Record.objects.filter(user__username=username, program=prog, event__name=event).delete()
+    for record in before:
+        record.save(force_insert=True)
+
+
 @cleanup
 def remove_release_forms():
     from esp.customforms.DynamicModel import DynamicModelHandler
     from esp.customforms.models import Form
     from esp.tagdict.models import Tag
-    from esp.users.models import Record
     prog = program()
-    # Submitting a form marks its registration step as done
-    Record.objects.filter(program=prog, event__name__in=['teacher_extra_form_done', 'student_extra_form_done'],
-                          time__gte=STARTED).delete()
     for form in Form.objects.filter(title__in=[TEACHER_FORM, STUDENT_FORM]):
         for key in ('teach_extraform_id', 'learn_extraform_id'):
             if Tag.getProgramTag(key, prog) == str(form.id):
@@ -240,6 +247,7 @@ def teacher_form(run):
     teacher = ESPUser.objects.get(username='teacher1')
     profile = teacher.getLastProfile()
     old = (profile.teacher_info.major, profile.contact_user.phone_day)
+    done_before = completion_records(prog, 'teacher1', 'teacher_extra_form_done')
     turned_on = enable(prog, 'TeacherCustomFormModule')
     try:
         run.login_as('teacher1')
@@ -314,6 +322,7 @@ def teacher_form(run):
     finally:
         if turned_on:
             disable(prog, 'TeacherCustomFormModule')
+        restore_completion(prog, 'teacher1', 'teacher_extra_form_done', done_before)
         profile = ESPUser.objects.get(username='teacher1').getLastProfile()
         profile.teacher_info.major, profile.contact_user.phone_day = old
         profile.teacher_info.save()
@@ -329,6 +338,7 @@ def student_form(run):
     prog = program()
     form = release_form(STUDENT_FORM)
     run.require('The student form exists (made by the build_forms scenario)', form is not None)
+    done_before = completion_records(prog, 'student1', 'student_extra_form_done')
     turned_on = enable(prog, 'StudentCustomFormModule')
     try:
         run.login_as('student1')
@@ -347,3 +357,4 @@ def student_form(run):
     finally:
         if turned_on:
             disable(prog, 'StudentCustomFormModule')
+        restore_completion(prog, 'student1', 'student_extra_form_done', done_before)

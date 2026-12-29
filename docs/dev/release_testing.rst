@@ -85,7 +85,8 @@ Run each command from the top of the repository.
    For each role it picks an active user, preferring one involved in the
    program (a teacher of one of its classes, an enrolled student...) and never
    an admin, of the whole site or of one program, for the non-admin roles. The
-   onsite user has a current onsite permission. Choose users yourself with
+   onsite user has a current onsite permission (for all programs, if you leave
+   out ``--program``). Choose users yourself with
    ``--user teacher=jdoe``. ``--create-missing`` creates ``crawl_<role>`` users
    for roles with no suitable user. Sessions last 4 hours (``--hours``).
 
@@ -320,7 +321,8 @@ for pages whose look depends on the theme. The function gets a
 ``Run`` (see ``screens.py``) with ``login_as``, ``goto``, ``shot``, ``check``,
 ``manual`` (a step a person still has to do), ``note``, ``emails`` and
 ``show_pdf`` (which can POST a form, for printables that pick users that
-way). Themed runs on the other themes come after everything else, so data
+way). Themed runs on the other themes come after everything else, except
+scenarios that need their data when ``--themes`` leaves out ``--theme``, so data
 several scenarios share is removed by a function marked ``@cleanup``, which
 runs once all the runs are done. If a scenario uses data another one makes, add
 ``needs=['the_other_function']`` so that ``--only`` runs both.

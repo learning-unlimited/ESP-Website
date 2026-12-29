@@ -248,11 +248,15 @@ def email_text(msg):
 
 def plan(scenarios, base_theme, themes):
     """(theme, scenario, run id) for each run: everything on the base theme in order, then
-    the themed scenarios again on each other theme, so each theme is loaded once."""
+    the themed scenarios again on each other theme, so each theme is loaded once. If the themed scenarios
+    don't run on the base theme, the ones that need their data come last."""
+    themed = {sc['id'] for sc in scenarios if sc['themed']}
+    late = [] if base_theme in themes else [sc for sc in scenarios
+                                            if not sc['themed'] and themed.intersection(sc['needs'])]
     runs = [(base_theme, sc, sc['id'] + (f'@{base_theme}' if sc['themed'] else '')) for sc in scenarios
-            if not sc['themed'] or base_theme in themes]
+            if sc not in late and (not sc['themed'] or base_theme in themes)]
     runs += [(t, sc, f'{sc["id"]}@{t}') for t in themes if t != base_theme for sc in scenarios if sc['themed']]
-    return runs
+    return runs + [(base_theme, sc, sc['id']) for sc in late]
 
 
 def use_theme(name):

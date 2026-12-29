@@ -31,11 +31,10 @@ LOGIN_ROLES = ['student', 'teacher', 'volunteer', 'onsite', 'admin']
 ROLE_GROUPS = {'student': 'Student', 'teacher': 'Teacher', 'volunteer': 'Volunteer', 'admin': 'Administrator'}
 
 
-def users_with_permission(permission_type, program=None):
-    """A filter for users who hold a permission now, themselves or through a group, for `program` if given."""
-    perms = Permission.objects.filter(Permission.is_valid_qobject(), permission_type=permission_type)
-    if program is not None:
-        perms = perms.filter(Q(program=program) | Q(program=None))
+def users_with_permission(permission_type, scope=Q()):
+    """A filter for users who hold a permission now, themselves or through a group. `scope` limits which
+    programs' permissions count."""
+    perms = Permission.objects.filter(scope, Permission.is_valid_qobject(), permission_type=permission_type)
     return (Q(id__in=perms.filter(user__isnull=False).values('user'))
             | Q(groups__in=perms.filter(user=None, role__isnull=False).values('role')))
 
@@ -52,7 +51,8 @@ def pick_user(role, program):
     if role == 'admin':
         users = users.filter(groups__name='Administrator')
     elif role == 'onsite':
-        users = users.filter(users_with_permission('Onsite', program))
+        # Without a program, isOnsite() only accepts a permission for all programs
+        users = users.filter(users_with_permission('Onsite', Q(program=program) | Q(program=None)))
     else:
         users = users.filter(groups__name=ROLE_GROUPS[role])
         if program is not None and role == 'teacher':
