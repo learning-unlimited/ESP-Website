@@ -298,13 +298,20 @@ function ModeratorDirectory(el, moderators) {
     this.assignModerator = function (section) {
         var override = this.matrix.sectionInfoPanel.override;
         var moderator = this.selectedModerator;
+        var changelogFetcher = this.matrix.scheduler.changelogFetcher;
+        var last_applied_index = changelogFetcher.last_applied_index;
         this.matrix.sections.apiClient.assign_moderator(
             section.id,
             moderator.id,
             override,
             function () {
                 // If successful, update moderator info
-                this.assignModeratorLocal(section, moderator);
+                if (changelogFetcher.last_applied_index === last_applied_index) {
+                    this.assignModeratorLocal(section, moderator);
+                } else {
+                    // Another admin's later change may have been applied already
+                    changelogFetcher.getChanges();
+                }
             }.bind(this),
             function (msg) {
                 // If unsuccessful, report the error message
@@ -338,12 +345,19 @@ function ModeratorDirectory(el, moderators) {
      */
     this.unassignModerator = function (section) {
         var moderator = this.selectedModerator;
+        var changelogFetcher = this.matrix.scheduler.changelogFetcher;
+        var last_applied_index = changelogFetcher.last_applied_index;
         this.matrix.sections.apiClient.unassign_moderator(
             section.id,
             moderator.id,
             function () {
                 // If successful, update moderator info
-                this.unassignModeratorLocal(section, moderator);
+                if (changelogFetcher.last_applied_index === last_applied_index) {
+                    this.unassignModeratorLocal(section, moderator);
+                } else {
+                    // Another admin's later change may have been applied already
+                    changelogFetcher.getChanges();
+                }
             }.bind(this),
             function (msg) {
                 // If unsuccessful, report the error message

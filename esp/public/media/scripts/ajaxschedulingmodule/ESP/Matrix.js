@@ -422,6 +422,16 @@ function Matrix(
         return this.cells[room_id][this.timeslots.get_by_id(timeslot_id).order];
     };
 
+    /**
+     * Whether the matrix has a cell for the room and timeslot
+     *
+     * @param room_id: The ID of the room
+     * @param timeslot_id: The ID of the timeslot
+     */
+    this.hasCell = function(room_id, timeslot_id){
+        return room_id in this.cells && !!this.timeslots.get_by_id(timeslot_id);
+    };
+
 
     /**
      * Checks a section we want to schedule in room_id during schedule_timeslots
