@@ -148,8 +148,8 @@ class StudentRegPhaseZeroManage(ProgramModuleObj):
                 winners.user_set.add(*students)
                 override_perm = Permission(permission_type='OverridePhaseZero', role=winners, start_date=datetime.datetime.now(), program=prog)
                 override_perm.save()
-                # The registration main page has no deadline of its own besides Student/All, which programs with
-                # a student lottery usually close; the other steps follow their own deadlines
+                # The registration main page may have no deadline of its own besides Student/All, which programs
+                # with a student lottery usually close; the other steps follow their own deadlines
                 mainpage_perm = Permission(permission_type='Student/MainPage', role=winners, start_date=datetime.datetime.now(), program=prog)
                 mainpage_perm.save()
                 if 'perms' in post:

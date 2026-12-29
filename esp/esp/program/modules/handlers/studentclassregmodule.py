@@ -56,6 +56,7 @@ from esp.program.models.class_ import CATALOG_UNSORTABLE_FIELDS, parse_catalog_s
 from esp.utils.web import render_to_response
 from esp.middleware      import ESPError, ESPError_NoLog
 from django.contrib import messages
+from esp.qsd.models      import QuasiStaticData
 from esp.users.models    import ESPUser, Permission
 from esp.tagdict.models  import Tag
 from esp.utils.no_autocookie import disable_csrf_cookie_update
@@ -160,6 +161,7 @@ def apply_schedule_autocorrect(request, prog, webapp=False):
 class StudentClassRegModule(ProgramModuleObj):
     doc = """Allows students to directly enroll in classes."""
     permission_types = ('Student/Classes',)
+    view_only_outside_window = True
 
     @classmethod
     def module_properties(cls):
@@ -248,7 +250,37 @@ class StudentClassRegModule(ProgramModuleObj):
 
     def isCompleted(self, user=None):
         user = self._resolve_user(user)
-        return user.getSectionsFromProgram(self.program).exclude(parent_class__category__is_lunch=True).exists()
+        # Before the module opens, saved class lottery preferences aren't classes yet
+        verbs = ['Enrolled'] if self.start_date and self.start_date > datetime.now() else None
+        return user.getSectionsFromProgram(self.program, verbs=verbs).exclude(
+            parent_class__category__is_lunch=True).exists()
+
+    def opens_at(self, user=None):
+        """When class registration opens for the user: the module's own start,
+        or their next Student/Classes deadline's if that is later."""
+        user = self._resolve_user(user)
+        if Permission.user_has_perm(user, 'Student/Classes', program=self.program):
+            return self.start_date
+        starts = Permission.q_permissions_on_program(
+            Q(user=user) | Q(user=None), 'Student/Classes', self.program, is_valid=False,
+        ).filter(start_date__gt=datetime.now()).order_by('start_date').values_list('start_date', flat=True).distinct()
+        next_deadline = next((start for start in starts if Permission.user_has_perm(
+            user, 'Student/Classes', program=self.program, when=start)), None)
+        return max(filter(None, [self.start_date, next_deadline]), default=None)
+
+    def opens_later(self, user=None):
+        """opens_at() if that is still to come, otherwise None."""
+        opens = self.opens_at(user)
+        return opens if opens and opens > datetime.now() else None
+
+    def omits_schedule_intro(self):
+        """Whether to leave out the text above the schedule: outside the module's window or before the student's
+        deadline opens, the default text (about adding classes and confirming) doesn't apply, but text the
+        program wrote may."""
+        if not (self.view_only or self.opens_later()):
+            return False
+        url = QuasiStaticData.prog_qsd_url(self.program, 'class_schedule_header_text')
+        return QuasiStaticData.objects.get_by_url(url) is None
 
     def makeSelfCheckinLink(self):
         if self.deadline_met():
@@ -264,15 +296,15 @@ class StudentClassRegModule(ProgramModuleObj):
         if extension is not None:
             return super().deadline_met(extension)
         else:
-            return super().deadline_met('/Classes')
+            return not self.view_only and super().deadline_met('/Classes')
 
     def deadline_met_or_lottery_open(self, extension=None):
         #   Allow default extension to be overridden if necessary
         if extension is not None:
             return self.deadline_met(extension)
         else:
-            return self.deadline_met(extension) or \
-                   super().deadline_met('/Classes/Lottery')
+            return not self.view_only and (self.deadline_met(extension) or
+                                           super().deadline_met('/Classes/Lottery'))
 
     def _catalog_deadline_closed(self, prog):
         """Return True if a Student/Catalog deadline exists and is currently closed."""
@@ -308,14 +340,20 @@ class StudentClassRegModule(ProgramModuleObj):
         user = get_current_request().user
         program = self.program
         scrmi = self.program.studentclassregmoduleinfo
+        if self.view_only and not self.has_ended():
+            # Before the module opens, saved class lottery preferences aren't classes yet
+            context = self.prepare_static(user, program, context=context, scrm = self, verbs=['Enrolled'])
+            context['allow_removal'] = False
+            return context
         return self.prepare_static(user, program, context=context, scrm = self)
 
     @staticmethod
-    def prepare_static(user, program, context=None, scrm = ""):
+    def prepare_static(user, program, context=None, scrm = "", verbs=None):
         if context is None:
             context = {}
         from esp.program.controllers.studentclassregmodule import RegistrationTypeController as RTC
-        verbs = RTC.getVisibleRegistrationTypeNames(prog=program)
+        if verbs is None:
+            verbs = RTC.getVisibleRegistrationTypeNames(prog=program)
         regProf = RegistrationProfile.getLastForProgram(user, program)
         timeslots = program.getTimeSlots(types=['Class Time Block', 'Compulsory'])
         classList = ClassSection.prefetch_catalog_data(regProf.preregistered_classes(verbs=verbs))
