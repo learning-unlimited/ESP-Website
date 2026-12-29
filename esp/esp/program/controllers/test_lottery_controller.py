@@ -11,6 +11,7 @@ Refs: #3780, #794
 """
 
 import json
+from datetime import datetime
 from unittest.mock import patch
 
 import numpy
@@ -758,6 +759,20 @@ class LotteryImportProgramScopingTest(LotteryTestBase):
         ctrl = self._make_controller()
         with self.assertRaises(LotteryException):
             ctrl.import_assignments(self._data_with_section(missing_id))
+
+    def test_import_keeps_students_who_withdrew_their_preferences(self):
+        # Without a student lottery. Withdrawing expires a student's stars and priorities (StudentRegTwoPhase)
+        row = int(numpy.nonzero(self.ctrl.student_sections.any(axis=1))[0][0])
+        withdrawn = int(self.ctrl.student_ids[row])
+        StudentRegistration.valid_objects().filter(
+            user_id=withdrawn, section__parent_class__parent_program=self.program).update(end_date=datetime.now())
+        StudentSubjectInterest.valid_objects().filter(
+            user_id=withdrawn, subject__parent_program=self.program).update(end_date=datetime.now())
+        ctrl = self._make_controller()
+        self.assertNotIn(withdrawn, ctrl.lotteried_students)
+        ctrl.import_assignments(self.data)
+        ctrl.save_assignments(try_mailman=False)
+        self.assertEqual(self._enrolled(self.program), self.assigned)
 
     def test_import_refuses_student_outside_lottery(self):
         outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')
