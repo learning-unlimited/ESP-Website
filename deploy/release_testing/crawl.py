@@ -248,8 +248,12 @@ async def session_problem(context, base_url, logged_out):
     from playwright.async_api import Error as PlaywrightError
     page = await context.new_page()
     try:
-        await page.goto(base_url + SESSION_CANARY, wait_until='load')
-        return logged_out if urlparse(page.url).path.startswith(LOGIN_PATHS) else None
+        response = await page.goto(base_url + SESSION_CANARY, wait_until='load')
+        if urlparse(page.url).path.startswith(LOGIN_PATHS):
+            return logged_out
+        if response is None or not response.ok:
+            return f'could not check the session: {SESSION_CANARY} returned {response and response.status}'
+        return None
     except PlaywrightError as e:
         return f'could not check the session: {str(e).splitlines()[0][:300]}'
     finally:
@@ -320,11 +324,18 @@ def load_progress(path):
 
 
 def open_progress(path, resume):
-    """Open progress.jsonl for writing. When resuming, a half-written last line is dropped, so the next
-    result starts on its own line."""
+    """Open progress.jsonl for writing. When resuming, a last line without its newline is completed, or
+    dropped if it is half-written, so the next result starts on its own line."""
     if resume and os.path.exists(path):
         with open(path, 'rb+') as f:
-            f.truncate(f.read().rfind(b'\n') + 1)
+            kept = f.read()
+            last = kept[kept.rfind(b'\n') + 1:]
+            try:
+                if last:
+                    json.loads(last)
+                    f.write(b'\n')
+            except json.JSONDecodeError:
+                f.truncate(len(kept) - len(last))
     return open(path, 'a' if resume else 'w', encoding='utf-8')
 
 

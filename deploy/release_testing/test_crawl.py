@@ -12,8 +12,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(__file__))
 
 import scenarios  # noqa: E402
-from crawl import (classify, compare, crawl, load_progress, main, open_progress, slug,  # noqa: E402
-                   verdict)
+from crawl import (SESSION_CANARY, classify, compare, crawl, load_progress, main,  # noqa: E402
+                   open_progress, slug, verdict)
 from report import write_report  # noqa: E402
 
 PAGE = {'expected_roles': 'teacher, admin', 'kind': 'page'}
@@ -74,6 +74,12 @@ def test_load_progress_skips_a_half_written_line(tmp_path):
 def test_resuming_after_a_half_written_line_keeps_the_next_result(tmp_path):
     path = tmp_path / 'progress.jsonl'
     path.write_text('{"url": "/a", "role": "admin"}\n{"url": "/b", "ro')
+    with open_progress(str(path), resume=True) as f:
+        f.write('{"url": "/c", "role": "admin"}\n')
+    assert [r['url'] for r in load_progress(str(path))] == ['/a', '/c']
+
+    # A whole result that only lacks its newline is kept
+    path.write_text('{"url": "/a", "role": "admin"}')
     with open_progress(str(path), resume=True) as f:
         f.write('{"url": "/c", "role": "admin"}\n')
     assert [r['url'] for r in load_progress(str(path))] == ['/a', '/c']
@@ -148,6 +154,14 @@ def test_a_failed_session_check_is_a_warning(site, tmp_path):
     results, warnings = run_crawl(site, tmp_path, ['/fine'], ['teacher'])
     assert [r['outcome'] for r in results] == ['ok']
     assert len(warnings) == 2 and all('teacher: could not check the session' in w for w in warnings)
+
+
+def test_an_error_from_the_session_check_is_a_warning(site, tmp_path, monkeypatch):
+    monkeypatch.setitem(PAGES, SESSION_CANARY, (500, 'It broke'))
+    _, warnings = run_crawl(site, tmp_path, ['/fine'], ['teacher'])
+    assert len(warnings) == 2 and all('returned 500' in w for w in warnings)
+    monkeypatch.setitem(PAGES, SESSION_CANARY, (200, 'My account'))
+    assert run_crawl(site, tmp_path, ['/fine'], ['teacher'])[1] == []
 
 
 def test_failed_cleanups_are_reported_and_the_rest_still_run(monkeypatch):

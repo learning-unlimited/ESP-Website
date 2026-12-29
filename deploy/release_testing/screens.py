@@ -364,7 +364,8 @@ def main(argv=None):
             results = run_scenarios(runs, browser, args.base_url, args.out)
         finally:
             browser.close()
-            cleanup_errors = run_cleanups({s['module'] for s in scenarios})
+            cleaned = {s['module'] for s in scenarios}
+            cleanup_errors = run_cleanups(cleaned)
             # Leave the site on the base theme
             use_theme(args.theme)
 
@@ -385,6 +386,9 @@ def main(argv=None):
             r.setdefault('code', earlier_data.get('code'))
             earlier[r['id']] = r
         earlier.update({r['id']: r for r in results})
+        # An earlier failed cleanup still stands unless this run did it again
+        data['cleanup_errors'] += [c for c in earlier_data.get('cleanup_errors', [])
+                                   if c['cleanup'].split('.')[0] not in cleaned]
         order = [run_id for _, _, run_id in plan(load_scenarios(), args.theme, themes)]
         data['results'] = sorted(earlier.values(), key=lambda r: order.index(r['id']) if r['id'] in order else 1e9)
     with open(results_path, 'w', encoding='utf-8') as f:
