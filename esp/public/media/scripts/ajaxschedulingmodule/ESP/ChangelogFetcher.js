@@ -9,16 +9,10 @@ function ChangelogFetcher(matrix, api_client){
     this.api_client = api_client;
     this.matrix = matrix;
 
-    // Get the index of the last change in the changelog
+    // The index of the last change in the changelog that was applied
     this.last_applied_index = 0;
     // The first fetch replays changes from before the page was loaded
     this.caught_up = false;
-    var self = this;
-    $j.getJSON('ajax_schedule_last_changed', function(data, status) {
-        if (status == "success") {
-            self.last_applied_index = data['latest_index'];
-        }
-    });
 
     /**
      * Poll for changes every interval milliseconds.
@@ -65,7 +59,7 @@ function ChangelogFetcher(matrix, api_client){
 
     /**
      * Whether a change is about a section, moderator, room or timeslot that isn't on this page,
-     * because it was added after the page was loaded or has been deleted since the change.
+     * because it was added after the page was loaded or has been removed since the change.
      *
      * @param change: an entry of the changelog
      */
@@ -101,7 +95,11 @@ function ChangelogFetcher(matrix, api_client){
             }
         }
 
-        if (data.changelog && data.changelog.length > 0) {
+        // Another fetch may have applied some of these already, if its response arrived first
+        var changelog = (data.changelog || []).filter(function(change){
+            return change.index > this.last_applied_index;
+        }.bind(this));
+        if (changelog.length > 0) {
             this.matrix.hideAvailability();
             // The log includes this browser's own changes, so only apply the last of each kind for a section:
             // replaying the earlier ones would undo and redo it
@@ -109,10 +107,10 @@ function ChangelogFetcher(matrix, api_client){
                 return [change.id, !!change.is_scheduling, !!change.is_moderator, change.moderator].join();
             };
             var last = {};
-            $j.each(data.changelog, function(i, change){
+            $j.each(changelog, function(i, change){
                 last[kind(change)] = i;
             });
-            $j.each(data.changelog, function(i, change){
+            $j.each(changelog, function(i, change){
                 if (last[kind(change)] !== i) {
                     return;
                 }

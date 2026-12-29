@@ -423,13 +423,14 @@ function Matrix(
     };
 
     /**
-     * Whether the matrix has a cell for the room and timeslot
+     * Whether the matrix has a cell for the room and timeslot that a section can be shown in
      *
      * @param room_id: The ID of the room
      * @param timeslot_id: The ID of the timeslot
      */
     this.hasCell = function(room_id, timeslot_id){
-        return room_id in this.cells && !!this.timeslots.get_by_id(timeslot_id);
+        return room_id in this.cells && !!this.timeslots.get_by_id(timeslot_id) &&
+            !this.getCell(room_id, timeslot_id).disabled;
     };
 
 

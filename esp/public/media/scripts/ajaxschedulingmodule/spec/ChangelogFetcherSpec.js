@@ -133,13 +133,12 @@ describe("ChangelogFetcher's effect on what is selected", function() {
     };
     var apply = function(changes) {
         $j.each(changes, function(i, change) {
-            change.index = i + 1;
+            change.index = fetcher.last_applied_index + i + 1;
         });
         fetcher.applyChangeLog({ changelog: changes });
     };
 
     beforeEach(function() {
-        spyOn($j, "getJSON");
         section = { id: 1, moderators: [] };
         moderator = { id: 9 };
         sections = {
@@ -221,7 +220,6 @@ describe("Staying in sync with other admins", function() {
     };
 
     beforeEach(function() {
-        spyOn($j, "getJSON");
         spyOn($j.fn, "trigger");
         log = [];
         cells = {};
@@ -298,10 +296,45 @@ describe("Staying in sync with other admins", function() {
         expect(cell(2, 1)).toBe(sections.getById(2));
     });
 
+    it("ignores a response that arrives after a more recent one", function() {
+        var callbacks = [];
+        spyOn(api, "get_change_log").andCallFake(function(index, callback) {
+            var changes = log.slice();
+            callbacks.push(function() { callback({ changelog: changes }); });
+        });
+        schedule(1, "4", [1]);
+        fetcher.getChanges();
+        schedule(1, "5", [1]);
+        fetcher.getChanges();
+        callbacks[1]();
+        callbacks[0]();
+        expect(sections.scheduleAssignments[1].room_id).toEqual(5);
+        expect(fetcher.last_applied_index).toEqual(2);
+    });
+
     it("shows a section again once another one leaves its cell", function() {
         sections.scheduleSectionLocal(sections.getById(1), 2, [1]);
         sections.scheduleSectionLocal(sections.getById(1), 4, [1]);
         expect(cell(2, 1)).toBe(sections.getById(2));
+    });
+
+    it("updates the selected section's availability after putting another one back", function() {
+        sections.scheduleSection(sections.getById(1), 4, 1);
+        spyOn(matrix, "showAvailability").andCallFake(function() {
+            expect(sections.scheduleAssignments[1].room_id).toEqual(1);
+        });
+        api.schedule_section.mostRecentCall.args[5]("rejected");
+        expect(matrix.showAvailability).toHaveBeenCalled();
+    });
+
+    it("applies a moderator change once it's confirmed, even if another moderator is selected", function() {
+        moderators.selectedModerator = moderators.getById(9);
+        moderators.assignModerator(sections.getById(1));
+        moderators.selectedModerator = { id: 8 };
+        moderate(1, true);
+        api.assign_moderator.mostRecentCall.args[3]();
+        expect(sections.getById(1).moderators).toEqual([9]);
+        expect(moderators.selectedModerator.id).toEqual(8);
     });
 
     it("keeps another admin's later moderator change", function() {
