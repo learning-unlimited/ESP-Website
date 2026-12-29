@@ -55,7 +55,7 @@ $j(function() {
       </div>
       <div class="modal-body">
         This class will be permanently deleted from your schedule.
-        If the class fills with new students, you will be unable to add it back to your schedule.
+        {% if module.view_only %}You won't be able to add it back while class registration is closed.{% else %}If the class fills with new students, you will be unable to add it back to your schedule.{% endif %}
         Are you sure?
       </div>
       <div class="modal-footer">
@@ -85,8 +85,9 @@ $j(function() {
   </div>
 </div>
 
-<p>
 {% load render_qsd %}
+{% if not module.omits_schedule_intro %}
+<p>
 {% inline_program_qsd_block program "class_schedule_header_text" %}
 Below is your class schedule for {{ program.niceName }}.  You can
 <a href="/learn/{{one}}/{{two}}/catalog">click here</a> to view the full 
@@ -100,11 +101,18 @@ receive instructions on how to get to the program and what to do when
 you arrive. 
 </p>
 {% end_inline_program_qsd_block %}
+{% endif %}
 
 {% if not module.deadline_met_or_lottery_open %}
     <center>
     <div class="alert alert-info">
-    Note: Student registration is no longer open. Please use this page to view your schedule. {% if completedAll %}You can still click `Save' to view your receipt. {% endif %}
+    {% with opens=module.opens_later %}
+    {% if opens %}
+    Class registration opens on {{ opens|date:"F j \a\t g:i A" }}. Until then, you can use this page to view your schedule.
+    {% else %}
+    Note: Student registration is no longer open. Please use this page to view your schedule. {% if completedAll and can_confirm and not no_confirm %}You can still click &#8220;{% if isConfirmed %}{{ scrmi.view_button_text }}&#8221; to view your receipt.{% else %}{{ scrmi.confirm_button_text }}&#8221; to confirm your registration.{% endif %} {% endif %}
+    {% endif %}
+    {% endwith %}
     </div>
     </center>
     <br />

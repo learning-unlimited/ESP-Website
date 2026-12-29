@@ -64,7 +64,7 @@ Welcome to the Program Lottery for {{program.niceName}}. Any student that submit
 {% if lottery_run %}
 {# The lottery has already been run, so student must not have won #}
 <h1>
-The student lottery has been run and <u>{% if num_allowed_users > 1 %}your group was{% else %}you were{% endif %} not selected</u>. Please try again next time.
+The student lottery has been run and <u>{% if lottery_size > 1 %}your group was{% else %}you were{% endif %} not selected</u>. Please try again next time.
 </h1>
 {% elif lottery_perm %}
 {# Lottery is still open, student entered #}
@@ -135,15 +135,16 @@ The student lottery is now closed. No more changes may be made at this time. Thi
         </form>
         </div>
         </center>
+
+        <script>
+        var toggle  = document.getElementById("toggle");
+        var content = document.getElementById("program_form");
+
+        toggle.addEventListener("click", function(){
+          content.classList.toggle("show");
+        }, false);
+        </script>
     {% endif %}
 {% endif %}
 
-<script>
-var toggle  = document.getElementById("toggle");
-var content = document.getElementById("program_form");
-
-toggle.addEventListener("click", function(){
-  content.classList.toggle("show");
-}, false);
-</script>
 {% endblock %}

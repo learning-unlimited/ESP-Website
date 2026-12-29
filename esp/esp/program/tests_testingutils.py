@@ -13,6 +13,7 @@ from esp.program.models import (
     FinancialAidRequest, RegistrationProfile,
 )
 from esp.program.models.class_ import ClassSubject
+from esp.tests.factories import LOTTERY_DATES
 from esp.tests.util import CacheFlushTestCase as TestCase, user_role_setup
 from esp.users.models import ESPUser, ContactInfo, Record, RecordType
 
@@ -65,11 +66,11 @@ class TestDataCleanupTest(TestCase):
                 'base_cost': '0',
                 'sibling_discount': '0',
             }
-            pcf = ProgramCreationForm(prog_form_values)
+            pcf = ProgramCreationForm({**prog_form_values, **LOTTERY_DATES})
             if not pcf.is_valid():
                 raise Exception("ProgramCreationForm errors: %s" % pcf.errors)
             temp_prog = pcf.save(commit=False)
-            perms, modules = prepare_program(temp_prog, pcf.data)
+            perms, modules = prepare_program(temp_prog, prog_form_values)
             new_prog = pcf.save(commit=False)
             ptype_slug = re.sub(
                 r'[-\s]+', '_',
