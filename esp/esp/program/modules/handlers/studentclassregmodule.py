@@ -252,7 +252,8 @@ class StudentClassRegModule(ProgramModuleObj):
         user = self._resolve_user(user)
         # Before the module opens, saved class lottery preferences aren't classes yet
         verbs = ['Enrolled'] if self.start_date and self.start_date > datetime.now() else None
-        return (len(user.getSectionsFromProgram(self.program, verbs=verbs)[:1]) > 0)
+        return user.getSectionsFromProgram(self.program, verbs=verbs).exclude(
+            parent_class__category__is_lunch=True).exists()
 
     def opens_at(self, user=None):
         """When class registration opens for the user: the module's own start,

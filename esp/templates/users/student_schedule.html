@@ -110,7 +110,7 @@ you arrive.
     {% if opens %}
     Class registration opens on {{ opens|date:"F j \a\t g:i A" }}. Until then, you can use this page to view your schedule.
     {% else %}
-    Note: Student registration is no longer open. Please use this page to view your schedule. {% if completedAll and can_confirm and not no_confirm %}You can still click &#8220;{% if isConfirmed %}{{ scrmi.view_button_text }}&#8221; to view your receipt.{% else %}{{ scrmi.confirm_button_text }}&#8221; to confirm your registration.{% endif %} {% endif %}
+    Note: Student registration is no longer open. Please use this page to view your schedule. {% if can_confirm and not no_confirm %}{% if isConfirmed %}You can still click &#8220;{{ scrmi.view_button_text }}&#8221; to view your receipt.{% elif completedAll %}You can still click &#8220;{{ scrmi.confirm_button_text }}&#8221; to confirm your registration.{% endif %}{% endif %}
     {% endif %}
     {% endwith %}
     </div>

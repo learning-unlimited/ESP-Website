@@ -32,17 +32,21 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
+from datetime import datetime
 from unittest import mock
 
+from django.contrib.auth.models import Group
 from django.template import Context
 from django.test import RequestFactory, SimpleTestCase
 
-from esp.program.models import ProgramModule
+from esp.program.models import ClassCategories, Program, ProgramModule, StudentRegistration
 from esp.program.modules.base import ProgramModuleObj
 from esp.program.modules.checklist import get_checklist_context, get_checklist_progress, get_module_page_checklist_context
+from esp.program.modules.handlers.studentcustomformmodule import StudentCustomFormModule
 from esp.program.templatetags.modules import registration_checklist
 from esp.program.tests import ProgramFrameworkTest
 from esp.themes.controllers import ThemeController
+from esp.users.models import Permission, Record, RecordType
 
 
 class RegistrationChecklistTagTest(ProgramFrameworkTest):
@@ -329,6 +333,203 @@ class TeacherChecklistLayoutIntegrationTest(ProgramFrameworkTest):
         self.assertContains(response, 'class="vModuleLink"')
 
 
+class ClosedStepsTest(ProgramFrameworkTest):
+    """The student checklist lists steps whose page's deadline isn't open as closed."""
+
+    def setUp(self):
+        modules = [ProgramModule.objects.get(handler=handler, module_type='learn') for handler in (
+            'StudentRegCore', 'StudentClassRegModule', 'StudentJunctionAppModule', 'FinancialAidAppModule',
+            'DonationModule', 'CreditCardModule_Stripe', 'StudentCustomFormModule')]
+        super().setUp(modules=modules)
+        self.add_user_profiles()
+        self.schedule_randomly()
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.force_show_required_modules = False
+        scrmi.save()
+        # These are only steps once the program has set them up, such as with application questions
+        for pmo in self.program.getModules(tl='learn'):
+            if pmo.module.handler not in ('StudentRegCore', 'StudentClassRegModule'):
+                patcher = mock.patch.object(type(pmo), 'isStep', lambda self: True)
+                patcher.start()
+                self.addCleanup(patcher.stop)
+        self._require()
+        self.student = self.students[0]
+        self._open_only('Student/MainPage')
+        self.client.login(username=self.student.username, password='password')
+
+    def _open_only(self, *permission_types):
+        Permission.objects.filter(program=self.program, permission_type__startswith='Student/').delete()
+        for name in permission_types:
+            self._open(name)
+
+    def _open(self, permission_type, **kwargs):
+        kwargs = kwargs or {'role': Group.objects.get(name='Student')}
+        Permission.objects.create(permission_type=permission_type, program=self.program, **kwargs)
+
+    def _checklist(self, user=None, **kwargs):
+        return get_checklist_context(user or self.student, self.program, 'learn', **kwargs)
+
+    def _states(self, user=None):
+        return {m.module.handler: m.schedule_state for m in self._checklist(user)['modules']}
+
+    def _require(self, *handlers):
+        """Make these the only required modules."""
+        for pmo in ProgramModuleObj.objects.filter(program=self.program).select_related('module'):
+            pmo.required = pmo.module.handler in handlers
+            pmo.save()
+
+    def test_steps_are_closed_with_their_deadlines(self):
+        deadlines = {'StudentJunctionAppModule': 'Student/Applications', 'FinancialAidAppModule': 'Student/Finaid',
+                     'DonationModule': 'Student/ExtraCosts', 'CreditCardModule_Stripe': 'Student/Payment'}
+        states = self._states()
+        self.assertEqual({handler: states[handler] for handler in deadlines}, dict.fromkeys(deadlines, 'closed'))
+        self.assertEqual(states['StudentCustomFormModule'], 'open')
+        for handler, name in deadlines.items():
+            with self.subTest(handler=handler):
+                self._open_only('Student/MainPage', name)
+                self.assertEqual(self._states()[handler], 'open')
+
+    def test_closed_steps_arent_links(self):
+        self.assertContains(self.client.get('/learn/%s/studentreg' % self.program.url), 'Financial Aid Application <i>(closed)</i>')
+        self.assertNotContains(self.client.get('/learn/%s/studentreg' % self.program.url), '/finaid"')
+        self._open('Student/Finaid')
+        self.assertContains(self.client.get('/learn/%s/studentreg' % self.program.url), '/finaid"')
+
+    def test_a_students_own_deadline_keeps_the_step_open_for_them(self):
+        self._open('Student/Finaid', user=self.student)
+        self.assertEqual(self._states()['FinancialAidAppModule'], 'open')
+        self.assertEqual(self._states(self.students[1])['FinancialAidAppModule'], 'closed')
+
+    def test_administrators_can_open_every_step(self):
+        self.assertNotIn('closed', self._states(self.admins[0]).values())
+
+    def test_a_deadline_still_to_open_gives_the_steps_date(self):
+        role = Group.objects.get(name='Student')
+        self._open('Student/Finaid', role=role, start_date=datetime(2099, 11, 20))
+        self._open('Student/Finaid', role=role, start_date=datetime(2099, 11, 12))
+        self._open('Student/Finaid', user=self.students[1], start_date=datetime(2099, 11, 10))
+        step = next(m for m in self._checklist()['modules'] if m.module.handler == 'FinancialAidAppModule')
+        self.assertEqual((step.schedule_state, step.opens_on), ('upcoming', datetime(2099, 11, 12)))
+
+    def test_required_steps_closed_by_their_deadline_still_count(self):
+        """The student can't confirm without them, so the checklist mustn't say that everything is done."""
+        self._require('FinancialAidAppModule')
+        checklist = self._checklist()
+        self.assertFalse(checklist['completedAll'])
+        progress = get_checklist_progress(checklist)
+        self.assertEqual((progress['done'], progress['total']), (0, 1))
+        self.assertContains(self.client.get('/learn/%s/studentreg' % self.program.url), 'Financial Aid Application is closed.')
+
+    def test_a_deadline_opening_after_the_module_ends_doesnt_give_a_date(self):
+        self._open('Student/Finaid', role=Group.objects.get(name='Student'), start_date=datetime(2099, 11, 12))
+        finaid = self._pmo('FinancialAidAppModule')
+        for end_date, state in ((datetime(2099, 11, 1), 'closed'), (datetime(2099, 12, 1), 'upcoming')):
+            finaid.end_date = end_date
+            finaid.save()
+            self.assertEqual(self._states()['FinancialAidAppModule'], state)
+
+    def _pmo(self, handler):
+        return ProgramModuleObj.objects.get(program=self.program, module__handler=handler)
+
+    def _next_step_after_closed_finaid(self, force_order):
+        """The next step when financial aid is listed first but closed, and the custom form is open."""
+        self._require('FinancialAidAppModule', 'StudentCustomFormModule')
+        finaid = self._pmo('FinancialAidAppModule')
+        finaid.seq = -1
+        finaid.save()
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.force_show_required_modules = force_order
+        scrmi.save()
+        return get_checklist_progress(self._checklist())['next_step'].module.handler
+
+    def test_the_next_step_is_one_thats_open(self):
+        self.assertEqual(self._next_step_after_closed_finaid(force_order=False), 'StudentCustomFormModule')
+
+    def test_the_next_step_is_the_one_holding_the_student_if_steps_are_forced_in_order(self):
+        self.assertEqual(self._next_step_after_closed_finaid(force_order=True), 'FinancialAidAppModule')
+
+    def test_deadlines_dont_close_steps_for_students_registered_onsite(self):
+        # The profile's page has no deadline of its own
+        profile = ProgramModule.objects.get(handler='StudentRegProfileModule', module_type='learn')
+        self.program.program_modules.add(profile)
+        url = '/learn/%s/profile' % self.program.url
+        self.assertNotContains(self.client.get(url), '/finaid"')
+        session = self.client.session
+        session['user_morph'] = {'onsite': True, 'olduser_id': self.admins[0].id, 'retTitle': 'OnSite Registration!'}
+        session.save()
+        self.assertContains(self.client.get(url), '/finaid"')
+
+    def test_confirmed_students_can_view_their_receipt_with_a_step_left_to_do(self):
+        self._require('StudentClassRegModule')
+        self._open('Student/Confirm')
+        confirm = '/learn/%s/confirmreg' % self.program.url
+        mainpage = '/learn/%s/studentreg' % self.program.url
+        StudentRegistration.objects.filter(user=self.student).delete()
+        self.assertContains(self.client.get(mainpage), 'disabled="disabled"')
+        self.assertContains(self.client.get(confirm), 'You must finish all the necessary steps first', status_code=500)
+        self.assertFalse(self.program.isConfirmed(self.student))
+        Record.objects.create(user=self.student, program=self.program, event=RecordType.objects.get(name='reg_confirmed'))
+        self.assertNotContains(self.client.get(mainpage), 'disabled="disabled"')
+        self.assertEqual(self.client.get(confirm).status_code, 200)
+        self.assertEqual(Record.objects.filter(user=self.student, event__name='reg_confirmed').count(), 1)
+        with mock.patch.object(Program, 'user_can_join', return_value=False):
+            self.assertEqual(self.client.get(confirm).status_code, 200)
+
+    def test_steps_whose_window_has_ended_dont_count_for_administrators(self):
+        """Administrators' lists of open modules include the closed ones."""
+        self._require('FinancialAidAppModule', 'StudentCustomFormModule')
+        finaid = self._pmo('FinancialAidAppModule')
+        finaid.seq = -1
+        finaid.end_date = datetime(2000, 1, 1)
+        finaid.save()
+        progress = get_checklist_progress(self._checklist(self.admins[0]))
+        self.assertEqual(progress['total'], 1)
+        self.assertEqual(progress['next_step'].module.handler, 'StudentCustomFormModule')
+
+    def test_the_checklist_names_required_steps_that_ended_before_they_were_done(self):
+        self._require('StudentClassRegModule', 'StudentCustomFormModule')
+        classreg = self._pmo('StudentClassRegModule')
+        classreg.end_date = datetime(2000, 1, 1)
+        classreg.save()
+        url = '/learn/%s/studentreg' % self.program.url
+        missed = 'Closed before you did them: Sign up for Classes.'
+        all_done = 'All registration requirements are done.'
+        StudentRegistration.objects.filter(user=self.student).delete()
+        self.assertNotContains(self.client.get(url), missed)
+        with mock.patch.object(StudentCustomFormModule, 'isCompleted', return_value=True):
+            response = self.client.get(url)
+            self.assertContains(response, missed)
+            self.assertNotContains(response, all_done)
+            self.program.sections()[0].preregister_student(self.student, overridefull=True)
+            response = self.client.get(url)
+            self.assertNotContains(response, missed)
+            self.assertContains(response, all_done)
+
+    def test_the_checklist_names_missed_steps_when_no_other_steps_are_required(self):
+        self._require('StudentClassRegModule')
+        classreg = self._pmo('StudentClassRegModule')
+        classreg.end_date = datetime(2000, 1, 1)
+        classreg.save()
+        StudentRegistration.objects.filter(user=self.student).delete()
+        self.assertEqual(get_checklist_progress(self._checklist())['total'], 0)
+        response = self.client.get('/learn/%s/studentreg' % self.program.url)
+        self.assertContains(response, 'Closed before you did them: Sign up for Classes.')
+        self.assertNotContains(response, "The required steps that haven't closed are done.")
+        self.assertNotContains(response, 'registration requirements done')
+
+    def test_a_lunch_period_doesnt_count_as_signing_up_for_classes(self):
+        self._require('StudentClassRegModule')
+        lunch, _ = ClassCategories.objects.get_or_create(category='Lunch', symbol='L', is_lunch=True)
+        lunch_section, section = self.program.sections()[:2]
+        lunch_section.parent_class.category = lunch
+        lunch_section.parent_class.save()
+        self.assertNotEqual(lunch_section.parent_class, section.parent_class)
+        lunch_section.preregister_student(self.student, overridefull=True)
+        self.assertFalse(self._checklist()['completedAll'])
+        section.preregister_student(self.student, overridefull=True)
+        self.assertTrue(self._checklist()['completedAll'])
+
+
 class ChecklistProgressTest(SimpleTestCase):
     """Unit tests for get_checklist_progress, which feeds the checklist's progress bar."""
 
@@ -383,6 +584,7 @@ class ChecklistOrderTest(SimpleTestCase):
                             'isCompleted.return_value': completed,
                             'gate_status.return_value': 'passed' if completed else 'todo',
                             'has_ended.return_value': False,
+                            'main_view_deadline_state.return_value': ('open', None),
                             'is_valid.return_value': True})
 
     def _order(self, forced):

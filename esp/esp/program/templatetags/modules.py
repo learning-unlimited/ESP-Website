@@ -113,6 +113,8 @@ def _lookup_checklist(context):
     if not request.user.is_authenticated:
         return {}
 
-    checklist = get_module_page_checklist_context(request.user, program, tl)
+    # The session flag ESPUser.updateOnsite() reads; calling that would mark the user as onsite staff
+    onsite = (getattr(request, 'session', {}).get('user_morph') or {}).get('onsite') is True
+    checklist = get_module_page_checklist_context(request.user, program, tl, onsite=onsite)
     checklist['options'] = options
     return checklist

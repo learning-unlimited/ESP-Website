@@ -19,7 +19,7 @@ from esp.program.modules.checklist import get_checklist_context, get_checklist_p
 from esp.program.modules.tests.studentregtwophase import StudentRegTwoPhaseBaseTest
 from esp.qsd.models import QuasiStaticData
 from esp.tagdict.models import Tag
-from esp.users.models import ESPUser, Permission, PersistentQueryFilter, Record
+from esp.users.models import ESPUser, Permission, PersistentQueryFilter, Record, RecordType
 
 
 class LotteryGateTest(StudentRegTwoPhaseBaseTest):
@@ -296,6 +296,18 @@ class LotteryGateTest(StudentRegTwoPhaseBaseTest):
         response = self.client.get(self.studentreg)
         self.assertContains(response, 'to confirm your registration.')
         self.client.get('/learn/%s/confirmreg' % self.program.getUrlBase())
+        self.assertContains(self.client.get(self.studentreg), 'to view your receipt.')
+
+    def test_confirmed_students_with_a_step_left_are_told_how_to_view_their_receipt(self):
+        self._after_class_registration('Student/Confirm', 'Student/Finaid')
+        finaid = self._module('FinancialAidAppModule')
+        finaid.required = True
+        finaid.save()
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.force_show_required_modules = False
+        scrmi.save()
+        self.assertNotContains(self.client.get(self.studentreg), 'You can still click')
+        Record.objects.create(user=self.student, program=self.program, event=RecordType.objects.get(name='reg_confirmed'))
         self.assertContains(self.client.get(self.studentreg), 'to view your receipt.')
 
     def test_classes_can_be_removed_after_class_registration_closes_if_removal_is_open(self):

@@ -3,8 +3,9 @@
 Pass lock_links=True to show the steps without links, e.g. while registration
 still forces the user through its required modules in order.  Pass the
 checklist's gate and gate_status to describe the lotteries (see
-esp.program.modules.checklist); steps outside their schedule window are never
-links, and steps after a lottery still holding the user are never shown as done.
+esp.program.modules.checklist); steps outside their schedule window, or whose
+deadline isn't open, are never links, and steps after a lottery still holding
+the user are never shown as done.
 {% endcomment %}
 
 <div class="row">

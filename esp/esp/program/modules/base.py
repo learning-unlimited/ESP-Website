@@ -204,6 +204,30 @@ class ProgramModuleObj(ExpirableModel):
                 self._main_view = None
         return self._main_view
 
+    def main_view_deadline_state(self, user):
+        """Whether the deadlines that the module's main view checks (see meets_deadline) let the user open it:
+        'open', 'upcoming' or 'closed', and when it opens if it's upcoming."""
+        view = getattr(self, self.main_view) if self.main_view else None
+        while view is not None and not hasattr(view, 'deadline_extensions'):
+            view = getattr(view, 'method', None)
+        if view is None:
+            return 'open', None
+        prefix = {'learn': 'Student', 'teach': 'Teacher', 'volunteer': 'Volunteer'}[self.module.module_type]
+        names = [prefix + extension for extension in view.deadline_extensions]
+        if any(_deadline_open(user, name, self.program) for name in names):
+            return 'open', None
+        opens = []
+        for name in names:
+            starts = Permission.q_permissions_on_program(
+                Q(user=user) | Q(user=None), name, self.program, is_valid=False,
+            ).filter(start_date__gt=datetime.now())
+            if self.end_date:
+                #   The module will have closed by then
+                starts = starts.filter(start_date__lt=self.end_date)
+            starts = starts.order_by('start_date').values_list('start_date', flat=True).distinct()
+            opens += [start for start in starts if _deadline_open(user, name, self.program, when=start)][:1]
+        return ('upcoming', min(opens)) if opens else ('closed', None)
+
     def main_view_fn(self, request, tl, one, two, call_txt, extra, prog):
         return getattr(self, self.main_view)(request, tl, one, two, call_txt, extra, prog)
 
@@ -704,6 +728,7 @@ def usercheck_usetl(method):
         else:
             return render_to_response(errorpage, request, {})
 
+    _checkUser.method = method
     _checkUser.has_auth_check = True
     return _checkUser
 
@@ -923,6 +948,18 @@ needs_account = user_passes_test(
     require_login=True,
 )
 
+def _deadline_open(user, perm_name, program, when=None):
+    """Whether the deadline perm_name is open for the user, now or at the time 'when'."""
+    if Permission.user_has_perm(user, perm_name, program=program, when=when):
+        return True
+    #   For now, allow an exception if the user is of the wrong type
+    #   This is because we are used to UserBits having a null user affecting everyone, regardless of user type.
+    #   Only user-type roles count, so a deadline for another group (such as lottery winners) or a user filter stays theirs.
+    return Permission.valid_objects(when).filter(
+        Q(role__isnull=True) | Q(role__name__in=ESPUser.getTypes()),
+        permission_type=perm_name, program=program, user__isnull=True,
+        user_filter__isnull=True).exists()
+
 def _checkDeadline_helper(method, extension, moduleObj, request, tl, *args, **kwargs):
     """
     Decide if a user can view a requested page; if not, offer a redirect.
@@ -949,17 +986,7 @@ def _checkDeadline_helper(method, extension, moduleObj, request, tl, *args, **kw
         request.mod_required = moduleObj.isRequired() and moduleObj.gate_status(user) == 'todo'
         request.tl = tl
         if not canView:
-            canView = Permission.user_has_perm(user,
-                                               perm_name,
-                                               program=program)
-            #   For now, allow an exception if the user is of the wrong type
-            #   This is because we are used to UserBits having a null user affecting everyone, regardless of user type.
-            #   Only user-type roles count, so a deadline for another group (such as lottery winners) or a user filter stays theirs.
-            if not canView and Permission.valid_objects().filter(
-                    Q(role__isnull=True) | Q(role__name__in=ESPUser.getTypes()),
-                    permission_type=perm_name, program=program, user__isnull=True,
-                    user_filter__isnull=True).exists():
-                canView = True
+            canView = _deadline_open(user, perm_name, program)
 
             #   Give administrators additional information
             if user.isAdministrator(program=program):
@@ -1041,6 +1068,7 @@ def meets_any_deadline(extensions=None):
             else:
                 return render_deadline_for_tl(tl, request,
                         {'extension': list_extensions(tl, extensions, 'and') , 'moduleObj': moduleObj})
+        _checkDeadline.deadline_extensions = tuple(extensions)
         return _checkDeadline
     return meets_deadline
 
