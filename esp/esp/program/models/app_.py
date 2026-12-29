@@ -235,9 +235,7 @@ class StudentApplication(models.Model):
 
         #   Get forms for already existing responses.
         forms = []
-        new_user = self.user
-        applied_classes = new_user.getAppliedClasses(self.program)
-        for r in self.responses.filter(question__subject__in=applied_classes):
+        for r in self.responses.filter(question__in=self.questions.all()):
             f = r.get_form(data)
             f.target = r
             forms.append(f)
