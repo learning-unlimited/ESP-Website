@@ -191,7 +191,8 @@ class LotteryAssignmentController(object):
                                           permission_type='Administer')
         selected = set(ESPUser.objects.filter(id__in=student_ids).filter(
             Q(id__in=perms.filter(user__isnull=False).values('user')) |
-            Q(groups__in=perms.filter(user__isnull=True, role__isnull=False).values('role')) |
+            # A role permission that also has a user filter is left to the full check below, as in Permission.user_has_perm
+            Q(groups__in=perms.filter(user__isnull=True, role__isnull=False, user_filter__isnull=True).values('role')) |
             Q(groups__name='Administrator') |
             Q(id__in=admin.filter(user__isnull=False).values('user')) |
             Q(groups__in=admin.filter(user__isnull=True, role__isnull=False).values('role'))).values_list('id', flat=True))
