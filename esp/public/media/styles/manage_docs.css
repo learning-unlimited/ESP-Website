@@ -45,6 +45,34 @@
     flex: 1 1 0;
     min-width: 0;
 }
+/* Screenshots and long unbroken text (file paths, tag names) stay inside the
+   page column instead of running past it. */
+.docs-main .doc-body {
+    overflow-wrap: anywhere;
+}
+.docs-main .doc-body img {
+    max-width: 100%;
+    height: auto;
+}
+/* Tables keep normal word breaking, which "anywhere" would apply to each
+   cell's minimum width; a table too wide for the column scrolls in place. */
+.docs-main .doc-body table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-wrap: normal;
+}
+/* Narrow screens: the contents list goes above the page at full width instead
+   of squeezing the page into the space beside it. */
+@media (max-width: 767.98px) {
+    .docs-layout {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .docs-sidebar {
+        flex: none;
+    }
+}
 .release-notes-banner {
     background: #fffae6;
     border: 1px solid #f0c040;
