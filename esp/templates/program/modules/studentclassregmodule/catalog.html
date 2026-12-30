@@ -16,6 +16,11 @@ a.disabled {
     pointer-events: none;
     cursor: default;
 }
+/* Cap each filter at the row's width: a long option, such as a difficulty
+   description, would otherwise make its select wider than a phone screen. */
+.catalog-filters > div, .catalog-filters select {
+    max-width: 100%;
+}
 </style>
 {% endblock %}
 
@@ -52,7 +57,7 @@ Viewing classes for: {{ timeslot.friendly_name }}
 {% endif %}
 
 <div id="catalog">
-<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1rem">
+<div class="catalog-filters" style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1rem">
     <div>
         <b>Filter by Grade:</b><br>
         <select id = "grade_filter" style="width:auto !important">
