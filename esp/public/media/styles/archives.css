@@ -1,5 +1,5 @@
 #archives td.classheading {font-family: Arial, sans-serif; font-size: 12px}
-#archives td.classdesc {font-family: Arial, sans-serif; font-size: 12px}
+#archives td.classdesc {font-family: Arial, sans-serif; font-size: 12px; overflow-wrap: anywhere}
 #archives a.returntotop {font-family: Arial, sans-serif; font-size: 12px}
 #archives p {font-size: 12px}
 #archives h2 {
