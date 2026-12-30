@@ -83,7 +83,7 @@ class ThemesTest(TestCase):
 
     def test_themes_include_the_shared_admin_toolbar_once(self):
         """These themes show the shared toolbar above the page, and no toolbar of their own."""
-        for theme in ('barebones', 'bigpicture', 'circles', 'floaty'):
+        for theme in ('barebones', 'bigpicture', 'circles', 'floaty', 'fruitsalad'):
             with self.subTest(theme=theme):
                 sources = []
                 templates_dir = os.path.join(THEME_PATH, theme, 'templates')
