@@ -38,7 +38,8 @@ import re
 import unicodedata
 
 from django.conf import settings
-from esp.users.models import StudentInfo, K12School, RecordType
+from argcache import cache_function
+from esp.users.models import StudentInfo, K12School, RecordType, ZipCode
 from esp.program.models import Program, ProgramModule, ClassFlag, ClassFlagType, ClassCategories, \
                                program_name_validator, program_url_validator
 from esp.dbmail.models import PlainRedirect
@@ -158,6 +159,17 @@ class ProgramCreationForm(BetterModelForm):
     teacher_reg_end   = forms.DateTimeField(widget = DateTimeWidget())
     student_reg_start = forms.DateTimeField(widget = DateTimeWidget())
     student_reg_end   = forms.DateTimeField(widget = DateTimeWidget())
+    # Only shown for, and only required with, the lotteries that are selected (see clean_lottery_dates)
+    student_lottery_start = forms.DateTimeField(widget = DateTimeWidget(), required=False,
+                                                help_text="When students can start entering the lottery for the program.")
+    student_lottery_end   = forms.DateTimeField(widget = DateTimeWidget(), required=False,
+                                                help_text="Leave yourself time to run this lottery before the next stage opens.")
+    class_lottery_start   = forms.DateTimeField(widget = DateTimeWidget(), required=False,
+                                                help_text="When students can start entering their class preferences.")
+    class_lottery_end     = forms.DateTimeField(widget = DateTimeWidget(), required=False,
+                                                help_text="Leave yourself time to run this lottery before class registration opens.")
+    class_reg_start       = forms.DateTimeField(label="Class registration start", widget = DateTimeWidget(), required=False,
+                                                help_text="When students can start signing up for classes directly (first come, first served). This closes when student registration ends.")
     grade_min = forms.IntegerField(label="Minimum grade" , min_value=0)
     grade_max = forms.IntegerField(label="Maximum grade" , min_value=0)
     base_cost         = forms.IntegerField(label = 'Cost of Program Admission $', min_value = 0 )
@@ -169,6 +181,10 @@ class ProgramCreationForm(BetterModelForm):
                                                            widget=forms.CheckboxSelectMultiple(),
                                                            help_text=Program.program_modules.field.help_text,
                                                            required=False)
+
+    # The module that makes each lottery's dates necessary, in the order that the lotteries happen
+    LOTTERY_MODULES = OrderedDict([('student_lottery', 'StudentRegPhaseZero'),
+                                   ('class_lottery', 'StudentRegTwoPhase')])
 
     def __init__(self, *args, **kwargs):
         """ Used to update ChoiceFields with the current modules. """
@@ -199,6 +215,14 @@ class ProgramCreationForm(BetterModelForm):
         self.fields['program_module_questions'].choices = [(','.join(map(str, ids)), q) for q, ids in self.program_module_question_ids.items()]
         #self.fields['program_modules'].choices = make_id_tuple(ProgramModule.objects.all())
         self.fields['program_modules'].required = False
+        # modulequestions.js shows each lottery date only while one of its modules is selected
+        if 'class_reg_start' in self.fields:
+            module_ids = {lottery: [str(x.id) for x in ProgramModule.objects.filter(handler=handler)]
+                          for lottery, handler in self.LOTTERY_MODULES.items()}
+            for lottery, ids in module_ids.items():
+                for edge in ('start', 'end'):
+                    self.fields[f'{lottery}_{edge}'].widget.attrs['data-lottery-modules'] = ','.join(ids)
+            self.fields['class_reg_start'].widget.attrs['data-lottery-modules'] = ','.join(sum(module_ids.values(), []))
         #   Enable validation on other fields
         self.fields['program_size_max'].required = True
         self.fields['program_size_max'].validators.append(validators.MinValueValidator(0))
@@ -289,6 +313,49 @@ class ProgramCreationForm(BetterModelForm):
         if student_reg_start and student_reg_end and student_reg_end <= student_reg_start:
             self.add_error('student_reg_end', 'Student registration end date must be after start date.')
 
+        # The settings form doesn't have the date fields
+        if 'class_reg_start' in self.fields:
+            self.clean_lottery_dates()
+
+    def clean_lottery_dates(self):
+        """Require dates for the selected lotteries, one stage after another
+        within student registration, and drop the dates of any others."""
+        handlers = {module.handler for module in self.cleaned_data.get('program_modules', [])}
+        required = []
+        for lottery, handler in self.LOTTERY_MODULES.items():
+            names = [f'{lottery}_start', f'{lottery}_end']
+            if handler in handlers:
+                required += names
+            else:
+                self.cleaned_data.update(dict.fromkeys(names))
+        if not required:
+            self.cleaned_data['class_reg_start'] = None
+            return
+        required.append('class_reg_start')
+
+        for name in required:
+            if self.cleaned_data.get(name) is None:
+                self.add_error(name, 'Please enter a valid date, since you are using a lottery.')
+
+        # Check each date against the last valid one before it. A stage can open as
+        # soon as the one before it closes, but it can't be empty.
+        previous = 'student_reg_start'
+        for name in required:
+            date, previous_date = self.cleaned_data.get(name), self.cleaned_data.get(previous)
+            if date is None:
+                continue
+            if previous_date is not None:
+                if name.endswith('_end') and date <= previous_date:
+                    self.add_error(name, f'{self[name].label} must be after {self[previous].label.lower()}.')
+                    continue
+                if date < previous_date:
+                    self.add_error(name, f"{self[name].label} can't be before {self[previous].label.lower()}.")
+                    continue
+            previous = name
+        last_date, student_reg_end = self.cleaned_data.get(previous), self.cleaned_data.get('student_reg_end')
+        if previous != 'student_reg_start' and student_reg_end and last_date >= student_reg_end:
+            self.add_error(previous, f'{self[previous].label} must be before {self["student_reg_end"].label.lower()}.')
+
     class Meta:
         fieldsets = [
                      ('Program Title', {'fields': ['term', 'term_friendly'] }),
@@ -296,7 +363,8 @@ class ProgramCreationForm(BetterModelForm):
                      ('About Program Creator', {'fields':['director_email', 'director_cc_email', 'director_confidential_email']}),
                      ('Financial Details', {'fields':['base_cost', 'sibling_discount']}),
                      ('Program Internal Details', {'fields':['program_type', 'program_modules', 'program_module_questions', 'class_categories', 'flag_types']}),
-                     ('Registration Dates', {'fields': ['teacher_reg_start', 'teacher_reg_end', 'student_reg_start', 'student_reg_end'],}),
+                     ('Registration Dates', {'fields': ['teacher_reg_start', 'teacher_reg_end', 'student_reg_start', 'student_reg_end',
+                                                        'student_lottery_start', 'student_lottery_end', 'class_lottery_start', 'class_lottery_end', 'class_reg_start'],}),
         ]                      # Here You can also add description for each fieldset.
         widgets = {
             'program_modules': forms.SelectMultiple(attrs={'class': 'hidden-field'}),
@@ -364,35 +432,37 @@ class StatisticsQueryForm(forms.Form):
 
     @staticmethod
     def get_program_type_choices():
-        programs = Program.objects.all()
-        names_url = sorted({x.program_type for x in programs})
+        #   Program types are the first component of each program's URL
+        names_url = sorted({url.split('/')[0] for url in Program.objects.values_list('url', flat=True)})
         result = list(zip(names_url, names_url))
         return result
 
     @staticmethod
     def get_program_instance_choices(program_name):
-        programs = Program.objects.all()
-        names_url = [x.url for x in programs]
-        names_friendly = [x.name for x in programs]
-        result = sorted(zip(names_url, names_friendly), key=lambda pair: pair[0])
+        result = sorted(Program.objects.values_list('url', 'name'), key=lambda pair: pair[0])
         result = [x for x in result if len(x[1]) > 0]
         return result
 
-    @staticmethod
+    @cache_function
     def get_school_choices():
         """
         Return only free-text (manually typed) school names from StudentInfo.
         K12 schools are not included here to avoid loading 50k+ options; users
         add them via the "Search and add school" autocomplete next to this field.
+        Cached (the form is rebuilt on every field change) until a StudentInfo changes.
         """
-        schools = list(set(
-            StudentInfo.objects.all()
+        schools = (
+            StudentInfo.objects
             .exclude(school__isnull=True)
             .exclude(school='')
+            .order_by('school')
             .values_list('school', flat=True)
-        ))
-        result = [('Sch:%s' % s, s) for s in sorted(schools)]
+            .distinct()
+        )
+        result = [('Sch:%s' % s, s) for s in schools]
         return result
+    get_school_choices.depend_on_model('users.StudentInfo')
+    get_school_choices = staticmethod(get_school_choices)
 
     query = forms.ChoiceField(choices=stats_questions, widget=forms.Select(), help_text='What question would you like to ask?')
     limit = forms.IntegerField(required=False, min_value=0, widget=forms.TextInput(), help_text='Limit number of aggregate results to display (leave blank or enter 0 to display all results)')
@@ -464,37 +534,42 @@ class StatisticsQueryForm(forms.Form):
                     self.fields['school_multisel'].widget.choices = self.fields['school_multisel'].choices
 
     def clean(self):
+        #   Fields that failed their own validation are missing from cleaned_data,
+        #   so use .get() to avoid a KeyError (their errors are already reported)
         """ Check that either 'All Programs' is selected or a program is selected   """
-        if not self.cleaned_data['program_type_all']:
-            if not self.cleaned_data['program_type']:
+        if not self.cleaned_data.get('program_type_all'):
+            if not self.cleaned_data.get('program_type'):
                 if len(self.fields['program_type'].choices) > 1:
                     raise forms.ValidationError('Please select at least one program type if you have not checked "All Programs."')
                 else:
                     self.cleaned_data['program_type'] = self.fields['program_type'].choices[0][0]
 
         """ Check that either 'All Instances' is selected or an instance is selected """
-        if not self.cleaned_data['program_type_all'] and not self.cleaned_data['program_instance_all']:
+        if not self.cleaned_data.get('program_type_all') and not self.cleaned_data.get('program_instance_all'):
             if 'program_instances' not in self.cleaned_data or not self.cleaned_data['program_instances']:
                 raise forms.ValidationError('Please select at least one instance if you have not checked "All Programs" or "All Instances."')
 
         """ Check that school_name or school_multisel is filled out """
-        if self.cleaned_data['school_query_type'] == 'name':
+        if self.cleaned_data.get('school_query_type') == 'name':
             if 'school_name' not in self.cleaned_data or len(self.cleaned_data['school_name'].strip()) == 0:
                 raise forms.ValidationError('Please enter a school name or name fragment.')
-        elif self.cleaned_data['school_query_type'] == 'list':
+        elif self.cleaned_data.get('school_query_type') == 'list':
             if 'school_multisel' not in self.cleaned_data or len(self.cleaned_data['school_multisel']) == 0:
                 raise forms.ValidationError('Please select at least one school from the list.')
 
         """ Check that the appropriate zip code fields are filled out """
-        if self.cleaned_data['zip_query_type'] in ['exact', 'distance']:
-            if not self.cleaned_data['zip_code'] or len(self.cleaned_data['zip_code']) != 5 or not self.cleaned_data['zip_code'].isnumeric():
+        zip_query_type = self.cleaned_data.get('zip_query_type')
+        if zip_query_type in ['exact', 'distance']:
+            if not self.cleaned_data.get('zip_code') or len(self.cleaned_data['zip_code']) != 5 or not self.cleaned_data['zip_code'].isnumeric():
                 raise forms.ValidationError('Please enter a 5-digit zip code to match.')
-        elif self.cleaned_data['zip_query_type'] == 'partial':
-            if not self.cleaned_data['zip_code_partial'] or len(self.cleaned_data['zip_code_partial']) > 5 or not self.cleaned_data['zip_code_partial'].isnumeric():
+        elif zip_query_type == 'partial':
+            if not self.cleaned_data.get('zip_code_partial') or len(self.cleaned_data['zip_code_partial']) > 5 or not self.cleaned_data['zip_code_partial'].isnumeric():
                 raise forms.ValidationError('Please enter a partial zip code (1-4 digits) to match.')
-        if self.cleaned_data['zip_query_type'] == 'distance':
-            if not self.cleaned_data['zip_code_distance']:
+        if zip_query_type == 'distance':
+            if not self.cleaned_data.get('zip_code_distance'):
                 raise forms.ValidationError('Please enter a zip code and a radius to search within.')
+            if not ZipCode.objects.filter(zip_code=self.cleaned_data['zip_code']).exists():
+                raise forms.ValidationError('Zip code %s was not found; distance searches need a known zip code.' % self.cleaned_data['zip_code'])
 
         return self.cleaned_data
 

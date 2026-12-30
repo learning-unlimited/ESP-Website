@@ -85,6 +85,9 @@ function TableRow(section, el, directory){
 
     this.cell = new Cell($j("<td class='selectable-cell'/>"), section, null, null, this.directory.matrix);
     this.section.directoryCell = this.cell;
+    if (this.directory.sections.selectedSection === section) {
+        this.cell.select();
+    }
     /**
      * Style el into a row
      */

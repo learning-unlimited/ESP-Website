@@ -19,7 +19,8 @@
     },
     plotOptions: {
       line: {
-        marker: {enabled: false},
+        {# A category chart has one point per program, and a lone point needs a marker to show #}
+        marker: {enabled: {% if x_axis_categories %}true{% else %}false{% endif %}},
       },
     },
     title: {

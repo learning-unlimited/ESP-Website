@@ -9,11 +9,12 @@ from django.contrib.auth.models import Group
 
 from esp.tests.util import CacheFlushTestCase as TestCase
 from esp.program.tests import ProgramFrameworkTest
-from esp.program.models import ProgramModule
+from esp.program.models import Program, ProgramModule
 from esp.program.modules.handlers.teachereventsmanagemodule import TeacherEventsManageModule
 from esp.program.modules.admin_search import AdminSearchEntry
 from esp.cal.models import Event, EventType
-from esp.users.models import ESPUser
+from esp.resources.models import Resource, ResourceType
+from esp.users.models import ESPUser, Permission, UserAvailability
 
 
 class TeacherEventsManageModulePropertiesTest(TestCase):
@@ -276,3 +277,118 @@ class TeacherEventsManageModuleViewTest(ProgramFrameworkTest):
         self.assertFalse(
             Event.objects.filter(id=event_id).exists()
         )
+
+
+class TeacherEventsManageProgramScopingTest(ProgramFrameworkTest):
+    """delete, load and edit only act on this program's teacher events."""
+
+    def setUp(self):
+        modules = [
+            ProgramModule.objects.get(handler='TeacherEventsManageModule'),
+            ProgramModule.objects.get(handler='AdminCore'),
+        ]
+        super().setUp(modules=modules)
+
+        #   An administrator of this program only, not of every program
+        self.progAdmin, created = ESPUser.objects.get_or_create(username='teachereventsprogadmin')
+        self.progAdmin.set_password('password')
+        self.progAdmin.save()
+        Permission.objects.create(user=self.progAdmin, permission_type='Administer', program=self.program)
+
+        self.other_program = Program.objects.create(
+            url='Other/2099_Spring', name='Other Program', grade_min=7, grade_max=12,
+        )
+        self.assertTrue(self.progAdmin.isAdmin(self.program))
+        self.assertFalse(self.progAdmin.isAdmin(self.other_program))
+
+        interview = EventType.get_from_desc('Teacher Interview')
+        self.own_interview = Event.objects.create(
+            program=self.program, event_type=interview,
+            start=datetime.datetime(2099, 2, 1, 9, 0), end=datetime.datetime(2099, 2, 1, 10, 0),
+            short_description='Own interview', description='Own interview',
+        )
+        self.other_interview = Event.objects.create(
+            program=self.other_program, event_type=interview,
+            start=datetime.datetime(2099, 3, 1, 9, 0), end=datetime.datetime(2099, 3, 1, 10, 0),
+            short_description='Other interview', description='Other interview',
+        )
+        self.other_signup = UserAvailability.objects.create(
+            user=self.teachers[0], event=self.other_interview, role=Group.objects.get(name='Teacher'),
+        )
+
+        #   One of this program's class time blocks, with a classroom
+        self.own_block = self.program.getTimeSlots()[0]
+        self.own_room = Resource.objects.create(
+            name='Scoping Room', res_type=ResourceType.get_or_create('Classroom'), event=self.own_block,
+        )
+
+        self.url = '/manage/' + self.program.url + '/teacher_events'
+        self.assertTrue(self.client.login(username='teachereventsprogadmin', password='password'))
+
+    def edit_data(self, event):
+        return {
+            'command': 'edit', 'id': event.id,
+            'start': '04/01/2099 11:00:00', 'hours': 2, 'minutes': 0, 'description': 'Moved',
+        }
+
+    def test_delete_other_program_event_is_ignored(self):
+        response = self.client.post(self.url, {'command': 'delete', 'id': self.other_interview.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(Event.objects.filter(id=self.other_interview.id).exists())
+        self.assertTrue(UserAvailability.objects.filter(id=self.other_signup.id).exists())
+
+    def test_delete_class_time_block_is_ignored(self):
+        response = self.client.post(self.url, {'command': 'delete', 'id': self.own_block.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(Event.objects.filter(id=self.own_block.id).exists())
+        self.assertTrue(Resource.objects.filter(id=self.own_room.id).exists())
+
+    def test_load_other_program_event_is_ignored(self):
+        response = self.client.post(self.url, {'command': 'load', 'id': self.other_interview.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('editing_timeslot', response.context)
+
+    def test_edit_other_program_event_is_ignored(self):
+        response = self.client.post(self.url, self.edit_data(self.other_interview))
+        self.assertEqual(response.status_code, 200)
+        self.other_interview.refresh_from_db()
+        self.assertEqual(self.other_interview.program, self.other_program)
+        self.assertEqual(self.other_interview.start, datetime.datetime(2099, 3, 1, 9, 0))
+
+    def test_edit_class_time_block_is_ignored(self):
+        start = self.own_block.start
+        response = self.client.post(self.url, self.edit_data(self.own_block))
+        self.assertEqual(response.status_code, 200)
+        self.own_block.refresh_from_db()
+        self.assertEqual(self.own_block.start, start)
+
+    def test_bad_or_missing_id_is_ignored(self):
+        for command in ['delete', 'load', 'edit']:
+            for event_id in ['abc', '', '999999', None]:
+                data = {'command': command}
+                if event_id is not None:
+                    data['id'] = event_id
+                response = self.client.post(self.url, data)
+                self.assertEqual(response.status_code, 200, (command, event_id))
+        self.assertTrue(Event.objects.filter(id=self.own_interview.id).exists())
+
+    def test_invalid_edit_keeps_editing_the_same_event(self):
+        data = self.edit_data(self.own_interview)
+        data['hours'] = 'two'
+        response = self.client.post(self.url, data)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['editing_timeslot'], self.own_interview)
+        self.assertContains(response, 'name="command" value="edit"')
+        self.assertContains(response, 'name="id" value="%d"' % self.own_interview.id)
+
+    def test_own_teacher_event_can_be_loaded_edited_and_deleted(self):
+        response = self.client.post(self.url, {'command': 'load', 'id': self.own_interview.id})
+        self.assertEqual(response.context['editing_timeslot'], self.own_interview)
+
+        self.client.post(self.url, self.edit_data(self.own_interview))
+        self.own_interview.refresh_from_db()
+        self.assertEqual(self.own_interview.start, datetime.datetime(2099, 4, 1, 11, 0))
+        self.assertEqual(self.own_interview.end, datetime.datetime(2099, 4, 1, 13, 0))
+
+        self.client.post(self.url, {'command': 'delete', 'id': self.own_interview.id})
+        self.assertFalse(Event.objects.filter(id=self.own_interview.id).exists())

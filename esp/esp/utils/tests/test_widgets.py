@@ -1,10 +1,12 @@
 import json
 import datetime
-from django.test import SimpleTestCase
+import tempfile
+from django.test import SimpleTestCase, override_settings
 from esp.utils.widgets import (
     ClassAttrMergingSelect, NullCheckboxSelect, DummyWidget,
     BlankSelectWidget, NullRadioSelect, ContactFieldsWidget,
-    DateTimeWidget, DateWidget, SplitDateWidget, NavStructureWidget
+    DateTimeWidget, DateWidget, SplitDateWidget, NavStructureWidget,
+    NavStructureWidgetWithIcons, bootstrap_icons
 )
 
 class UtilsWidgetsTests(SimpleTestCase):
@@ -92,9 +94,38 @@ class UtilsWidgetsTests(SimpleTestCase):
         test_date = datetime.date(2026, 3, 27)
         self.assertEqual(widget.decompress(test_date), [3, 27, 2026])
 
+    def test_link_widgets_set_input_values_with_val(self):
+        """Saved text goes in with .val(), so an apostrophe (e.g. "Parents' night") isn't cut off."""
+        for widget in (ContactFieldsWidget(), NavStructureWidget()):
+            with self.subTest(widget=type(widget).__name__):
+                html = widget.render('links', [{'text': "Parents' night", 'link': '/p', 'header': 'H',
+                                                'header_link': '/h', 'links': []}], attrs={})
+                self.assertNotIn("value='\" +", html)
+                self.assertIn('.val(data.text)', html)
+
     def test_nav_structure_json(self):
         """Test JSON encoding/decoding for navigation structures."""
         widget = NavStructureWidget()
         test_data = [{"header": "Home", "links": []}]
         result = widget.value_from_datadict({'nav': json.dumps(test_data)}, {}, 'nav')
         self.assertEqual(result[0]['header'], "Home")
+
+    def test_bootstrap_icons_reads_installed_package(self):
+        """The icon list comes from the Bootstrap Icons package the themes render."""
+        icons = bootstrap_icons()
+        self.assertIn('house', icons)
+        self.assertIn('envelope', icons)
+        self.assertIsInstance(icons['house'], int)
+
+    def test_bootstrap_icons_missing_package_returns_empty(self):
+        """A host without the npm package gets an empty list rather than an error."""
+        with override_settings(MEDIA_ROOT=tempfile.mkdtemp()):
+            with self.assertLogs('esp.utils.widgets', level='WARNING'):
+                self.assertEqual(bootstrap_icons(), {})
+
+    def test_nav_structure_with_icons_offers_bootstrap_icons(self):
+        """The menu editor's picker lists Bootstrap Icons names, not Glyphicons."""
+        html = NavStructureWidgetWithIcons().render('nav', [], attrs={'id': 'id_nav'})
+        self.assertIn('var nav_icons = ', html)
+        self.assertIn('["house", %d]' % bootstrap_icons()['house'], html)
+        self.assertNotIn('Glyphicons Halflings', html)

@@ -70,6 +70,16 @@ class AdminCoreSettingsTest(ProgramFrameworkTest):
             self.assertEqual(sibling_discount_line_item.amount_dec, Decimal('25.00'))
 
 
+    def test_receipts_form_shows_text(self):
+        """The receipt boxes hold the receipt text itself, not a Python bytes value like b'...'."""
+        from esp.program.modules.forms.admincore import ReceiptsForm
+        form = ReceiptsForm(program=self.program)
+        for action in ['confirm', 'confirmemail', 'cancel']:
+            with self.subTest(action=action):
+                self.assertIsInstance(form.fields[action].initial, str)
+        self.assertIn('Thank you', form.fields['confirm'].initial)
+
+
 class AdminCoreDeadlineManagementTest(ProgramFrameworkTest):
     def setUp(self):
         modules = [ProgramModule.objects.get(handler='AdminCore')]
@@ -209,3 +219,15 @@ class LunchConstraintsFormTest(ProgramFrameworkTest):
                         'Conditions are in use for this program, so the box should be checked')
         self.assertFalse(LunchConstraintsForm(other).fields['include_conditions'].initial,
                          'The other program has no conditions, so its box should be clear')
+
+    def test_autocorrect_requires_enforce(self):
+        for generate, enforce, valid in [(True, False, False), (True, True, True), (False, False, True)]:
+            with self.subTest(generate=generate, enforce=enforce):
+                data = {'autocorrect': 'on'}
+                if generate:
+                    data['generate_constraints'] = 'on'
+                if enforce:
+                    data['enforce'] = 'on'
+                form = LunchConstraintsForm(self.program, data)
+                self.assertEqual(form.is_valid(), valid)
+                self.assertEqual('autocorrect' in form.errors, not valid)

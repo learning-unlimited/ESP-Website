@@ -9,6 +9,7 @@ static helpers the views rely on.
 """
 
 from django.conf import settings
+from django.contrib.messages import get_messages
 from django.core import mail
 from django.db.models import Q
 from django.test import SimpleTestCase
@@ -29,6 +30,12 @@ CORRUPTED_POST_ERROR = (
 GRADE_WARNING = "You haven't selected a grade range filter"
 GUARDIAN_WARNING = 'parent and/or emergency contact emails'
 STALE_FILTER_WARNING = 'no longer valid'
+MISSING_MSGREQ_ERROR = ('The selected previous message could not be found.  '
+                        'Please go back and select a message from the list.')
+BAD_TEMPLATE_ERROR = ('The selected email template does not exist.  '
+                      'Please go back and try again.')
+EMBEDDED_IMAGE_WARNING = 'embedded image(s) were removed'
+BASE64_IMAGE_BODY = '<p>Hi</p><img src="data:image/png;base64,iVBORw0KGgoAAAA">'
 
 
 class CommModuleViewTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
@@ -66,6 +73,10 @@ class CommModuleViewTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         }
         data.update(overrides)
         return data
+
+    def warnings_for(self, response):
+        return [str(m) for m in get_messages(response.wsgi_request)
+                if m.level_tag == 'warning']
 
     def enrolled_ids(self):
         return set(ESPUser.objects.filter(
@@ -190,6 +201,19 @@ class CommModuleViewTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         self.assertTemplateNotUsed(
             response, 'program/modules/commmodule/step2.html')
 
+    def test_commpanel_post_without_use_checklist_skips_checklist(self):
+        self.login_as('admin')
+        response = self.post_to_module('manage', 'commpanel', {
+            'recipient_type': 'Student',
+            'base_list': 'enrolled',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(
+            response, 'program/modules/commmodule/step2.html')
+        self.assertTemplateNotUsed(response, 'users/userchecklist.html')
+        self.assertEqual(self.filter_user_ids(response.context['filterid']),
+                         self.enrolled_ids())
+
     def test_commpanel_post_invalid_criteria_rerenders_with_error(self):
         self.login_as('admin')
         filters_before = PersistentQueryFilter.objects.count()
@@ -242,6 +266,16 @@ class CommModuleViewTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         self.assertTrue(any(GUARDIAN_WARNING in w
                             for w in ctx['mailer_warnings']))
 
+    def test_commpanel_rejects_bad_msgreq_id(self):
+        self.login_as('admin')
+        for msgreq_id in ('abc', '999999', ''):
+            with self.subTest(msgreq_id=msgreq_id):
+                response = self.post_to_module(
+                    'manage', 'commpanel', {'msgreq_id': msgreq_id})
+                self.assertTemplateUsed(response, 'error.html')
+                self.assertContains(response, MISSING_MSGREQ_ERROR,
+                                    status_code=500)
+
     # ------------------------------------------------------------------
     # commprev (preview step)
     # ------------------------------------------------------------------
@@ -281,6 +315,17 @@ class CommModuleViewTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         self.assertEqual(ctx['other_program_urls'], [])
         self.assertFalse(MessageRequest.objects.exists())
 
+    def test_commprev_warns_when_stripping_base64_images(self):
+        filterobj = self.make_filter(self.students)
+        self.login_as('admin')
+        response = self.post_to_module('manage', 'commprev', self.compose_data(
+            filterobj, body=BASE64_IMAGE_BODY))
+        self.assertNotIn('base64', response.context['body'])
+        warnings = self.warnings_for(response)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('1 ' + EMBEDDED_IMAGE_WARNING, warnings[0])
+        self.assertContains(response, EMBEDDED_IMAGE_WARNING)
+
     def test_commprev_keeps_explicit_from_and_replyto(self):
         filterobj = self.make_filter(self.students)
         self.login_as('admin')
@@ -290,6 +335,21 @@ class CommModuleViewTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         self.assertEqual(response.context['replyto'], 'replies@learningu.org')
         self.assertTrue(response.context['public_view'])
         self.assertEqual(response.context['template'], 'minimal')
+
+    def test_commprev_rejects_unknown_template(self):
+        filterobj = self.make_filter(self.students)
+        self.login_as('admin')
+        # '../users/recovery' would otherwise load users/recovery_email.html,
+        # and a name past the filesystem's byte limit raised an OSError.
+        for template in ('nope', '../users/recovery', '', 'a' * 300,
+                         '\U0001d51e' * 100):
+            with self.subTest(template=template):
+                response = self.post_to_module(
+                    'manage', 'commprev',
+                    self.compose_data(filterobj, template=template))
+                self.assertTemplateUsed(response, 'error.html')
+                self.assertContains(response, BAD_TEMPLATE_ERROR,
+                                    status_code=500)
 
     def test_commprev_rejects_off_domain_from_address(self):
         filterobj = self.make_filter(self.students)
@@ -370,17 +430,41 @@ class CommModuleViewTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         self.assertContains(response, '/email/%d' % msg.id)
         # Nothing is sent synchronously; cronmail does that later.
         self.assertEqual(len(mail.outbox), 0)
+        self.assertEqual(self.warnings_for(response), [])
 
     def test_commfinal_strips_base64_images(self):
         filterobj = self.make_filter(self.students)
         self.login_as('admin')
-        self.post_to_module('manage', 'commfinal', self.compose_data(
-            filterobj,
-            body='<p>Hi</p><img src="data:image/png;base64,iVBORw0KGgoAAAA">',
-        ))
+        response = self.post_to_module('manage', 'commfinal', self.compose_data(
+            filterobj, body=BASE64_IMAGE_BODY))
         msg = MessageRequest.objects.get()
         self.assertIn('Hi', msg.msgtext)
         self.assertNotIn('base64', msg.msgtext)
+        warnings = self.warnings_for(response)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('1 ' + EMBEDDED_IMAGE_WARNING, warnings[0])
+        self.assertContains(response, EMBEDDED_IMAGE_WARNING)
+
+    def test_commfinal_rejects_unknown_template_without_queueing(self):
+        filterobj = self.make_filter(self.students)
+        self.login_as('admin')
+        cases = [
+            ('unknown', {'template': 'nope'}),
+            ('path', {'template': '../users/recovery'}),
+            # The other-program-links confirmation page renders the template too.
+            ('unknown, other program links', {
+                'template': 'nope',
+                'body': 'Sign up at /teach/OtherProg/2020_Fall/makeaclass'}),
+        ]
+        for label, overrides in cases:
+            with self.subTest(label):
+                response = self.post_to_module(
+                    'manage', 'commfinal',
+                    self.compose_data(filterobj, **overrides))
+                self.assertTemplateUsed(response, 'error.html')
+                self.assertContains(response, BAD_TEMPLATE_ERROR,
+                                    status_code=500)
+                self.assertFalse(MessageRequest.objects.exists())
 
     def test_commfinal_requires_confirmation_for_other_program_links(self):
         filterobj = self.make_filter(self.students)
@@ -512,6 +596,22 @@ class CommModuleViewTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         self.assertFalse([m for m in mail.outbox
                           if m.subject.startswith('[TEST]')
                           or self.admin.email in m.to])
+
+    def test_send_test_email_rejects_unknown_template(self):
+        self.login_as('admin')
+        for template in ('nope', '../users/recovery', 'a' * 300,
+                         '\U0001d51e' * 100):
+            with self.subTest(template=template):
+                response = self.post_to_module('manage', 'send_test_email', {
+                    'from': 'director@learningu.org',
+                    'subject': 'Schedule update',
+                    'body': 'Hello',
+                    'template': template,
+                })
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(),
+                                 {'success': False, 'error': BAD_TEMPLATE_ERROR})
+                self.assertEqual(len(mail.outbox), 0)
 
 
 class CommModuleHelperTest(ProgramFrameworkTest):

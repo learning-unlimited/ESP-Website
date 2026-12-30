@@ -14,10 +14,16 @@
             if(!$j("#id_generate_constraints").prop("checked")) {
                 $j("#id_enforce, #id_autocorrect, #id_include_conditions").prop("checked", false).prop("disabled", true);
             } else {
-                $j("#id_enforce, #id_autocorrect, #id_include_conditions").prop("disabled", false);
+                $j("#id_enforce, #id_include_conditions").prop("disabled", false);
+                // Autocorrect requires enforce
+                if(!$j("#id_enforce").prop("checked")) {
+                    $j("#id_autocorrect").prop("checked", false).prop("disabled", true);
+                } else {
+                    $j("#id_autocorrect").prop("disabled", false);
+                }
             }
         }
-        $j("#id_generate_constraints").on("change", update_checkboxes);
+        $j("#id_generate_constraints, #id_enforce").on("change", update_checkboxes);
         update_checkboxes();
     });
 </script>
