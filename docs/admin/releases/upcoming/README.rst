@@ -108,7 +108,7 @@ Old programs will continue to enforce existing constraints. New programs will de
 
 The onsite class changes grid now reports the same notifications but can be overridden using the "Override size limits and schedule constraints" checkbox.
 
-The "autocorrect" checkbox on that page works again, and now requires the "enforce" checkbox. When adding a class would otherwise leave a student in violation of an enforced constraint, they are enrolled in a lunch period in a block they still have free. If they have no free lunch block they are blocked as usual.
+The "autocorrect" checkbox on that page works again, and now requires the "enforce" checkbox. When adding a class would otherwise leave a student in violation of an enforced constraint, they are enrolled in a lunch period in a block they still have free. If they have no free lunch block they are blocked as usual. Programs that already had "autocorrect" checked will keep it on.
 
 In terms of blocking, adding a class is refused only when it would use up their last opportunity to comply (e.g., filling their final free lunch block) and giving up a class is refused only when it breaks a requirement they were already meeting.
 
