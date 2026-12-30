@@ -292,6 +292,8 @@ class CrawlSessionsTest(TestCase):
 
     def test_pick_user_needs_a_current_onsite_permission(self):
         program, other = make_program(), make_program(program_type='Other')
+        # Creating a program lets the built-in onsite user into it
+        Permission.objects.filter(permission_type='Onsite').delete()
         now, day = datetime.now(), timedelta(days=1)
         for name, prog, start, end in (('expired', program, now - 2 * day, now - day),
                                        ('future', program, now + day, None),
