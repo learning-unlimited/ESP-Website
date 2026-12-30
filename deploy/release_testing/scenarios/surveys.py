@@ -245,16 +245,16 @@ def fill_teacher_survey(run, prog, survey, other):
     run.goto(f'/teach/{PROG}/survey')
     choose(run, TEACHER_SURVEY)
     run.shot('The survey for teacher1: a part for each class they teach and a general part')
-    h1 = class_by_code(prog, 'H1').get_sections()[0]
-    response, names = take(run, str(h1), f'The {h1.emailcode()} part, answered')
-    run.require(f'A response to the {h1.emailcode()} part was saved', response and response.survey_id == survey.id)
+    x1 = class_by_code(prog, 'X1').get_sections()[0]
+    response, names = take(run, str(x1), f'The {x1.emailcode()} part, answered')
+    run.require(f'A response to the {x1.emailcode()} part was saved', response and response.survey_id == survey.id)
     answers = Answer.objects.filter(survey_response=response)
-    run.check(f'Its answers are for {h1.emailcode()}, one per class question',
+    run.check(f'Its answers are for {x1.emailcode()}, one per class question',
               answers.count() == len([q for q in TEACHER_QUESTIONS if q[3]])
-              and all(a.object_id == h1.id for a in answers), [(a.question.name, a.answer, a.object_id) for a in answers])
+              and all(a.object_id == x1.id for a in answers), [(a.question.name, a.answer, a.object_id) for a in answers])
     run.shot('Back on the list: the class part says Completed')
-    run.check(f'The {h1.emailcode()} part now says Completed',
-              'Completed' in run.page.locator('#program_form tr', has_text=str(h1)).inner_text())
+    run.check(f'The {x1.emailcode()} part now says Completed',
+              'Completed' in run.page.locator('#program_form tr', has_text=str(x1)).inner_text())
     response, names = take(run, 'General Program Survey', 'The general part, answered')
     answers = Answer.objects.filter(survey_response=response)
     run.check('The general part saved an answer for each general question',
@@ -296,11 +296,11 @@ def student_fill(run):
     run.goto(f'/learn/{PROG}/survey')
     choose(run, STUDENT_SURVEY)
     run.shot('The survey for student1: a part for each class they took and a general part')
-    h1 = class_by_code(prog, 'H1').get_sections()[0]
-    response, _ = take(run, str(h1), f'The {h1.emailcode()} part, answered')
-    run.require(f'A response to the {h1.emailcode()} part was saved', response and response.survey_id == survey.id)
+    x1 = class_by_code(prog, 'X1').get_sections()[0]
+    response, _ = take(run, str(x1), f'The {x1.emailcode()} part, answered')
+    run.require(f'A response to the {x1.emailcode()} part was saved', response and response.survey_id == survey.id)
     answers = Answer.objects.filter(survey_response=response)
-    run.check(f'Its answers are for {h1.emailcode()}', answers.count() == 2 and all(a.object_id == h1.id for a in answers),
+    run.check(f'Its answers are for {x1.emailcode()}', answers.count() == 2 and all(a.object_id == x1.id for a in answers),
               [(a.question.name, a.answer, a.object_id) for a in answers])
     response, _ = take(run, 'General Program Survey', 'The general part, answered (favorite class ticked)')
     answers = {a.question.name: a.answer for a in Answer.objects.filter(survey_response=response)}
@@ -387,17 +387,18 @@ def import_survey(run):
     run.check('It has the chosen questions and not the one left out',
               names == [q[0] for q in STUDENT_QUESTIONS if q[0] != skipped.name], names)
 
-    reset_progress('student1', spark, 'student_survey')
-    run.login_as('student1')
+    # student1 is below Spark Dev's grades (9-12)
+    reset_progress('student5', spark, 'student_survey')
+    run.login_as('student5')
     run.goto(f'/learn/{SPARK}/survey')
     choose(run, STUDENT_SURVEY)
-    run.shot('Spark Dev survey for student1: one part per class')
+    run.shot('Spark Dev survey for student5: one part per class')
     sections = list(run.page.locator('#program_form tr').filter(has=run.page.get_by_role('link', name='Take Survey'))
                     .all_inner_texts())
-    run.check('There is a part for each class student1 took at Spark Dev, plus the general part',
-              len(sections) == 3, sections)
+    run.check('There is a part for each class student5 took at Spark Dev, plus the general part',
+              len(sections) == len(run_user_sections('student5', spark)) + 1, sections)
     per_class = [q for q in copy.questions.all() if q.per_class]
-    sec = run_user_sections('student1', spark)[0]
+    sec = run_user_sections('student5', spark)[0]
     row = run.page.locator('#program_form tr', has_text=str(sec))
     submit(run, row.get_by_role('link', name='Take Survey'))
     shown = run.page.locator('#program_form form').evaluate(
@@ -426,14 +427,14 @@ def teacher_review(run):
     from esp.survey.models import Answer
     prog = program()
     student = ensure_survey(run, STUDENT_SURVEY, 'learn', STUDENT_QUESTIONS)
-    h1 = class_by_code(prog, 'H1').get_sections()[0]
-    run.require('There are student answers for H1 (from the student survey scenario)',
-                Answer.objects.filter(survey_response__survey=student, object_id=h1.id).exists())
+    x1 = class_by_code(prog, 'X1').get_sections()[0]
+    run.require('There are student answers for X1 (from the student survey scenario)',
+                Answer.objects.filter(survey_response__survey=student, object_id=x1.id).exists())
     run.login_as('teacher1')
     run.goto(f'/teach/{PROG}/survey/review?survey_id={student.id}')
     run.shot("teacher1's student survey results for their classes")
     text = run.page.inner_text('body')
-    run.check('teacher1 sees the student answers for H1', ANSWER in text and h1.parent_class.title in text)
+    run.check('teacher1 sees the student answers for X1', ANSWER in text and x1.parent_class.title in text)
     others = [c.title for c in prog.classes() if 'teacher1' not in [t.username for t in c.get_teachers()]]
     run.check("teacher1 doesn't see other teachers' classes", not any(t in text for t in others),
               [t for t in others if t in text])

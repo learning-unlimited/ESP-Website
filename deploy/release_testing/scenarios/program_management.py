@@ -15,7 +15,7 @@ def program():
 
 
 def class_by_code(prog, code):
-    """A class by its email code, e.g. 'H1'."""
+    """A class by its email code, e.g. 'X1'."""
     return next(c for c in prog.classes() if c.emailcode() == code)
 
 
@@ -88,7 +88,7 @@ def restore_schedule(*classes):
 def coteachers(run):
     from esp.program.models import ClassSubject
     from esp.users.models import ESPUser
-    cls = class_by_code(program(), 'H1')
+    cls = class_by_code(program(), 'X2')
     extra = ESPUser.objects.get(username='teacher2')
     cls.removeTeacher(extra)
     run.login_as('admin')
@@ -386,17 +386,20 @@ def ajax_scheduling(run):
     from esp.program.modules.program_settings import AJAXSectionDetail
     from esp.users.models import ESPUser
     prog = program()
-    h1, x2, x3, c7, e5, m6 = (class_by_code(prog, c) for c in ('H1', 'X2', 'X3', 'C7', 'E5', 'M6'))
-    moved = (h1, x2, x3, e5, m6)
+    x1, x2, h3, m7, m5, m6 = (class_by_code(prog, c) for c in ('X1', 'X2', 'H3', 'M7', 'M5', 'M6'))
+    moved = (x1, x2, h3, m5, m6)
     for cls in moved:
         save_schedule(cls)
     co = ESPUser.objects.get(username='teacher5')
-    h1s, x3s = h1.get_sections()[0], x3.get_sections()[0]
+    x1s, h3s = x1.get_sections()[0], h3.get_sections()[0]
 
-    def cell(code):
+    def close_tooltips():
         # Hovering a cell opens a tooltip that can cover the next one
         page.mouse.move(0, 0)
         page.locator('.ui-tooltip').evaluate_all('els => els.forEach(e => e.remove())')
+
+    def cell(code):
+        close_tooltips()
         return page.locator('#matrix-div td.matrix-cell > a', has_text=code).first
 
     def wait_saved(action):
@@ -406,74 +409,76 @@ def ajax_scheduling(run):
         return resp.value.json()
 
     try:
-        # X2 and M6 start unscheduled, E5 unscheduled and rejected, C7 gets a second teacher
+        # X2 and M6 start unscheduled, M5 unscheduled and rejected, M7 gets a second teacher
         unschedule(x2)
         unschedule(m6)
-        unschedule(e5)
-        ClassSubject.objects.filter(id=e5.id).update(status=ClassStatus.REJECTED)
-        e5.sections.update(status=ClassStatus.REJECTED)
-        c7.makeTeacher(co)
+        unschedule(m5)
+        ClassSubject.objects.filter(id=m5.id).update(status=ClassStatus.REJECTED)
+        m5.sections.update(status=ClassStatus.REJECTED)
+        m7.makeTeacher(co)
         flush_cache()
         page = run.login_as('admin') and run.page
         run.goto(f'/manage/{PROG}/ajax_scheduling')
         page.wait_for_load_state('networkidle')
-        run.shot(f'The scheduler, with X2 and M6 unscheduled and E5 unscheduled and rejected for this check')
+        run.shot(f'The scheduler, with X2 and M6 unscheduled and M5 unscheduled and rejected for this check')
         directory = page.locator('#directory').inner_text()
         run.check('Unscheduled classes (X2, M6) are listed to the left', x2.title in directory and m6.title in directory)
-        run.check('The rejected class (E5) is not listed or shown in the grid',
-                  e5.title not in directory and cell('E5s1').count() == 0)
+        run.check('The rejected class (M5) is not listed or shown in the grid',
+                  m5.title not in directory and cell('M5s1').count() == 0)
 
-        cell('C7s1').click()
+        cell('M7s1').click()
         info = page.locator('#section-info-div')
-        run.shot('C7, which has two teachers for this check, selected', locator=info)
-        names = ', '.join(t.name() for t in c7.get_teachers())
+        run.shot('M7, which has two teachers for this check, selected', locator=info)
+        names = ', '.join(t.name() for t in m7.get_teachers())
         run.check(f'The teacher list is comma-separated ("{names}")', names in info.inner_text(), names)
         page.keyboard.press('Escape')
 
-        before = cell('H1s1').evaluate('a => getComputedStyle(a.parentElement).background')
+        before = cell('X1s1').evaluate('a => getComputedStyle(a.parentElement).background')
         page.get_by_text('Checks', exact=True).first.click()
         page.get_by_label('Double-Booked Teachers').check()
         page.wait_for_timeout(500)
         run.shot('Checks tab: "Double-Booked Teachers" (none are, with X2 unscheduled, so the classes turn grey)')
-        after = cell('H1s1').evaluate('a => getComputedStyle(a.parentElement).background')
+        after = cell('X1s1').evaluate('a => getComputedStyle(a.parentElement).background')
         run.check('Choosing a check recolours the classes in the grid', before != after, f'{before} -> {after}')
         page.get_by_label('None').check()
         page.get_by_text('Classes', exact=True).first.click()
 
-        old = schedule_of(h1s)
-        cell('H1s1').click()
+        old = schedule_of(x1s)
+        cell('X1s1').click()
         target = page.locator('#matrix-div td.teacher-available-cell').last
+        close_tooltips()
         result = wait_saved(target.click)
-        run.check('Moving H1 to another free slot saves', result.get('ret') and schedule_of(h1s) != old,
-                  f'{old} -> {schedule_of(h1s)}; {result.get("msg")}')
-        run.shot('After moving H1 to another slot')
+        run.check('Moving X1 to another free slot saves', result.get('ret') and schedule_of(x1s) != old,
+                  f'{old} -> {schedule_of(x1s)}; {result.get("msg")}')
+        run.shot('After moving X1 to another slot')
 
-        cell('H1s1').click()
+        cell('X1s1').click()
         result = wait_saved(lambda: page.keyboard.press('Delete'))
-        run.check('Pressing Delete unschedules H1', schedule_of(h1s) == ([], []), result.get('msg'))
-        run.check('H1 is listed with the unscheduled classes again', h1.title in page.locator('#directory').inner_text())
+        run.check('Pressing Delete unschedules X1', schedule_of(x1s) == ([], []), result.get('msg'))
+        run.check('X1 is listed with the unscheduled classes again', x1.title in page.locator('#directory').inner_text())
 
-        page.locator('#directory td.matrix-cell > a', has_text='H1s1').click()
+        page.locator('#directory td.matrix-cell > a', has_text='X1s1').click()
+        close_tooltips()
         result = wait_saved(page.locator('#matrix-div td.teacher-available-cell').first.click)
-        run.check('Scheduling H1 from the unscheduled list saves', schedule_of(h1s)[0], f'{schedule_of(h1s)}; {result.get("msg")}')
+        run.check('Scheduling X1 from the unscheduled list saves', schedule_of(x1s)[0], f'{schedule_of(x1s)}; {result.get("msg")}')
 
-        h1_before, x3_before = schedule_of(h1s), schedule_of(x3s)
-        cell('H1s1').click()
-        cell('X3s1').click(modifiers=['ControlOrMeta'])
+        x1_before, h3_before = schedule_of(x1s), schedule_of(h3s)
+        cell('X1s1').click()
+        cell('H3s1').click(modifiers=['ControlOrMeta'])
         page.wait_for_timeout(2000)
-        run.shot('After Ctrl/Cmd-clicking X3 with H1 selected (swap)')
-        run.check('The swap exchanges the times and rooms of H1 and X3',
-                  schedule_of(h1s) == x3_before and schedule_of(x3s) == h1_before,
-                  f'H1 {h1_before} -> {schedule_of(h1s)}; X3 {x3_before} -> {schedule_of(x3s)}')
+        run.shot('After Ctrl/Cmd-clicking H3 with X1 selected (swap)')
+        run.check('The swap exchanges the times and rooms of X1 and H3',
+                  schedule_of(x1s) == h3_before and schedule_of(h3s) == x1_before,
+                  f'X1 {x1_before} -> {schedule_of(x1s)}; H3 {h3_before} -> {schedule_of(h3s)}')
         page.keyboard.press('Escape')
 
-        cell('H1s1').click()
+        cell('X1s1').click()
         page.locator('#section-info-div button', has_text='Set Comment').click()
         page.fill('#commentDialog-comment', 'Release check lock')
         page.check('#commentDialog-lock')
         page.locator('.ui-dialog-buttonpane button', has_text='Set Comment').click()
         page.wait_for_timeout(800)
-        cell('H1s1').click()
+        cell('X1s1').click()
         page.keyboard.press('Delete')
         toast = page.locator('.scheduler-toast').last
         toast.wait_for(timeout=3000)
@@ -525,9 +530,9 @@ def ajax_scheduling(run):
 
         run.manual('Lunch constraint check: the seeded program has no lunch timeslots; check this on a program that does.')
     finally:
-        ClassSubject.objects.filter(id=e5.id).update(status=ClassStatus.ACCEPTED)
-        e5.sections.update(status=ClassStatus.ACCEPTED)
-        c7.removeTeacher(co)
+        ClassSubject.objects.filter(id=m5.id).update(status=ClassStatus.ACCEPTED)
+        m5.sections.update(status=ClassStatus.ACCEPTED)
+        m7.removeTeacher(co)
         AJAXSectionDetail.objects.filter(cls_id__in=[s.id for c in moved for s in c.get_sections()]).delete()
         restore_schedule(*moved)
 

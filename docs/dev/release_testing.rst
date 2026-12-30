@@ -206,7 +206,7 @@ printables, surveys, custom forms and themes.
 Run each command from the top of the repository.
 
 1. Make a new, separate database to seed (the scenarios find classes by codes
-   such as H1, which come out differently after ``seed_dummy_data --flush``, so
+   such as X1, which come out differently after ``seed_dummy_data --flush``, so
    ``screens.py`` stops if the codes aren't the expected ones), and save its outgoing email to files by
    adding this to ``esp/esp/local_settings.py``::
 
@@ -251,8 +251,9 @@ Run each command from the top of the repository.
    email to its teachers) and put most of it back afterwards, emptying the
    cache and the Ajax scheduler's change log as they do; the class they cancel
    stays cancelled. The survey scenarios add "Release check" surveys to Splash
-   Dev and Spark Dev and fill them in as teacher1 and student1; these, and the
-   record of having filled them in, are removed once all the runs are done.
+   Dev and Spark Dev and fill them in as teacher1, student1 and student5;
+   these, and the record of having filled them in, are removed once all the
+   runs are done.
    The custom form scenarios do the same with two "Release check" forms
    linked to Splash Dev's teacher and student custom form modules, which are
    turned on only while a scenario needs them; the records that the forms were

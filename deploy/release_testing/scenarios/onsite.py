@@ -41,7 +41,7 @@ def enrolled(who, sec):
 def class_change_grid(run):
     from esp.program.models import ClassSection
     sec = ClassSection.objects.get(id=1)
-    student = user('student2')
+    student = user('student13')
     ts = sec.get_meeting_times()[0]
     with onsite_rows():
         run.login_as('admin')
@@ -270,17 +270,18 @@ def teacher_checkin(run):
         run.shot('After checking in a teacher', full_page=False)
 
         page.locator('td.section-detail-header', has_text=sec.emailcode()).first.click()
+        details = page.locator(f'tr[data-sec-id="{sec.emailcode()}"] .section-detail')
         with page.expect_response(lambda r: 'getavailableequipment' in r.url):
-            page.locator('button.add-assignment').first.click()
-        page.locator('form.assignment-form select[name=resource]').first.select_option(label='Release check projector 1')
+            details.locator('button.add-assignment').click()
+        details.locator('form.assignment-form select[name=resource]').first.select_option(label='Release check projector 1')
         with page.expect_response(lambda r: 'newassignment' in r.url):
-            page.locator('form.assignment-form [type=submit]').first.click()
+            details.locator('form.assignment-form [type=submit]').first.click()
         from esp.resources.models import ResourceAssignment
         out = ResourceAssignment.objects.filter(resource__name='Release check projector 1', target=sec)
         run.check('Checking out the projector to the section records an unreturned assignment',
                   out.exists() and not out.filter(returned=True).exists(), list(out.values('returned')))
         run.shot('The projector checked out to the section', full_page=False)
-        checkbox = page.locator('input[id^=returned-]').first
+        checkbox = details.locator('input[id^=returned-]').first
         with page.expect_response(lambda r: 'editassignment' in r.url):
             checkbox.check()
         run.check('Ticking "returned" marks it returned', out.filter(returned=False).count() == 0,

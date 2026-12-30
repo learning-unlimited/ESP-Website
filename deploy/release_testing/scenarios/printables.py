@@ -105,9 +105,9 @@ def schedules_rosters_checklists(run):
         pick_users(run, 'Teacher', 'class_approved')
         submit(run, page.locator(LIST_DONE))
         run.shot(f'{what} by teacher')
-        cls = class_by_code(prog, 'H1')
+        cls = class_by_code(prog, 'X1')
         names = [s.last_name for s in cls.get_sections()[0].students()]
-        run.check(f'{what} list the students enrolled in H1', names and all(n in page.inner_text('body') for n in names),
+        run.check(f'{what} list the students enrolled in X1', names and all(n in page.inner_text('body') for n in names),
                   names)
 
     run.goto(f'/manage/{PROG}/classchecklists')

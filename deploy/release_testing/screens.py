@@ -32,7 +32,7 @@ from urllib.parse import urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOCAL_HOSTS = {'localhost', '127.0.0.1', '::1'}
-SEEDED_CLASSES = {'H1', 'X2', 'X3', 'H4', 'E5', 'M6', 'C7', 'A8'}
+SEEDED_CLASSES = {'X1', 'X2', 'H3', 'A4', 'M5', 'M6', 'M7', 'A8', 'S9'}
 FILE_EMAIL_BACKEND = 'django.core.mail.backends.filebased.EmailBackend'
 VIEWPORT = {'width': 1280, 'height': 800}
 # Full-page screenshots are cut to this height so very long pages stay readable
@@ -127,6 +127,8 @@ class Run:
             " return false; }")
         if opened:
             locator.first.wait_for(state='visible')
+            # A click on something that is still sliding into place can miss it
+            self.page.wait_for_function("el => !el.closest('.collapsing')", arg=locator.first.element_handle())
         return locator
 
     # Evidence

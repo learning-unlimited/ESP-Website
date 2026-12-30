@@ -32,7 +32,7 @@ def reg_rows():
 
 @contextmanager
 def classes_changed(changes):
-    """Change fields of classes (by email code) while the block runs, e.g. {'E5': {'grade_min': 11}}."""
+    """Change fields of classes (by email code) while the block runs, e.g. {'S9': {'grade_min': 11}}."""
     from esp.program.models import ClassSubject
     prog = program()
     saved = {}
@@ -86,13 +86,13 @@ def profile(run):
 def catalog(run):
     from esp.program.models import ClassSection
     prog = program()
-    e5, x3, c7 = (class_by_code(prog, c) for c in ('E5', 'X3', 'C7'))
-    c7s = c7.get_sections()[0]
-    status = c7s.registration_status
-    # Engineering's only class (E5) is for grades 11-12 only, X3 is harder, C7 is closed
+    s9, h3, m7 = (class_by_code(prog, c) for c in ('S9', 'H3', 'M7'))
+    m7s = m7.get_sections()[0]
+    status = m7s.registration_status
+    # Science's only class (S9) is for grades 11-12 only, H3 is harder, M7 is closed
     with temp_student('relstudent', prog, grade=8) as student, \
-            classes_changed({'E5': {'grade_min': 11, 'grade_max': 12}, 'X3': {'hardness_rating': '****'}}):
-        ClassSection.objects.filter(id=c7s.id).update(registration_status=10)
+            classes_changed({'S9': {'grade_min': 11, 'grade_max': 12}, 'H3': {'hardness_rating': '****'}}):
+        ClassSection.objects.filter(id=m7s.id).update(registration_status=10)
         flush_cache()
         try:
             run.login_as(student.username)
@@ -106,12 +106,12 @@ def catalog(run):
             run.note(f'The grade filter starts on "{grade}" for this grade 8 student (grade in the program\'s year).')
             run.shot('The catalog as a grade 8 student')
             page.locator('#grade_filter').select_option('8')
-            run.check('Filtering to grade 8 hides E5 (grades 11-12)', not shown(e5))
-            wrapper = page.locator(f'div.cat_wrapper[data-category="{e5.category_id}"]')
-            link = page.locator(f'a[data-category="{e5.category_id}"]')
-            run.check('and hides the Engineering category, now empty', not wrapper.is_visible())
+            run.check('Filtering to grade 8 hides S9 (grades 11-12)', not shown(s9))
+            wrapper = page.locator(f'div.cat_wrapper[data-category="{s9.category_id}"]')
+            link = page.locator(f'a[data-category="{s9.category_id}"]')
+            run.check('and hides the Science category, now empty', not wrapper.is_visible())
             run.check('and greys out its jump link', 'disabled' in (link.first.get_attribute('class') or ''))
-            run.shot('Grade 8: Engineering is hidden and its jump link greyed out', full_page=False)
+            run.shot('Grade 8: Science is hidden and its jump link greyed out', full_page=False)
 
             page.locator('#grade_filter').select_option(index=0)
             options = page.locator('#difficulty_filter option').evaluate_all('os => os.map(o => [o.value, o.text])')
@@ -121,20 +121,20 @@ def catalog(run):
                       not any("Shouldn't Appear" in t for _, t in options), [t for _, t in options])
             if hard:
                 page.locator('#difficulty_filter').select_option(hard)
-                run.check('Choosing the hardest shows X3 and hides the rest', shown(x3) and not shown(c7))
+                run.check('Choosing the hardest shows H3 and hides the rest', shown(h3) and not shown(m7))
                 run.shot('Difficulty filter on the hardest level', full_page=False)
                 page.locator('#difficulty_filter').select_option(index=0)
             durations = page.locator('#duration_filter option').evaluate_all('os => os.map(o => o.value)')
             run.note(f'Class length options: {durations} (every seeded class is the same length).')
             page.locator('#status_filter').select_option('open')
-            run.check('"Open" hides the closed class C7', not shown(c7) and shown(x3))
+            run.check('"Open" hides the closed class M7', not shown(m7) and shown(h3))
             page.locator('#status_filter').select_option('closed')
-            run.check('"Closed" shows only C7', shown(c7) and not shown(x3))
+            run.check('"Closed" shows only M7', shown(m7) and not shown(h3))
             colour = page.locator('#status_filter').evaluate('s => getComputedStyle(s).backgroundColor')
             run.check('A filter that is in use is tinted', colour not in ('rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'), colour)
             run.shot('Status filter on "closed"', full_page=False)
         finally:
-            ClassSection.objects.filter(id=c7s.id).update(registration_status=status)
+            ClassSection.objects.filter(id=m7s.id).update(registration_status=status)
             flush_cache()
 
 
@@ -142,8 +142,8 @@ def catalog(run):
 def fcfs(run):
     from esp.users.models import Record
     prog = program()
-    h1 = section('H1s1')
-    slot = h1.get_meeting_times()[0]
+    x1 = section('X1s1')
+    slot = x1.get_meeting_times()[0]
     with temp_student('relstudent', prog) as student, reg_rows():
         run.login_as(student.username)
         page = run.page
@@ -151,10 +151,10 @@ def fcfs(run):
         run.shot('Student registration with an empty schedule')
         run.goto(f'{LEARN}/fillslot/{slot.id}')
         run.shot(f'Classes in {slot.short_description}')
-        submit(run, page.locator(f'#prereg_{h1.id} button[type=submit], form:has([name=section_id][value="{h1.id}"]) '
+        submit(run, page.locator(f'#prereg_{x1.id} button[type=submit], form:has([name=section_id][value="{x1.id}"]) '
                                  '[type=submit]').first)
-        run.check(f'Adding H1 enrolls {student.username}', enrolled(student, h1))
-        run.shot('The schedule after adding H1', full_page=False)
+        run.check(f'Adding X1 enrolls {student.username}', enrolled(student, x1))
+        run.shot('The schedule after adding X1', full_page=False)
         submit(run, page.locator('#confirmbutton'))
         run.check('Confirming records it', Record.objects.filter(user=student, program=prog,
                                                                  event__name='reg_confirmed').exists())
@@ -165,7 +165,7 @@ def fcfs(run):
         dialog.wait_for()
         run.shot('[remove] asks first', locator=dialog)
         submit(run, dialog.get_by_role('button', name='Remove class'))
-        run.check('Confirming the removal takes the student out of H1 again', not enrolled(student, h1))
+        run.check('Confirming the removal takes the student out of X1 again', not enrolled(student, x1))
 
 
 @scenario('Student registration > Student acknowledgment module')
@@ -196,39 +196,39 @@ def student_onsite(run):
     from esp.program.models import RegistrationType, StudentRegistration
     from esp.users.models import Permission, Record, RecordType
     prog = program()
-    h1, x2 = section('H1s1'), section('X2s1')
-    slot = h1.get_meeting_times()[0]
+    x1, h3 = section('X1s1'), section('H3s1')
+    slot = x1.get_meeting_times()[0]
     with temp_student('relstudent', prog) as student, reg_rows(), new_rows_removed(Permission):
         # The seed has no Student/Webapp deadline; rooms only show once the student is checked in
         Permission.objects.create(permission_type='Student/Webapp', role=Group.objects.get(name='Student'),
                                   program=prog)
-        StudentRegistration.objects.create(user=student, section=h1,
+        StudentRegistration.objects.create(user=student, section=x1,
                                            relationship=RegistrationType.objects.get(name='Enrolled', category='student'))
         Record.objects.create(user=student, program=prog, event=RecordType.objects.get(name='attended'))
         flush_cache()
         run.login_as(student.username)
         page = run.page
         run.goto(f'{LEARN}/studentonsite')
-        run.check('The schedule lists H1 and its room', h1.parent_class.title in page.inner_text('body')
+        run.check('The schedule lists X1 and its room', x1.parent_class.title in page.inner_text('body')
                   and 'Room 101' in page.inner_text('body'))
         run.shot('The student onsite schedule')
         run.check('There is no map tab (it needs a Google Maps key and the program_center tag)',
                   page.locator('a[href$="onsitemap"]').count() == 0)
         run.manual('With GOOGLE_MAPS_EMBED_KEY and the program_center tag set, open the map tab on a phone.')
-        run.goto(f'{LEARN}/onsitedetails/{h1.id}')
-        run.shot('Details for H1')
+        run.goto(f'{LEARN}/onsitedetails/{x1.id}')
+        run.shot('Details for X1')
         run.goto(f'{LEARN}/onsitecatalog/{slot.id}')
         run.shot(f'The onsite catalog for {slot.short_description}')
-        form = page.locator(f'form:has([name=section_id][value="{x2.id}"])')
-        run.require('X2 can be added from the onsite catalog', form.count() > 0)
+        form = page.locator(f'form:has([name=section_id][value="{h3.id}"])')
+        run.require('H3 can be added from the onsite catalog', form.count() > 0)
         submit(run, form.locator('[type=submit]').first)
-        run.shot('Adding X2, which clashes with H1')
+        run.shot('Adding H3, which clashes with X1')
         replace = page.locator('form:has([name=force_replace]) [type=submit], button:has-text("Replace")')
         if replace.count():
             submit(run, replace.first)
-        run.check('Confirming swaps H1 for X2', enrolled(student, x2) and not enrolled(student, h1))
+        run.check('Confirming swaps X1 for H3', enrolled(student, h3) and not enrolled(student, x1))
         run.check('and records the change as made in the webapp', StudentRegistration.objects.filter(
-            user=student, section=x2, relationship__name='Onsite/Webapp').exists())
+            user=student, section=h3, relationship__name='Onsite/Webapp').exists())
         run.shot('The schedule after the change', full_page=False)
         run.goto(f'{LEARN}/onsitesurvey')
         run.shot('The student survey in the webapp')
@@ -295,8 +295,8 @@ def class_lottery(run):
     from esp.program.models import StudentRegistration, StudentSubjectInterest
     from esp.users.models import Record
     prog = program()
-    h1, x2 = section('H1s1'), section('X2s1')
-    slot = h1.get_meeting_times().order_by('start')[0]
+    x1, h3 = section('X1s1'), section('H3s1')
+    slot = x1.get_meeting_times().order_by('start')[0]
     with temp_student('relstudent', prog) as student, twophase_rows(), \
             modules_enabled(prog, 'StudentRegTwoPhase'):
         run.login_as(student.username)
@@ -306,28 +306,28 @@ def class_lottery(run):
 
         # Phase 1: star classes
         run.goto(f'{LEARN}/mark_classes')
-        for sec in (h1, x2):
+        for sec in (x1, h3):
             catalog_entry(page, sec).locator('a.star').click()
-        run.shot('Phase 1: H1 and X2 starred', full_page=False)
+        run.shot('Phase 1: X1 and H3 starred', full_page=False)
         submit(run, page.locator('.save-button input.save'))
         starred = set(StudentSubjectInterest.valid_objects().filter(user=student)
                       .values_list('subject_id', flat=True))
         run.check('Saving phase 1 stores both starred classes',
-                  starred == {h1.parent_class_id, x2.parent_class_id}, sorted(starred))
+                  starred == {x1.parent_class_id, h3.parent_class_id}, sorted(starred))
 
-        # Phase 2: rank H1 first in its time block
+        # Phase 2: rank X1 first in its time block
         run.goto(f'{LEARN}/rank_classes/{slot.id}')
-        catalog_entry(page, h1).locator('button').first.click()
-        run.shot("Phase 2: H1 set as the first choice for its time block", full_page=False)
+        catalog_entry(page, x1).locator('button').first.click()
+        run.shot("Phase 2: X1 set as the first choice for its time block", full_page=False)
         submit(run, page.locator('.save-button input.save'))
         regs = StudentRegistration.valid_objects().filter(user=student)
-        run.check('Saving phase 2 stores H1 as the first priority',
-                  regs.filter(section=h1, relationship__name='Priority/1').exists(),
+        run.check('Saving phase 2 stores X1 as the first priority',
+                  regs.filter(section=x1, relationship__name='Priority/1').exists(),
                   list(regs.values_list('section_id', 'relationship__name')))
 
         run.goto(f'{LEARN}/studentreg2phase')
-        row = page.locator('#program_form tr', has_text=h1.parent_class.title)
-        run.check("Coming back, the page lists H1 under its time block's choices", row.count() > 0)
+        row = page.locator('#program_form tr', has_text=x1.parent_class.title)
+        run.check("Coming back, the page lists X1 under its time block's choices", row.count() > 0)
         run.shot('Coming back to the two-phase registration page')
 
         submit(run, page.locator('form[action$="confirm_registration"] [type=submit]'))
@@ -368,12 +368,12 @@ def lunch(run):
                                     ScheduleConstraint)
     from esp.users.models import Record
     prog = program()
-    h4, e5 = section('H4s1'), section('E5s1')
-    morning, noon = h4.get_meeting_times()[0], e5.get_meeting_times()[0]
+    a4, h3 = section('A4s1'), section('H3s1')
+    morning, noon = a4.get_meeting_times()[0], h3.get_meeting_times()[0]
     added = new_rows_removed(ClassCategories, ClassSubject, ClassSection, BooleanExpression, BooleanToken,
                              ScheduleConstraint)
     with temp_student('relstudent', prog) as student, reg_rows(), added, modules_enabled(prog, 'StudentLunchSelection'):
-        h4.preregister_student(student)
+        a4.preregister_student(student)
         lunch_form(run, [morning, noon], enforce=True)
         run.shot(f'Lunch constraints saved: {morning.short_description} and {noon.short_description} as lunch, enforced')
         lunches = ClassSection.objects.filter(parent_class__parent_program=prog, parent_class__category__is_lunch=True)
@@ -386,13 +386,13 @@ def lunch(run):
         run.goto(f'{LEARN}/studentreg')
         run.check('Registration sends a student with no lunch period to the (required) lunch page',
                   page.locator('input[name=day0-timeslot]').count() > 0)
-        run.shot(f'{student.username} has H4 in {morning.short_description} and no lunch yet: registration opens on the lunch page')
+        run.shot(f'{student.username} has A4 in {morning.short_description} and no lunch yet: registration opens on the lunch page')
         run.goto(f'{LEARN}/fillslot/{noon.id}')
-        submit(run, page.locator(f'form:has([name=section_id][value="{e5.id}"]) [type=submit]').first)
-        run.check(f'Enforced: adding E5 in {noon.short_description}, the last free lunch slot, is refused',
-                  not enrolled(student, e5))
+        submit(run, page.locator(f'form:has([name=section_id][value="{h3.id}"]) [type=submit]').first)
+        run.check(f'Enforced: adding H3 in {noon.short_description}, the last free lunch slot, is refused',
+                  not enrolled(student, h3))
         shown_once(run, 'no way to choose a lunch period')
-        run.shot('Adding E5 is refused')
+        run.shot('Adding H3 is refused')
 
         run.goto(f'{LEARN}/select_lunch')
         run.shot('The lunch selection page')
@@ -413,8 +413,8 @@ def lunch(run):
         pick_lunch(run, -1)
         run.check('Not enforced: declining lunch works', not enrolled(student, noon_lunch))
         run.goto(f'{LEARN}/fillslot/{noon.id}')
-        submit(run, page.locator(f'form:has([name=section_id][value="{e5.id}"]) [type=submit]').first)
-        run.check('and so does adding E5', enrolled(student, e5))
+        submit(run, page.locator(f'form:has([name=section_id][value="{h3.id}"]) [type=submit]').first)
+        run.check('and so does adding H3', enrolled(student, h3))
         run.goto(f'{LEARN}/studentreg')
         run.shot('Not enforced: the schedule warns instead')
         run.manual('Lunch constraints with "autocorrect" and "include conditions" ticked: check them on a program with '
@@ -467,7 +467,7 @@ def payments(run):
     prog = program()
     with temp_student('relstudent', prog) as student, reg_rows(), paying_program(prog):
         prog.sibling_discount = 5
-        section('H1s1').preregister_student(student)
+        section('X1s1').preregister_student(student)
         shirt, lunch, photo = item(prog, 'Release T-shirt'), item(prog, 'Release lunch'), item(prog, 'Release photo')
         sibling = accounts(prog, student).default_siblingdiscount_lineitemtype()
         print_option = photo.lineitemoptions_set.get(description='Print')
@@ -522,7 +522,7 @@ def finaid(run):
     prog = program()
     with temp_student('relstudent', prog) as student, reg_rows(), paying_program(prog), \
             modules_enabled(prog, 'FinancialAidAppModule', 'FinAidApproveModule'):
-        section('H1s1').preregister_student(student)
+        section('X1s1').preregister_student(student)
         shirt = item(prog, 'Release T-shirt')
         run.login_as(student.username)
         page = run.page
@@ -600,7 +600,7 @@ def separate_deadlines(run):
             run.shot('Deadlines: Student/All and the Student/Classes deadlines closed, Student/Finaid open')
             run.login_as(student.username)
             page = run.page
-            run.goto(f'{LEARN}/fillslot/{section("H1s1").get_meeting_times()[0].id}')
+            run.goto(f'{LEARN}/fillslot/{section("X1s1").get_meeting_times()[0].id}')
             run.check('Class registration is closed', page.locator('form:has([name=section_id])').count() == 0
                   and 'Click here to add this class' not in page.inner_text('body'))
             run.shot('Class registration after its deadline')

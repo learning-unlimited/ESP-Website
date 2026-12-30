@@ -83,6 +83,14 @@ def pmo(prog, handler):
     return ProgramModuleObj.objects.get(program=prog, module__handler=handler)
 
 
+def reload_timeline(page, action):
+    """Do something that makes the module management page load its timeline again, and wait until it has."""
+    # Not networkidle, which Chromium sometimes never reports after this page reloads
+    with page.expect_response(lambda r: r.url.endswith('/module_schedule')):
+        action()
+    page.locator('#studentSidebar [data-module-id]').first.wait_for()
+
+
 def set_window(run, mod, opens, closes):
     """Set a student module's active window on the module management page."""
     page = run.page
@@ -94,9 +102,8 @@ def set_window(run, mod, opens, closes):
     run.shot(f'Setting the {mod.get_link_title()} window: {opens:%b %d %H:%M} to {closes:%b %d %H:%M}',
              locator=panel)
     with page.expect_response(lambda r: 'module_schedule/update' in r.url):
-        page.click('#editSaveBtn')
+        reload_timeline(page, lambda: page.click('#editSaveBtn'))
     panel.wait_for(state='hidden')
-    page.wait_for_load_state('networkidle')
     mod.refresh_from_db()
     saved = (mod.start_date and mod.start_date.strftime(DATETIME_LOCAL), mod.end_date and mod.end_date.strftime(DATETIME_LOCAL))
     run.check(f'{mod.get_link_title()} opens {opens:%b %d %H:%M} and closes {closes:%b %d %H:%M}',
@@ -224,8 +231,8 @@ def lottery_to_fcfs(run):
     from esp.tagdict.models import Tag
     from esp.users.models import Record
     prog = program()
-    h1, x3, h4, m6 = section('H1s1'), section('X3s1'), section('H4s1'), section('M6s1')
-    m6_slot = m6.get_meeting_times()[0]
+    x1, x2, a4, s9 = section('X1s1'), section('X2s1'), section('A4s1'), section('S9s1')
+    s9_slot = s9.get_meeting_times()[0]
     with program_state_restored(prog), temp_student('rellottery1', prog, grade=10) as first, \
             temp_student('rellottery2', prog, grade=11) as second, temp_student('relabsent', prog, grade=9) as absent:
         # A program that hasn't had any registration yet: the seeded enrollments come back afterwards
@@ -238,8 +245,7 @@ def lottery_to_fcfs(run):
 
         # 1. Admin setup
         run.login_as('admin')
-        run.goto(f'{MANAGE}/modules')
-        run.page.wait_for_load_state('networkidle')
+        reload_timeline(run.page, lambda: run.goto(f'{MANAGE}/modules'))
         run.shot('The module management page before setup')
         run.page.click('text=+ Add Module')
         drawer = run.page.locator('#addDrawer.active')
@@ -248,14 +254,12 @@ def lottery_to_fcfs(run):
             drawer.locator('label.tl-add-module-option', has_text=words).locator('input').check()
         run.shot('Adding both lotteries', locator=drawer)
         with run.page.expect_response(lambda r: 'update_program_modules' in r.url):
-            drawer.locator('button', has_text='Update Modules').click()
-        run.page.wait_for_load_state('networkidle')
+            reload_timeline(run.page, drawer.locator('button', has_text='Update Modules').click)
         handlers = set(prog.program_modules.values_list('handler', flat=True))
         run.require('Both lotteries and their admin modules are on', {
             'StudentRegPhaseZero', 'StudentRegPhaseZeroManage', 'StudentRegTwoPhase', 'LotteryFrontendModule'}
             <= handlers, sorted(handlers))
-        run.page.reload()
-        run.page.wait_for_load_state('networkidle')
+        reload_timeline(run.page, run.page.reload)
 
         now = datetime.datetime.now().replace(second=0, microsecond=0)
         day = datetime.timedelta(days=1)
@@ -315,7 +319,7 @@ def lottery_to_fcfs(run):
         steps = student_view(run, first.username, 'Entered: coming back to registration')
         run.check('Coming back, the student is still held at the student lottery',
                   'Program Lottery' in heading(run) or "You're entered" in checklist_status(run), heading(run))
-        try_pages(run, first.username, m6_slot, True, 'With the student lottery open')
+        try_pages(run, first.username, s9_slot, True, 'With the student lottery open')
 
         # 3. Student lottery closes; the admin runs it
         time_passes(prog, 2.5)
@@ -370,7 +374,7 @@ def lottery_to_fcfs(run):
         steps = student_view(run, winner.username, 'Class lottery open: the winner')
         run.check('The winner lands on the class lottery page without any admin change',
                   run.page.locator('form[action$="confirm_registration"]').count() == 1, heading(run))
-        star_and_rank(run, winner, (h1, x3, h4), h1)
+        star_and_rank(run, winner, (x1, x2, a4), x1)
         run.goto(f'{LEARN}/studentreg2phase')
         submit(run, run.page.locator('form[action$="confirm_registration"] [type=submit]'))
         run.check('"Submit my preferences" records them as submitted',
@@ -380,19 +384,19 @@ def lottery_to_fcfs(run):
         status = checklist_status(run)
         run.check('The winner is held at the class lottery, told they\'re all set until it closes',
                   "You're all set until the class lottery" in status, status)
-        early = try_pages(run, winner.username, m6_slot, False, 'With the class lottery open')
+        early = try_pages(run, winner.username, s9_slot, False, 'With the class lottery open')
         run.check('The winner can\'t sign up for classes first come, first served while the class lottery is open',
                   'first-come, first-served class choices' not in early, ', '.join(early))
 
         steps = student_view(run, loser.username, 'Class lottery open: the loser')
         run.check('The loser is still told they weren\'t selected', "weren't selected" in checklist_status(run),
                   checklist_status(run))
-        reached = try_pages(run, loser.username, m6_slot, True, 'With the class lottery open')
+        reached = try_pages(run, loser.username, s9_slot, True, 'With the class lottery open')
         if 'class lottery step 1 (starring classes)' in reached:
-            star_and_rank(run, loser, (h1, x3), x3)
+            star_and_rank(run, loser, (x1, x2), x2)
             run.goto(f'{LEARN}/studentreg2phase')
             run.shot('The class lottery page, opened by the loser by its address')
-        try_pages(run, absent.username, m6_slot, True, 'With the class lottery open')
+        try_pages(run, absent.username, s9_slot, True, 'With the class lottery open')
 
         # 6. Class lottery closes; the admin runs it
         time_passes(prog, 3)
@@ -407,7 +411,7 @@ def lottery_to_fcfs(run):
         run.page.locator('#lotteryStats', has_text='saved successfully').wait_for(timeout=120000)
         run.shot('After saving the class lottery results')
         got = {s.emailcode() for s in winner.getSectionsFromProgram(prog)}
-        run.check('The class lottery enrolled the winner in their first choice (H1)', 'H1s1' in got, sorted(got))
+        run.check('The class lottery enrolled the winner in their first choice (X1)', 'X1s1' in got, sorted(got))
         lost = {s.emailcode() for s in loser.getSectionsFromProgram(prog)}
         run.check('and enrolled the loser in nothing', not lost, sorted(lost))
 
@@ -417,17 +421,17 @@ def lottery_to_fcfs(run):
                   run.page.locator('form[action$="confirm_registration"]').count() == 0, checklist_status(run))
         page_text = run.page.locator('.reg-page').first.inner_text()
         run.check('and shows the class they got and when class registration opens',
-                  h1.title() in page_text and 'Class registration opens on' in page_text, page_text[:500])
+                  x1.title() in page_text and 'Class registration opens on' in page_text, page_text[:500])
 
         # 8. First come, first served
         time_passes(prog, 1)
         steps = student_view(run, winner.username, 'Class registration open: the winner')
-        run.goto(f'{LEARN}/fillslot/{m6_slot.id}')
-        run.shot(f'Classes at {m6_slot.start:%H:%M}')
-        submit(run, run.page.locator(f'form:has([name=section_id][value="{m6.id}"]) [type=submit], '
-                                 f'#submitbutton{m6.id}').first)
-        run.check('The winner adds M6 first come, first served', enrolled(winner, m6))
-        steps = student_view(run, winner.username, 'Winner after adding M6')
+        run.goto(f'{LEARN}/fillslot/{s9_slot.id}')
+        run.shot(f'Classes at {s9_slot.start:%H:%M}')
+        submit(run, run.page.locator(f'form:has([name=section_id][value="{s9.id}"]) [type=submit], '
+                                 f'#submitbutton{s9.id}').first)
+        run.check('The winner adds S9 first come, first served', enrolled(winner, s9))
+        steps = student_view(run, winner.username, 'Winner after adding S9')
         run.check('The class registration step is done', step(steps, 'Sign up for Classes') == 'Done', steps)
         confirm = run.page.locator('#confirmbutton')
         if confirm.count():
@@ -440,12 +444,12 @@ def lottery_to_fcfs(run):
         steps = student_view(run, loser.username, 'Class registration open: the loser')
         run.check('The loser is still told they weren\'t selected', "weren't selected" in checklist_status(run),
                   checklist_status(run))
-        reached = try_pages(run, loser.username, m6_slot, True, 'With class registration open')
+        reached = try_pages(run, loser.username, s9_slot, True, 'With class registration open')
         if 'first-come, first-served class choices' in reached:
-            run.goto(f'{LEARN}/fillslot/{m6_slot.id}')
-            submit(run, run.page.locator(f'form:has([name=section_id][value="{m6.id}"]) [type=submit], '
-                                     f'#submitbutton{m6.id}').first)
+            run.goto(f'{LEARN}/fillslot/{s9_slot.id}')
+            submit(run, run.page.locator(f'form:has([name=section_id][value="{s9.id}"]) [type=submit], '
+                                     f'#submitbutton{s9.id}').first)
             run.check('The loser can\'t add a class by opening the class choices by their address',
-                      not enrolled(loser, m6))
-            run.shot('After the loser tries to add M6')
-        try_pages(run, absent.username, m6_slot, True, 'With class registration open')
+                      not enrolled(loser, s9))
+            run.shot('After the loser tries to add S9')
+        try_pages(run, absent.username, s9_slot, True, 'With class registration open')
