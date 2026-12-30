@@ -67,10 +67,10 @@ Quick Start
    On subsequent runs, migrations and static file collection are skipped for
    faster startup. To force them to run again (e.g., after pulling new code):
 
-   a) Delete the `.docker-setup-done` file.
+   a) Delete the ``.docker-setup-done`` file.
    b) Run the following command::
 
-      docker compose up
+         docker compose up
 
 4. Once you see ``Starting development server at http://0.0.0.0:8000/``,
    open your browser and navigate to http://localhost:8000.
@@ -152,12 +152,25 @@ schema.
 This creates:
 
 - **Programs:** Splash Dev and Spark Dev, each with 5 timeslots and classroom
-  resources
+  resources. The resource types offer choices (classroom styles, or "Yes" for
+  equipment) on the class form; re-running the seeder fills them in for
+  resource types seeded without any.
+- **Accounting:** The program accounts and $0 admission line item the program
+  creation form sets up
+- **Deadlines:** The student, teacher and volunteer deadlines the program
+  creation form sets, open for a year from when they are created. Re-running the
+  seeder adds them to a seeded program that has none. Open class registration
+  is turned on, but only for programs the seeder creates; programs seeded before
+  this setting was added need ``--flush``, which recreates their seeded data.
 - **Users:** admin, teacher1–5, student1–15, volunteer1–3 (all password: ``password``)
 - **Teachers:** With availabilities, classes, and room assignments across both programs
 - **Students:** Enrolled in 2–3 classes each, with profiles and guardian info
-- **Volunteers:** With sign-ups for program timeslots
+- **Volunteers:** Four volunteer shifts per program, each with sign-ups.
+  Re-running the seeder removes requests seeded for class timeslots, which the
+  sign-up page leaves out when it groups shifts.
 - **Pages:** QSD content for learn/teach/volunteer flows and printables
+- **Surveys:** A student survey and a teacher survey per program, each with a
+  rating and a long-answer question, plus sample responses
 
 **Options:**
 
@@ -165,6 +178,11 @@ This creates:
   a fresh start::
 
     docker compose exec web python esp/manage.py seed_dummy_data --flush
+
+  It also deletes data the seeder may not have made: the ``index``, ``faq``,
+  ``contact``, ``learn/index``, ``teach/index`` and ``volunteer/index`` pages,
+  and any account named like a seeded user (``admin``, ``student1``...). Back
+  up the database first if you have changed any of these.
 
 **Idempotent:** Safe to run multiple times. Existing records are skipped via
 ``get_or_create``. Use ``--flush`` only when you want to wipe and recreate.

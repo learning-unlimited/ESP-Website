@@ -1,1 +1,24 @@
-// barebones has no theme-specific SCSS variables; global variables_custom.scss applies.
+// Defaults matching how barebones looks before any edit, so the theme editor shows
+// the real colours; the rules in main.scss only apply fields the admin changed.
+// Six-digit hex, as the editor submits, so an unchanged field never counts as changed.
+
+// Navbar: Bootstrap's .navbar-light.bg-light, whose foregrounds are black at
+// 100% (brand), 65% (links) and 80% (link hover) opacity over $light.
+$navbarBackground:          #f8f9fa;
+$navbarBackgroundHighlight: #f8f9fa;
+$navbarText:                #000000;
+$navbarLinkColor:           #575758;
+$navbarLinkColorHover:      #323232;
+
+// Sidebar: plain links in the link colour, headers in the text colour, no
+// backgrounds; nav.js marks the current page's link active, with no styling.
+$sidebarHeader:             #333333;
+$sidebarBackground:         #ffffff;
+$sidebarLink:               #0088cc;
+$sidebarLinkHover:          #0077aa;
+$sidebarHover:              #ffffff;
+$sidebarActive:             #0088cc;
+$sidebarActiveBackground:   #ffffff;
+
+// Hero unit: the homepage .jumbotron, which has no background of its own.
+$heroUnitBackground:        #ffffff;

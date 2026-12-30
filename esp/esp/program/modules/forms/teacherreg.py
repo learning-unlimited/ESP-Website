@@ -60,13 +60,6 @@ class TeacherClassRegForm(FormWithRequiredCss):
                             (False, "I would like a classroom to be provided for my class.")]
     lateness_choices = [    (True, "Students may join this class up to 20 minutes after the official start time."),
                             (False, "My class is not suited to late additions.")]
-    hardness_choices = [
-        ("*",    "*    - Should be understandable to everyone in the class.",),
-        ("**",   "**   - Should not be too difficult for most students.",),
-        ("***",  "***  - Will move quickly and will have many difficult parts.",),
-        ("****", "**** - You should not expect to be able to understand most of this class.",),
-    ]
-
     # The following is a dummy list (because using None causes an error). To enable class styles, admins should set the
     # Tag class_style_choices with value in the following JSON format, where the first element of each list
     # is the value stored in the database, and the second value is the option shown on the form.
@@ -101,7 +94,7 @@ class TeacherClassRegForm(FormWithRequiredCss):
     allowable_class_size_ranges = forms.MultipleChoiceField( label='Allowable Class Size Ranges', choices=[(0, 0)], widget=forms.CheckboxSelectMultiple(),
                                                              help_text="Please select all class size ranges you are comfortable teaching." )
     class_style = forms.ChoiceField( label='Class Style', choices=style_choices, required=False, widget=BlankSelectWidget())
-    hardness_rating = forms.ChoiceField( label='Difficulty', choices=hardness_choices, initial="**",
+    hardness_rating = forms.ChoiceField( label='Difficulty', choices=[], initial="**",
         help_text="Which best describes how hard your class will be for your students?")
     allow_lateness = forms.ChoiceField( label='Punctuality', choices=lateness_choices, widget=forms.RadioSelect() )
 
@@ -263,9 +256,8 @@ class TeacherClassRegForm(FormWithRequiredCss):
         if tag_data:
             self.fields['class_size_max'].initial = tag_data
 
-        #   Rewrite difficulty label/choices if desired:
-        if Tag.getTag('teacherreg_difficulty_choices'):
-            self.fields['hardness_rating'].choices = json.loads(Tag.getTag('teacherreg_difficulty_choices'))
+        #   Difficulty choices come from the teacherreg_difficulty_choices tag
+        self.fields['hardness_rating'].choices = Tag.getDifficultyChoices()
 
         # Get class_style_choices from tag, otherwise hide the field
         if Tag.getTag('class_style_choices'):

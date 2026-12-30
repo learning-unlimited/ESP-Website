@@ -494,6 +494,31 @@ function Matrix(
         }
     };
 
+    /**
+     * Unhighlight the available cells for the selected section or moderator, without unselecting it
+     */
+    this.hideAvailability = function() {
+        if(this.sections.selectedSection) {
+            this.unhighlightTimeslots(this.sections.availableTimeslots);
+        } else if(this.moderatorDirectory && this.moderatorDirectory.selectedModerator) {
+            this.unhighlightTimeslots(this.moderatorDirectory.availableTimeslots, this.moderatorDirectory.selectedModerator);
+        }
+    };
+
+    /**
+     * Update and highlight the available cells for the selected section or moderator
+     */
+    this.showAvailability = function() {
+        var section = this.sections.selectedSection;
+        if(section) {
+            this.sections.availableTimeslots = this.sections.getAvailableTimeslots(section);
+            this.highlightTimeslots(this.sections.availableTimeslots, section, null, { recurringMode: this.sections.recurringSelectionMode });
+        } else if(this.moderatorDirectory && this.moderatorDirectory.selectedModerator) {
+            var moderator = this.moderatorDirectory.selectedModerator;
+            this.moderatorDirectory.availableTimeslots = this.moderatorDirectory.getAvailableTimeslots(moderator);
+            this.highlightTimeslots(this.moderatorDirectory.availableTimeslots, null, moderator);
+        }
+    };
 
     /**
      * Initialize the sections that have already been scheduled. Must be called at the end
@@ -544,6 +569,17 @@ function Matrix(
      */
     this.getCell = function(room_id, timeslot_id){
         return this.cells[room_id][this.timeslots.get_by_id(timeslot_id).order];
+    };
+
+    /**
+     * Whether the matrix has a cell for the room and timeslot that a section can be shown in
+     *
+     * @param room_id: The ID of the room
+     * @param timeslot_id: The ID of the timeslot
+     */
+    this.hasCell = function(room_id, timeslot_id){
+        return room_id in this.cells && !!this.timeslots.get_by_id(timeslot_id) &&
+            !this.getCell(room_id, timeslot_id).disabled;
     };
 
 

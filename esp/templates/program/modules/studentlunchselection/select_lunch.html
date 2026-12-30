@@ -7,6 +7,10 @@
 {% block stylesheets %}
     {{ block.super }}
     <link rel="stylesheet" type="text/css" href="/media/styles/forms.css" />
+    <style>
+    /* Keep a day's error snug above its choices */
+    #program_form ul.errorlist { margin: 0 0 0.25rem; padding: 0; list-style: none; }
+    </style>
 {% endblock %}
 
 {% block module_content %}
@@ -28,15 +32,6 @@
 <p>If you are taking classes in both the morning and the afternoon, you'll need to reserve at least one timeslot for lunch.  You may select a lunch period below.  To change your selection, you can return to this page by clicking the "Select Lunch Period" link on the main registration page, or manually remove "Lunch Period" from your schedule and register for "Lunch Period" at the desired time.
 </p>
 {% end_inline_program_qsd_block %}
-
-{% if messages %}
-{% for msg in messages %}
-    <div role="alert" class="alert alert-danger">
-        <span class="bi bi-info-circle" aria-hidden="true"></span>
-            {{ msg }}
-    </div>
-{% endfor %}
-{% endif %}
 
 <form action="/learn/{{ prog.getUrlBase }}/select_lunch" method="post">
 <table align="center" width="500">

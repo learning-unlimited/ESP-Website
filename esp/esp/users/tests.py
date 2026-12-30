@@ -125,7 +125,7 @@ class ESPUserTest(TestCase):
         testGrade = 11
         curYear = ESPUser.current_schoolyear()
         gradYear = curYear + (12 - testGrade)
-        self.client.get("/manage/userview?username=student&graduation_year="+str(gradYear))
+        self.client.post("/manage/userview", {"username": "student", "graduation_year": gradYear})
         self.assertTrue(studentUser.getGrade() == testGrade, f"Grades don't match: {studentUser.getGrade()} {testGrade}")
 
         # Clean up
@@ -562,6 +562,44 @@ class UserForwarderTest(TestCase):
         merge_users(self.ub, self.ua)
         ua = ESPUser.objects.get(pk=self.ua.pk)
         self.assertEqual(UserForwarder.follow(ua), (self.uc, True))
+
+    def test_merge_self_raises(self):
+        with self.assertRaises(ValueError):
+            merge_users(self.ua, self.ua)
+
+
+class MergeAccountsTest(TestCase):
+    def setUp(self):
+        user_role_setup()
+        self.admin, _ = ESPUser.objects.get_or_create(username='merge_admin')
+        self.admin.set_password('password')
+        self.admin.save()
+        self.admin.makeAdmin()
+        self.target, _ = ESPUser.objects.get_or_create(username='merge_target')
+
+    def test_self_merge_rejected_by_form(self):
+        from esp.users.forms.merge import UserMergeForm
+        form = UserMergeForm({
+            'absorber': str(self.target.id),
+            'absorbee': str(self.target.id),
+            'forward': True,
+            'deactivate': False,
+        })
+        self.assertFalse(form.is_valid())
+        self.assertIn('Source and target accounts cannot be the same.', form.non_field_errors())
+
+    def test_self_merge_rejected_by_view(self):
+        self.assertTrue(self.client.login(username=self.admin.username, password='password'))
+        response = self.client.post('/manage/mergeaccounts/', {
+            'absorber': str(self.target.id),
+            'absorbee': str(self.target.id),
+            'forward': 'on',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'users/merge_accounts.html')
+        self.assertTemplateNotUsed(response, 'users/merge_success.html')
+        self.assertContains(response, 'Source and target accounts cannot be the same.')
+        self.assertTrue(ESPUser.objects.get(pk=self.target.pk).is_active)
 
 class MakeAdminTest(TestCase):
     def setUp(self):
@@ -1356,6 +1394,74 @@ class PermissionTestCase(TestCase):
             end,
         )
 
+    def _role_perm_for_member_only(self, name, **kwargs):
+        """A permission for self.role that also has a user filter matching only another member of the role."""
+        from django.db.models import Q
+        member = ESPUser.objects.create(username='role_and_filter_member')
+        member.makeRole(self.role)
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(id=member.pk), ESPUser, description='Only the member')
+        self.create_role_perm(name, user_filter=pqf, **kwargs)
+        return member
+
+    def testRoleAndFilterPermissionAppliesOnlyToFilterMembers(self):
+        member = self._role_perm_for_member_only('Student/MainPage', program=self.program)
+        self.assertFalse(self.user_has_perm_for_program('Student/MainPage'))
+        self.assertTrue(Permission.user_has_perm(member, 'Student/MainPage', program=self.program))
+        self.assertNotIn(self.program, Permission.program_by_perm(self.user, 'Student/MainPage'))
+        self.assertIn(self.program, Permission.program_by_perm(member, 'Student/MainPage'))
+        self.assertFalse(Permission.null_user_has_perm('Student/MainPage', self.program))
+
+    def testRoleAndFilterDeadlineAppliesOnlyToFilterMembers(self):
+        end = datetime.datetime.now() + datetime.timedelta(days=1)
+        member = self._role_perm_for_member_only('Student/MainPage', program=self.program, end_date=end)
+        self.assertIsNone(Permission.user_deadline_when(self.user, 'Student/MainPage', program=self.program))
+        self.assertEqual(Permission.user_deadline_when(member, 'Student/MainPage', program=self.program), end)
+
+    def testRoleAndFilterAdministerFollowsFilterMembership(self):
+        """Joining or leaving the filter takes effect even though the filter's data isn't watched by the admin cache."""
+        attended, _ = RecordType.objects.get_or_create(name='filter_test_event', defaults={'description': 'Filter test event'})
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(record__event=attended, record__program=self.program), ESPUser)
+        self.create_role_perm('Administer', program=self.program, user_filter=pqf)
+        self.assertFalse(ESPUser.objects.get(id=self.user.id).isAdministrator(program=self.program))
+        record = Record.objects.create(user=self.user, event=attended, program=self.program)
+        self.assertTrue(ESPUser.objects.get(id=self.user.id).isAdministrator(program=self.program))
+        record.delete()
+        self.assertFalse(ESPUser.objects.get(id=self.user.id).isAdministrator(program=self.program))
+
+    def testRevokedRoleAndFilterAdministerStopsApplying(self):
+        member = self._role_perm_for_member_only('Administer', program=self.program)
+        self.assertTrue(member.isAdministrator(program=self.program))
+        for perm in Permission.objects.filter(permission_type='Administer', program=self.program):
+            perm.delete()
+        self.assertFalse(member.isAdministrator(program=self.program))
+        self.assertFalse(Permission.user_has_perm(member, 'Administer', program=self.program))
+
+    def testInvalidFilterMatchesNoOne(self):
+        pqf = PersistentQueryFilter.create_from_Q('Program', Q(id=self.program.id))
+        self.assertFalse(Permission.matches_filter(self.user, pqf))
+
+    def testFilterWithMissingFieldMatchesNoOne(self):
+        pqf = PersistentQueryFilter.create_from_Q(ESPUser, Q(no_such_field=1))
+        self.assertFalse(Permission.matches_filter(self.user, pqf))
+        Permission.objects.create(permission_type='Student/MainPage', program=self.program, user_filter=pqf)
+        self.assertFalse(self.user_has_perm_for_program('Student/MainPage'))
+
+    def testFilterMembershipIsRecheckedOnEachCall(self):
+        event, _ = RecordType.objects.get_or_create(name='filter_test_event', defaults={'description': 'Filter test event'})
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(record__event=event, record__program=self.program), ESPUser)
+        Permission.objects.create(permission_type='Student/MainPage', program=self.program, user_filter=pqf)
+        self.assertFalse(self.user_has_perm_for_program('Student/MainPage'))
+        record = Record.objects.create(user=self.user, event=event, program=self.program)
+        self.assertTrue(self.user_has_perm_for_program('Student/MainPage'))
+        record.delete()
+        self.assertFalse(self.user_has_perm_for_program('Student/MainPage'))
+
+    def testRoleAndFilterAdministerAppliesOnlyToFilterMembers(self):
+        member = self._role_perm_for_member_only('Administer', program=self.program)
+        self.assertFalse(self.user.isAdministrator(program=self.program))
+        self.assertTrue(member.isAdministrator(program=self.program))
+
+
 class PersistentQueryFilterHashTest(TestCase):
     """ The sha1_hash column stores a SHA-256 digest (the column name is
         historical).  These tests pin down that every code path agrees on the
@@ -2128,3 +2234,52 @@ class DisableAccountPostOnlyTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.user.refresh_from_db()
         self.assertTrue(self.user.is_active)
+
+
+class MorphWelcomeCookieTest(TestCase):
+    """The welcome box reads cur_* cookies, which the morph responses must set for the new user."""
+
+    def setUp(self):
+        user_role_setup()
+        self.admin = ESPUser.objects.create_user(username='morph_admin', password='password', first_name='Ada')
+        self.admin.makeAdmin()
+        self.student = ESPUser.objects.create_user(username='morph_student', password='password', first_name='Sam')
+        self.student.makeRole('Student')
+        self.assertTrue(self.client.login(username='morph_admin', password='password'))
+
+    def test_morph_and_switch_back_set_cookies_for_the_new_user(self):
+        response = self.client.post(reverse('morph_into_user'), {'morph_user': self.student.id})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.cookies['cur_username'].value, 'morph_student')
+        self.assertEqual(response.cookies['cur_first_name'].value, 'Sam')
+        self.assertEqual(response.cookies['cur_other_user'].value, '1')
+
+        response = self.client.get(reverse('myesp_switchback'))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.cookies['cur_username'].value, 'morph_admin')
+        self.assertEqual(response.cookies['cur_first_name'].value, 'Ada')
+
+
+class UserViewTeacherBioLinkTest(TestCase):
+    def test_bio_link_is_for_the_viewed_teacher(self):
+        """"Go to teacher bio" on /manage/userview links to that teacher, not the admin viewing it."""
+        user_role_setup()
+        admin = ESPUser.objects.create_user(username='bio_link_admin', password='password')
+        admin.makeAdmin()
+        teacher = ESPUser.objects.create_user(username='bio_link_teacher', password='password')
+        teacher.makeRole('Teacher')
+        self.assertTrue(self.client.login(username='bio_link_admin', password='password'))
+        response = self.client.get('/manage/userview', {'username': teacher.username})
+        self.assertContains(response, reverse('teacher_bio', kwargs={'tl': 'teach', 'username': teacher.username}))
+        self.assertNotContains(response, reverse('teacher_bio', kwargs={'tl': 'teach', 'username': admin.username}))
+
+    def test_page_renders_for_username_with_slash(self):
+        # Bulk-created accounts skip username validation, so a `/` can reach the template
+        user_role_setup()
+        admin = ESPUser.objects.create_user(username='bio_link_admin', password='password')
+        admin.makeAdmin()
+        teacher = ESPUser.objects.create_user(username='teach/er1', password='password')
+        teacher.makeRole('Teacher')
+        self.assertTrue(self.client.login(username='bio_link_admin', password='password'))
+        response = self.client.get('/manage/userview', {'username': teacher.username})
+        self.assertContains(response, '/teach/teachers/teach/er1/bio.html')

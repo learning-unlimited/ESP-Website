@@ -47,54 +47,55 @@ Here's an example of how you would create a super useful FooBar Module that show
 
 ``/esp/esp/program/modules/handlers/foobarmodule.py``:
 
-```python
-#licensing info, etc. etc.
+.. code-block:: python
 
-from esp.program.modules.base import ProgramModuleObj, needs_student, needs_admin, main_call, aux_call
-from esp.utils.web import render_to_response
+   #licensing info, etc. etc.
 
-class FooBarModule(ProgramModuleObj):
-    @classmethod
-    def module_properties(cls):
-        return {
-            "admin_title": "Foo Bar", # This appears in the admin panel
-            "link_title": "Foo Bar",  # This appears in the manage page
-            "module_type": "manage",
-            "seq": 26,
-            "choosable": 1,
-            }
+   from esp.program.modules.base import ProgramModuleObj, needs_student, needs_admin, main_call, aux_call
+   from esp.utils.web import render_to_response
 
-    isStep(self):
-        return False
+   class FooBarModule(ProgramModuleObj):
+       @classmethod
+       def module_properties(cls):
+           return {
+               "admin_title": "Foo Bar", # This appears in the admin panel
+               "link_title": "Foo Bar",  # This appears in the manage page
+               "module_type": "manage",
+               "seq": 26,
+               "choosable": 1,
+               }
 
-    class Meta:
-        proxy = True
-        app_label = 'modules'
+       def isStep(self):
+           return False
 
-    @main_call
-    @needs_admin
-    def foobar(self, request, tl, one, two, module, extra, prog):
-        """
-        Renders a 'Hello World' webpage.
-        """
+       class Meta:
+           proxy = True
+           app_label = 'modules'
 
-        context = {}  # This is how you would pass information from this file to the webpage
-        return render_to_response(self.baseDir()+'hello.html', request, context) # Renders an HTML file from /esp/templates/program/modules/foobarmodule/hello.html
-```
+       @main_call
+       @needs_admin
+       def foobar(self, request, tl, one, two, module, extra, prog):
+           """
+           Renders a 'Hello World' webpage.
+           """
+
+           context = {}  # This is how you would pass information from this file to the webpage
+           return render_to_response(self.baseDir()+'hello.html', request, context) # Renders an HTML file from /esp/templates/program/modules/foobarmodule/hello.html
 
 ``/esp/templates/program/modules/foobarmodule/hello.html``:
-```HTML
-{% extends "main.html" %}
 
-{% block title %} Hello World! {% endblock %}
+.. code-block:: html+django
+
+   {% extends "main.html" %}
+
+   {% block title %} Hello World! {% endblock %}
 
 
-{% block content %}
+   {% block content %}
 
-Hello, world!
+   Hello, world!
 
-{% endblock %}
-```
+   {% endblock %}
 
 If you want all the specifics of how modules work and what can go in them, read the next section. Or, you can take a look at some existing modules and go from there. Or (probably your best bet), do both.
 

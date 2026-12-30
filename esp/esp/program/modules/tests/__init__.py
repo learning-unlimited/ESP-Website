@@ -50,6 +50,7 @@ from esp.program.modules.tests.admincore import RegistrationTypeManagementTest, 
 from esp.program.modules.tests.adminclass import CancelClassTest
 from esp.program.modules.tests.studentregmodules import StudentExtraCostsTest, StudentRegCoreTest, StudentRegPhaseZeroTest, StudentRegConfirmTest, LotteryStudentRegTest, StudentAcknowledgementTest, StudentLunchSelectionTest, StudentSurveyModuleTest, StudentCertModuleTest, StudentOnsiteTest, StudentClassRegModuleTest
 from esp.program.modules.tests.studentextracosts import (
+    CustomAmountValidationTest,
     StudentExtraCostsTest as StudentExtraCostsCustomAmountTest,
 )
 from esp.program.modules.tests.classsearchmodule import ClassSearchModuleTest
@@ -77,12 +78,13 @@ from esp.program.modules.tests.test_class_creation import (
     ClassCreationControllerUnitTest,
 )
 from esp.program.modules.tests.resolve_user import ResolveUserTest
-from esp.program.modules.tests.module_progress import RegistrationProgressTagTest, RequiredModuleProgressIntegrationTest
+from esp.program.modules.tests.module_progress import RegistrationChecklistTagTest, RequiredModuleProgressIntegrationTest, TeacherChecklistLayoutIntegrationTest, ChecklistProgressTest
 from esp.program.modules.tests.test_enrolled_split import EnrolledSplitViewTest
 from esp.program.modules.tests.test_accountingmodule import AccountingModuleTest
 from esp.program.modules.tests.lotteryfrontendmodule import LotteryFrontendModuleTest
 from esp.program.modules.tests.test_student_reg_phase_zero import StudentRegPhaseZeroTestCase
 from esp.program.modules.tests.test_teacher_review_apps import TeacherReviewAppsTest
+from esp.program.modules.tests.test_admissionsdashboard_access import AdmissionsDashboardAccessTest
 from esp.program.modules.tests.schedulingcheckmodule import SchedulingCheckModuleTest
 from esp.program.modules.tests.test_scheduling_check import (
     SchedulingCheckHelpersTest,
@@ -99,6 +101,7 @@ from esp.program.modules.tests.test_teachereventsmanage_module import (
     TeacherEventsManageModuleAvailabilityRoleTest,
     TeacherEventsManageModuleIsCompletedTest,
     TeacherEventsManageModuleViewTest,
+    TeacherEventsManageProgramScopingTest,
 )
 from esp.program.modules.tests.studentregtwophase import StudentRegTwoPhaseTest, StudentRegTwoPhaseMisconfiguredTest
 from esp.program.modules.tests.test_onsiteattendance import TestTimesAttendingClass, TestTimesCheckedIn
@@ -112,3 +115,4 @@ from esp.program.modules.tests.test_donationmodule import DonationFormTest, Dona
 from esp.program.modules.tests.test_draft_creation import MakeAClassDraftTest
 from esp.program.modules.tests.test_customform_assets import CustomFormAssetsTest
 from esp.program.modules.tests.test_customform_reopen import CustomFormReopenTest
+from esp.program.modules.tests.test_admissionsdashboard import AdmissionsDashboardTest

@@ -32,8 +32,8 @@ Expects:
                         {% endwith %}
                     {% else %}
                         {% comment %}Checkboxes and Multiple Choice{% endcomment %}
-                        {% with params.list|join:"|" as opts %}
-                            {% with "format=html&opts="|concat:opts as args %}
+                        {% with params.list|histogram_options as opts %}
+                            {% with "format=html&"|concat:opts as args %}
                                 {{ q.answers|unpack_answers|histogram:args|safe }}
                             {% endwith %}
                         {% endwith %}

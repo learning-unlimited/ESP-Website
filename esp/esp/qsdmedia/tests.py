@@ -121,6 +121,11 @@ class SiteMediaTest(TestCase):
         response = self.client.get(reverse('manage_site_media'))
         self.assertEqual(response.status_code, 200)
 
+    def test_links_to_file_browser(self):
+        self.client.login(username='admin_user', password='password')
+        response = self.client.get(reverse('manage_site_media'))
+        self.assertContains(response, 'href="%s"' % reverse('filebrowser:fb_browse'))
+
     def test_add_site_media(self):
         self.client.login(username='admin_user', password='password')
 

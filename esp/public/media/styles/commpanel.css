@@ -29,16 +29,23 @@ label .commpanel_list_preferred {
 
 /*  Copies for jquery-ui.css rules with greater specificity so that they
  *  override annoying #content a { ...} rules we wrote :( I don't think they
- *  are all necessary for tabs, but eh. */
-#tabs .ui-state-default a {
+ *  are all necessary for tabs, but eh. The :not(.btn):link and :visited
+ *  forms outrank the themes' #content a:not(.btn):link rules. */
+#tabs .ui-state-default a,
+#tabs .ui-state-default a:not(.btn):link,
+#tabs .ui-state-default a:not(.btn):visited {
     color: #454545;
     text-decoration: none;
 }
-#tabs .ui-state-hover a, #tabs .ui-state-focus a {
+#tabs .ui-state-hover a, #tabs .ui-state-focus a,
+#tabs .ui-state-hover a:not(.btn):link, #tabs .ui-state-focus a:not(.btn):link,
+#tabs .ui-state-hover a:not(.btn):visited, #tabs .ui-state-focus a:not(.btn):visited {
     color: #2b2b2b;
     text-decoration: none;
 }
-#tabs .ui-state-active a {
+#tabs .ui-state-active a,
+#tabs .ui-state-active a:not(.btn):link,
+#tabs .ui-state-active a:not(.btn):visited {
     color: #ffffff;
     text-decoration: none;
 }

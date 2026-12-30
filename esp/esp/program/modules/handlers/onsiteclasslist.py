@@ -265,7 +265,9 @@ class OnSiteClassList(ProgramModuleObj):
     @needs_onsite
     def full_status(self, request, tl, one, two, module, extra, prog):
         resp = HttpResponse(content_type='application/json')
-        data = [[section.id, section.isFull(webapp=True)] for section in
+        #   ignore_changes=true matches the fullness check used by the scrolling class list
+        ignore_changes = request.GET.get('ignore_changes') == 'true'
+        data = [[section.id, section.isFullIgnoreChanges() if ignore_changes else section.isFull(webapp=True)] for section in
                      ClassSection.objects.filter(status__gt=0, parent_class__status__gt=0,
                                                  parent_class__parent_program=prog)]
         json.dump(data, resp)
@@ -458,6 +460,13 @@ class OnSiteClassList(ProgramModuleObj):
         context['printers'] = Printer.objects.all().values_list('name', flat=True)
         context['initial_student'] = request.GET.get('student_id', '')
         context['check_in_default'] = datetime.today().date() in prog.dates()
+
+        #   Auto-refresh interval in ms, clamped in case the Tag was set via the admin.
+        try:
+            refresh_seconds = int(Tag.getTag('onsite_classchange_grid_refresh'))
+        except (ValueError, TypeError):
+            refresh_seconds = 30
+        context['refresh_interval_ms'] = max(refresh_seconds, 10) * 1000
 
         open_class_category = prog.open_class_category
         open_class_category = dict( [ (k, getattr( open_class_category, k )) for k in ['id', 'symbol', 'category'] ] )

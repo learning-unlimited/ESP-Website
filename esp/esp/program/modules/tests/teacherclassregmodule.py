@@ -32,6 +32,7 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
+from datetime import timedelta
 import json
 import random
 
@@ -41,7 +42,7 @@ from django.db import transaction
 
 from unittest.mock import patch
 
-from esp.cal.models import Event
+from esp.cal.models import Event, EventType
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.modules.base import ProgramModule, ProgramModuleObj
 from esp.program.modules.handlers.teacherclassregmodule import TeacherClassRegModule
@@ -168,6 +169,37 @@ class TeacherClassRegTest(ProgramFrameworkTest):
         self.assertTrue(self.cls in self.teacher.getTaughtClasses())
         self.assertTrue(self.cls in self.free_teacher1.getTaughtClasses())
         self.assertTrue(not self.cls in self.free_teacher2.getTaughtClasses())
+
+    def test_adding_coteacher_with_overlapping_walkin(self):
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'), "Couldn't log in as teacher %s" % self.teacher.username)
+        timeslots = list(self.program.getTimeSlots().order_by('start'))
+
+        # free_teacher1 teaches another class in the second block
+        other_cls = make_class(self.program, self.free_teacher1, duration=0.5, accept=True)
+        other_cls.get_sections()[0].assign_meeting_times([timeslots[1]])
+
+        def schedule_walkin(end):
+            # Starts with the first block so it passes the availability check
+            block = Event.objects.create(
+                program=self.program, event_type=EventType.get_from_desc('Open Class Time Block'),
+                start=timeslots[0].start, end=end, short_description='Walk-in block', description='Walk-in block')
+            for sec in self.cls.get_sections():
+                sec.duration = '0.5'
+                sec.save()
+                sec.clear_meeting_times()
+                sec.assign_meeting_times([block])
+
+        # Overlaps the second block
+        schedule_walkin(timeslots[1].start + timedelta(minutes=30))
+        response = self.apply_coteacher_op({'op': 'add', 'clsid': self.cls.id, 'teacher_selected': self.free_teacher1.id})
+        self.assertContains(response, "does not have enough free blocks", status_code=200)
+        self.assertFalse(self.cls in self.free_teacher1.getTaughtClasses())
+
+        # Ends exactly when the second block starts
+        schedule_walkin(timeslots[1].start)
+        response = self.apply_coteacher_op({'op': 'add', 'clsid': self.cls.id, 'teacher_selected': self.free_teacher1.id})
+        self.assertNotContains(response, "does not have enough free blocks", status_code=200)
+        self.assertTrue(self.cls in self.free_teacher1.getTaughtClasses())
 
     def test_coteachers_post_data_is_not_trusted(self):
         # Login the teacher
@@ -625,6 +657,65 @@ class TeacherClassRegTest(ProgramFrameworkTest):
         self.assertTemplateUsed(response, 'program/modules/teacherclassregmodule/cannoteditclass.html')
         self.assertContains(response, 'do not have privileges to edit')
         self.assertNotContains(response, self.cls.title)
+
+    @transaction.atomic
+    def test_cancelrequest_own_class_succeeds(self):
+        """A teacher can request cancellation for their own class in the program."""
+        from django.core import mail
+
+        mail.outbox.clear()
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        url = '%scancelrequest' % self.program.get_teach_url()
+        response = self.client.post(url, {'cls': self.cls.id, 'reason': 'Schedule conflict'})
+        self.assertEqual(response.status_code, 302)
+        self.assertGreaterEqual(len(mail.outbox), 2)
+
+    @transaction.atomic
+    def test_cancelrequest_rejects_other_teacher_class(self):
+        """An unrelated teacher cannot request cancellation for another teacher's class (#6364)."""
+        from django.core import mail
+
+        mail.outbox.clear()
+        victim_cls = random.choice(self.other_teacher1.getTaughtClasses(self.program))
+        self.assertFalse(self.teacher.canEdit(victim_cls))
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+
+        url = '%scancelrequest' % self.program.get_teach_url()
+        response = self.client.post(url, {'cls': victim_cls.id, 'reason': 'Unauthorized'})
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'program/modules/teacherclassregmodule/cannoteditclass.html')
+        self.assertEqual(len(mail.outbox), 0)
+
+    @transaction.atomic
+    def test_cancelrequest_rejects_cross_program_class(self):
+        """cancelrequest scopes the class lookup to the URL's program (#6364)."""
+        from django.core import mail
+
+        mail.outbox.clear()
+        other_prog = make_program(program_type='OtherTeachProg', instance_name='2026_Fall')
+        other_cls = make_class(other_prog, self.teacher)
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+
+        url = '%scancelrequest' % self.program.get_teach_url()
+        response = self.client.post(url, {'cls': other_cls.id, 'reason': 'Cross-program'})
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'program/modules/teacherclassregmodule/cannoteditclass.html')
+        self.assertEqual(len(mail.outbox), 0)
+
+    @transaction.atomic
+    def test_cancelrequest_handles_missing_and_invalid_cls(self):
+        """Missing, non-numeric, or nonexistent cls values render cannoteditclass without a 500 (#6364)."""
+        from django.core import mail
+
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        url = '%scancelrequest' % self.program.get_teach_url()
+
+        for payload in [{'reason': 'Missing'}, {'cls': 'abc', 'reason': 'Invalid'}, {'cls': '999999999', 'reason': 'Nonexistent'}]:
+            mail.outbox.clear()
+            response = self.client.post(url, payload)
+            self.assertEqual(response.status_code, 200)
+            self.assertTemplateUsed(response, 'program/modules/teacherclassregmodule/cannoteditclass.html')
+            self.assertEqual(len(mail.outbox), 0)
 
 
 class TeacherScheduleDeadlineTest(ProgramFrameworkTest):

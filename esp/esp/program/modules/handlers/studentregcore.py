@@ -33,6 +33,7 @@ Learning Unlimited, Inc.
 """
 from argcache            import cache_function
 from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, CoreModule, main_call, aux_call, _checkDeadline_helper, meets_cap
+from esp.program.modules.checklist import get_checklist_context, required_steps_still_to_open
 from esp.program.controllers.confirmation import ConfirmationEmailController
 from esp.program.controllers.studentclassregmodule import RegistrationTypeController as RTC
 from esp.tagdict.models import Tag
@@ -202,7 +203,7 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
 
         context['owe_money'] = ( context['balance'] != Decimal("0.0") )
 
-        if not prog.user_can_join(user):
+        if new_reg and not prog.user_can_join(user):
             raise ESPError("This program has filled!  It can't accept any more students.  Please try again next session.", log=False)
 
         modules = prog.getModules(user, tl)
@@ -214,13 +215,18 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
                 completedAll = False
             context = module.prepare(context)
 
-        if completedAll:
-            if new_reg:
+        # Students who have already confirmed can still view their receipt
+        if new_reg:
+            still_to_open = required_steps_still_to_open(user, prog.getModules(tl=tl), getattr(user, 'onsite_local', False))
+            if still_to_open:
+                raise ESPError("You can't confirm your registration until all of the required steps have opened. Still to open: %s." %
+                               ', '.join(m.get_link_title() for m in still_to_open), log=False)
+            if completedAll:
                 rt = RecordType.objects.get(name="reg_confirmed")
                 rec = Record.objects.create(user=user, event=rt,
                                             program=prog)
-        else:
-            raise ESPError("You must finish all the necessary steps first, then click on the Save button to finish registration.", log=False)
+            else:
+                raise ESPError("You must finish all the necessary steps first, then click on the Save button to finish registration.", log=False)
 
         # when does class registration close for this user?
         context['deadline'] = Permission.user_deadline_when(user, "Student/Classes", prog)
@@ -272,7 +278,7 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
         scrmi = prog.studentclassregmoduleinfo
         verbs = RTC.getVisibleRegistrationTypeNames(prog)
         if scrmi.cancel_button_dereg:
-            sections = request.user.getSections()
+            sections = request.user.getSections(program=prog)
             for sec in sections:
                 sec.unpreregister_student(request.user, verbs)
 
@@ -328,21 +334,22 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
 
         context = {}
         modules = prog.getModules(request.user, 'learn')
-        context['completedAll'] = True
         for module in modules:
-            # If completed all required modules so far...
-            if context['completedAll']:
-                if not module.isCompleted(request.user) and module.isRequired():
-                    context['completedAll'] = False
-
             context = module.prepare(context)
 
-        records = self.get_reg_records(request.user, prog, 'learn')
+        # Same checklist context as the student module pages; see module_base.html.
+        onsite = getattr(request.user, 'onsite_local', False)
+        checklist = get_checklist_context(request.user, prog, 'learn', modules, onsite=onsite)
+        checklist['options'] = prog.studentclassregmoduleinfo
+        for module in checklist['modules']:
+            if module.view_only:
+                context = module.prepare(context)
+        context.update(checklist)
+        # Onsite registration shows no checklist.
+        context['checklist'] = {} if onsite else checklist
 
         context['canRegToFullProgram'] = request.user.canRegToFullProgram(prog)
 
-        context['modules'] = modules
-        context['records'] = records
         context['one'] = one
         context['two'] = two
         context['coremodule'] = self
@@ -350,7 +357,6 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
         context['can_confirm'] = _checkDeadline_helper(None, '/Confirm', self, request, tl)[0]
         context['isConfirmed'] = self.program.isConfirmed(request.user)
         context['have_paid'] = self.have_paid(request.user)
-        context['extra_steps'] = "learn:extra_steps"
         context['printers'] = self.printer_names()
 
         # Pass flag to frontend to hide the cancel button if a real CC payment exists

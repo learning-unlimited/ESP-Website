@@ -47,8 +47,9 @@ class Command(BaseCommand):
     - Perform database migrations.
     - Install initial data (happens automatically after running migrations).
     - Collect static files.
+    - Clear memcache, so the theme recompile doesn't read pre-migration values.
     - Recompile the theme.
-    - Clear memcache
+    - Clear memcache again.
     """
     def handle(self, *args, **options):
         default_options = {
@@ -77,6 +78,9 @@ class Command(BaseCommand):
         call_command('clean_pyc', verbosity = verbosity)
         call_command('migrate', verbosity = verbosity, interactive = interactive)
         call_command('collectstatic', clear = options["clear"], no_input = options["no_input"], verbosity = verbosity)
+        # Data migrations save through historical models, which don't invalidate
+        # cached Tags; recompile_theme would otherwise write stale values back.
+        call_command('flushcache', verbosity = verbosity)
         call_command('recompile_theme', verbosity = verbosity)
         call_command('flushcache', verbosity = verbosity)
         Path(file).touch()

@@ -9,14 +9,10 @@ function ChangelogFetcher(matrix, api_client){
     this.api_client = api_client;
     this.matrix = matrix;
 
-    // Get the index of the last change in the changelog
+    // The index of the last change in the changelog that was applied
     this.last_applied_index = 0;
-    var self = this;
-    $j.getJSON('ajax_schedule_last_changed', function(data, status) {
-        if (status == "success") {
-            self.last_applied_index = data['latest_index'];
-        }
-    });
+    // The first fetch replays changes from before the page was loaded
+    this.caught_up = false;
 
     /**
      * Poll for changes every interval milliseconds.
@@ -24,26 +20,61 @@ function ChangelogFetcher(matrix, api_client){
      * @param interval: The time in milliseconds between polling the server
      */
     this.pollForChanges = function(interval){
+        this.stopPolling();
+        // run getChanges() immediately, then set up the recurring call
+        this.getChanges();
+        this.pollInterval = window.setInterval(function() {
+            this.getChanges();
+        }.bind(this), interval);
+    };
+
+    /**
+     * Stop polling for changes
+     */
+    this.stopPolling = function(){
         if (this.pollInterval) {
             window.clearInterval(this.pollInterval);
             this.pollInterval = null;
         }
-        // run getChanges() immediately, then set up the recurring call
-        this.getChanges();
-        this.pollInterval = window.setInterval(this.getChanges.bind(this), interval);
     };
 
     /**
      * Fetch the changelog from the server
+     *
+     * @param callback: A function to run once the changes are applied, or if fetching them fails
      */
-    this.getChanges = function(){
+    this.getChanges = function(callback = function() {}){
         this.api_client.get_change_log(
             this.last_applied_index,
-            this.applyChangeLog.bind(this),
+            function(data) {
+                this.applyChangeLog(data);
+                callback();
+            }.bind(this),
             function(msg) {
                 console.log(msg);
+                callback();
             }
         );
+    };
+
+    /**
+     * Whether a change is about a section, moderator, room or timeslot that isn't on this page,
+     * because it was added after the page was loaded or has been removed since the change.
+     *
+     * @param change: an entry of the changelog
+     */
+    this.isUnknown = function(change){
+        if (!this.matrix.sections.getById(change.id)) {
+            return true;
+        }
+        if (change.is_scheduling) {
+            return change.timeslots.some(function(timeslot){
+                return !this.matrix.hasCell(parseInt(change.room_name,10), timeslot);
+            }.bind(this));
+        }
+        // There's no moderator directory if the program doesn't use moderators
+        var moderators = this.matrix.moderatorDirectory;
+        return change.is_moderator && !(moderators && moderators.getById(change.moderator));
     };
 
     /**
@@ -57,53 +88,77 @@ function ChangelogFetcher(matrix, api_client){
             for (var i = 0; i < data.other.length; i++) {
                 if (data.other[i].command === "reload") {
                     $j("#loadingOverlay").remove();
+                    this.stopPolling();
                     this.showReloadNotification();
                     return;
                 }
             }
         }
 
-        if (data.changelog) {
-            // Scheduling changes can change where the selected section fits, so re-highlight it around them
-            var sections = this.matrix.sections;
-            var refreshSelection = sections.selectedSection && Object.values(data.changelog).some(function(change) {
-                return change.is_scheduling;
+        // Another fetch may have applied some of these already, if its response arrived first
+        var changelog = (data.changelog || []).filter(function(change){
+            return change.index > this.last_applied_index;
+        }.bind(this));
+        if (changelog.length > 0) {
+            this.matrix.hideAvailability();
+            // The log includes this browser's own changes, so only apply the last of each kind for a section:
+            // replaying the earlier ones would undo and redo it
+            var kind = function(change){
+                return [change.id, !!change.is_scheduling, !!change.is_moderator, change.moderator].join();
+            };
+            var last = {};
+            $j.each(changelog, function(i, change){
+                last[kind(change)] = i;
             });
-            if (refreshSelection) {
-                this.matrix.unhighlightTimeslots(sections.availableTimeslots);
-            }
-            $j.each(data.changelog, function(id, change){
-                var section = matrix.sections.getById(change.id);
+            $j.each(changelog, function(i, change){
+                if (last[kind(change)] !== i) {
+                    return;
+                }
+                this.last_applied_index = change.index;
+                if (this.isUnknown(change)) {
+                    // Reloading only helps if it was added since the page was loaded
+                    if (this.caught_up && (change.is_scheduling ? change.timeslots.length > 0 : change.assigned)) {
+                        this.showReloadNotification();
+                    }
+                    return;
+                }
+                var section = this.matrix.sections.getById(change.id);
                 if (change.is_scheduling) {
+                    this.matrix.sections.savedAssignments[section.id] = {
+                        room_id: change.timeslots.length == 0 ? null : parseInt(change.room_name,10),
+                        timeslots: change.timeslots,
+                    };
                     if (change.timeslots.length == 0){
                         this.matrix.sections.unscheduleSectionLocal(section);
                     } else {
                         this.matrix.sections.scheduleSectionLocal(section, parseInt(change.room_name,10), change.timeslots);
                     }
                 } else if (change.is_moderator) {
-                    this.matrix.moderatorDirectory.selectModerator(this.matrix.moderatorDirectory.getById(change.moderator));
-                    if (change.assigned) {
-                        this.matrix.moderatorDirectory.assignModeratorLocal(section);
-                    } else {
-                        this.matrix.moderatorDirectory.unassignModeratorLocal(section);
+                    var moderator = this.matrix.moderatorDirectory.getById(change.moderator);
+                    if (section.moderators.includes(moderator.id) !== change.assigned) {
+                        if (this.matrix.sections.selectedSection === section) {
+                            this.matrix.sections.unselectSection();
+                        }
+                        if (change.assigned) {
+                            this.matrix.moderatorDirectory.assignModeratorLocal(section, moderator);
+                        } else {
+                            this.matrix.moderatorDirectory.unassignModeratorLocal(section, moderator);
+                        }
                     }
                 } else {
                     this.matrix.sections.setComment(section, change.comment, change.locked, true);
                 }
-                this.last_applied_index = change.index;
             }.bind(this));
-            if (refreshSelection && sections.selectedSection) {
-                sections.availableTimeslots = sections.getAvailableTimeslots(sections.selectedSection);
-                this.matrix.highlightTimeslots(sections.availableTimeslots, sections.selectedSection, null, { recurringMode: sections.recurringSelectionMode });
-            }
+            this.matrix.showAvailability();
         }
+        this.caught_up = true;
 
         $j("#loadingOverlay").remove();
     };
 
     /**
      * Show a notification banner when the schedule data is out of sync.
-     * Stops polling and lets the user decide when to reload.
+     * Lets the user decide when to reload.
      */
     this.showReloadNotification = function(){
         if ($j("#changelog-reload-notice").length > 0) {
@@ -124,10 +179,5 @@ function ChangelogFetcher(matrix, api_client){
             .append(reloadLink);
 
         $j("body").prepend(notice);
-
-        if (this.pollInterval) {
-            window.clearInterval(this.pollInterval);
-            this.pollInterval = null;
-        }
     };
 };

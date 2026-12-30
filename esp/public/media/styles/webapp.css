@@ -341,7 +341,8 @@ i.pointer {
     resize: vertical;
 }
 
-.fancybutton {
+.survey .btn {
+  display: inline-block;
   border-radius: 1.5vh;
   background-color: black;
   color: white;
@@ -351,7 +352,7 @@ i.pointer {
   font-family: 'Josefin Sans', Helvetica, Arial, Verdana, sans-serif;
 }
 
-.fancybutton:hover {
+.survey .btn:hover {
   background-color: #efefef;
   color: black;
 }
@@ -366,10 +367,6 @@ i.pointer {
 
 .sectioninfo td {
   background-color: #efefef;
-}
-
-.btn.fancybutton.no-dec {
-  padding: .5vh;
 }
 
 .sectionroster .msg {
