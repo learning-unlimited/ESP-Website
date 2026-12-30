@@ -4,7 +4,7 @@ covered line's screenshots and checks, and the steps still to do by hand."""
 import html
 from collections import Counter
 
-from scenarios import load_checklist
+from scenarios import load_checklist, load_scenarios
 
 STATUS_TEXT = {'failed': 'Failed', 'review': 'Review', 'manual': 'By hand'}
 
@@ -202,10 +202,10 @@ const route = () => {
   const el = document.getElementById(h);
   if (!el || !el.classList.contains('row')) { apply(); return; }
   view = el.dataset.sec;
+  if (el.tagName === 'DETAILS') el.open = true;
   if (el.dataset.depth !== '0') {
     if (!(isStatus(el, status) && el.dataset.q.includes(q.value.trim().toLowerCase()))) { status = 'all'; q.value = ''; }
     apply();
-    if (el.tagName === 'DETAILS') el.open = true;
     el.scrollIntoView({block: 'start'});
   } else { apply(); toTop(); }
 };
@@ -236,7 +236,7 @@ def esc(s):
 
 
 def line_status(line, results, headings=()):
-    """'heading' is a line that only groups the ones under it: no scenario covers it, but it isn't a check either."""
+    """'heading' is a line that only groups the ones under it, so it isn't a check."""
     found = [r for r in results if line['id'] in r['lines']]
     if not found and line['id'] in headings:
         return 'heading'
@@ -343,7 +343,9 @@ def write_report(data, path):
     run_counts = Counter(run_of(r) for r in results if r.get('run_at'))
     _MAIN_RUN = run_counts.most_common(1)[0][0] if len(run_counts) > 1 else None
     lines = load_checklist()
-    headings = {l['id'] for l, after in zip(lines, lines[1:]) if after['depth'] > l['depth']}
+    # A line with others under it is a check of its own if any scenario covers it, even one left out of this run
+    covered = {lid for s in load_scenarios() for lid in s['lines']}
+    headings = {l['id'] for l, after in zip(lines, lines[1:]) if after['depth'] > l['depth']} - covered
     status = {l['id']: line_status(l, results, headings) for l in lines}
     # Each step still to do by hand, with the lines whose runs ask for it
     todo = {}

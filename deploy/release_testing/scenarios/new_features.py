@@ -150,7 +150,8 @@ def send_contact_message(run, anonymous):
     to = settings.CONTACTFORM_EMAIL_ADDRESSES['esp-web']
     run.check('and emailed to the address for its topic' + ('' if anonymous else ', with a copy to the visitor'),
               len(sent) == 1 and to in sent[0]['To'] and 'is this thing on?' in sent[0].as_string()
-              and ('visitor@example.com' in sent[0].as_string()) != anonymous,
+              and ('visitor@example.com' not in sent[0].as_string() if anonymous
+                   else 'visitor@example.com' in sent[0]['To']),
               [(m['From'], m['To'], m['Subject']) for m in sent])
     return True
 

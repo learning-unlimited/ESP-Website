@@ -106,7 +106,8 @@ def select(scenarios, only):
 
 
 def load_scenarios():
-    if not _registry:
+    # Scenarios are already registered, without their lines, if one of the modules was imported on its own
+    if not _registry or 'lines' not in _registry[0]:
         for name in MODULES:
             importlib.import_module(f'scenarios.{name}')
         lines = load_checklist()

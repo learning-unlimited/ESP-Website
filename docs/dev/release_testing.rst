@@ -74,13 +74,14 @@ Run each command from the top of the repository.
    Start the site. On a fresh dev site, load a theme first (e.g. from
    ``/themes/``) or every page will report a missing ``theme_compiled.css``.
 
-2. Write the inventory::
+2. Write the inventory. ``SplashDev/2026`` here and in step 3 is a seeded
+   program; with a chapter's database, use the URL of one of its programs::
 
-     esp/manage.py url_inventory --program Splash/2026 --out-dir /tmp/crawl
+     esp/manage.py url_inventory --program SplashDev/2026 --out-dir /tmp/crawl
 
 3. Create login sessions, one user per role::
 
-     esp/manage.py crawl_sessions --program Splash/2026 --out /tmp/crawl/sessions.json
+     esp/manage.py crawl_sessions --program SplashDev/2026 --out /tmp/crawl/sessions.json
 
    For each role it picks an active user, preferring one involved in the
    program (a teacher of one of its classes, an enrolled student...) and never
