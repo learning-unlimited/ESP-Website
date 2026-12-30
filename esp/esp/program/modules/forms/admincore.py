@@ -59,6 +59,14 @@ class LunchConstraintsForm(forms.Form):
             if BooleanToken.objects.filter(exp__condition_constraint__program=self.program).exclude(text='1').exists():
                 self.fields['include_conditions'].initial = True
 
+    def clean(self):
+        cleaned_data = super().clean()
+        # The other boxes have no effect unless constraints are being generated
+        if (cleaned_data.get('generate_constraints') and cleaned_data.get('autocorrect')
+                and not cleaned_data.get('enforce')):
+            self.add_error('autocorrect', 'The autocorrect box requires the enforce box to be checked as well.')
+        return cleaned_data
+
     def save_data(self):
         timeslots = Event.objects.filter(id__in=self.cleaned_data['timeslots']).order_by('start')
         cg = LunchConstraintGenerator(self.program, timeslots, generate_constraints=(self.cleaned_data['generate_constraints'] is True), include_conditions=(self.cleaned_data['include_conditions'] is True), enforce=(self.cleaned_data['enforce'] is True), autocorrect=(self.cleaned_data['autocorrect'] is True))
@@ -69,7 +77,7 @@ class LunchConstraintsForm(forms.Form):
 
     generate_constraints=forms.BooleanField(initial=False, required=False, help_text="Check this box to generate lunch scheduling constraints. If unchecked, only lunch sections will be generated, and the other check boxes will have no effect.")
     enforce = forms.BooleanField(initial=False, required=False, help_text="Check this box to prevent students from making a schedule change that would newly violate the lunch constraints. If unchecked, students see a warning on their schedule instead and are never blocked. Either way, a student whose schedule already violates the constraints can still change it, and admins can override in the class changes grid.")
-    autocorrect = forms.BooleanField(initial=False, required=False, help_text="Check this box to add a lunch period to a student's schedule automatically when they would otherwise violate the constraints, instead of warning or blocking them. This only works while the student still has a lunch block free; if they do not, they are blocked (or warned) as usual. Requires the enforce box.")
+    autocorrect = forms.BooleanField(initial=False, required=False, help_text="Check this box to add a lunch period to a student's schedule automatically when they would otherwise violate the constraints, instead of blocking them. This only works while the student still has a lunch block free; if they do not, they are blocked as usual. Requires the enforce box.")
     include_conditions = forms.BooleanField(initial=False, required=False, help_text="Check this box to allow students to schedule classes through lunch if they do not have morning or afternoon classes.")
 
 class ProgramSettingsForm(ProgramCreationForm):

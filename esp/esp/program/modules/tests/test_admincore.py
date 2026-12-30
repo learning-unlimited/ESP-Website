@@ -219,3 +219,15 @@ class LunchConstraintsFormTest(ProgramFrameworkTest):
                         'Conditions are in use for this program, so the box should be checked')
         self.assertFalse(LunchConstraintsForm(other).fields['include_conditions'].initial,
                          'The other program has no conditions, so its box should be clear')
+
+    def test_autocorrect_requires_enforce(self):
+        for generate, enforce, valid in [(True, False, False), (True, True, True), (False, False, True)]:
+            with self.subTest(generate=generate, enforce=enforce):
+                data = {'autocorrect': 'on'}
+                if generate:
+                    data['generate_constraints'] = 'on'
+                if enforce:
+                    data['enforce'] = 'on'
+                form = LunchConstraintsForm(self.program, data)
+                self.assertEqual(form.is_valid(), valid)
+                self.assertEqual('autocorrect' in form.errors, not valid)
