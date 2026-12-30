@@ -69,7 +69,10 @@ navigation (the tabs at the top, usually "learn" and "teach"; the tabs at the
 side, often for programs or different pages; and the navbar below the page
 title within each of those sections, not shown on the Yale site).  However, it
 tends to be needlessly complicated for smaller sites that just want to show a
-few pages.
+few pages.  It is mobile-friendly: on phones, the side tabs become a strip above
+the page title, and search, login and contact details move into a menu.  Its
+optional "Bubbles" front page shows the chapter's logo and name, with links for
+students, teachers and volunteers.
 
 floaty
 ======

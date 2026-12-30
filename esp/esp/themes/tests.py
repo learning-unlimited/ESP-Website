@@ -894,6 +894,98 @@ class DropletsContentBackgroundTest(TestCase):
         )
 
 
+class FruitsaladTabColorsTest(TestCase):
+    """fruitsalad's tab colours reach the page as custom properties, with legible text."""
+
+    def setUp(self):
+        self._css_file = themes_settings.COMPILED_CSS_FILE
+        themes_settings.COMPILED_CSS_FILE = worker_css_file()
+        self.tc = ThemeController()
+        self.css_filename = os.path.join(settings.MEDIA_ROOT, 'styles', themes_settings.COMPILED_CSS_FILE)
+        if not self.tc.has_scss('fruitsalad'):
+            self.skipTest('fruitsalad theme has no SCSS sources')
+
+    def tearDown(self):
+        themes_settings.COMPILED_CSS_FILE = self._css_file
+        if os.path.exists(self.css_filename):
+            os.remove(self.css_filename)
+
+    def compile(self, variable_data, bootswatch_theme=None):
+        self.tc.compile_css('fruitsalad', variable_data, self.css_filename, bootswatch_theme=bootswatch_theme)
+        with open(self.css_filename) as f:
+            return f.read()
+
+    def tab_colors(self, css, tab):
+        rules = re.findall(r'^\.tabcolor%d \{(.*?)\}' % tab, css, re.MULTILINE | re.DOTALL)
+        self.assertEqual(len(rules), 1)
+        return dict(re.findall(r'--tab-([a-z0-9-]+): ([^;]+);', rules[0]))
+
+    def test_every_tab_has_its_colors(self):
+        css = self.compile({})
+        defaults = self.tc.find_theme_variables('fruitsalad', flat=True)
+        for tab in range(10):
+            self.assertEqual(self.tab_colors(css, tab)['base'], defaults[f'tabcolor{tab}_base_color'])
+
+    def test_text_contrasts_with_customized_tab(self):
+        css = self.compile({'tabcolor1_base_color': '#000066', 'tabcolor2_base_color': '#ffffcc'})
+        self.assertEqual(self.tab_colors(css, 1)['base-text'], '#fff')
+        self.assertEqual(self.tab_colors(css, 2)['base-text'], '#000')
+
+    def test_title_color_only_used_when_customized(self):
+        title_color = r"#content_header h1\.title[^{]*\{[^}]*?\bcolor: ([^;]+);"
+        self.assertEqual(re.search(title_color, self.compile({})).group(1), 'var(--tab-accent1-large-text)')
+        self.assertEqual(re.search(title_color, self.compile({'titleColor': '#abcdef'})).group(1), '#abcdef')
+
+    def test_bootswatch_recolors_all_but_customized_tabs(self):
+        if 'darkly' not in self.tc.get_bootswatch_themes():
+            self.skipTest('Bootswatch 5 npm package not installed')
+        css = self.compile({'tabcolor3_base_color': '#123456'}, 'darkly')
+        self.assertEqual(self.tc._norm_hex(self.tab_colors(css, 0)['base']),
+                         self.tc.get_bootswatch_esp_vars('darkly', esp_theme='fruitsalad')['tabcolor0_base_color'])
+        self.assertEqual(self.tab_colors(css, 3)['base'], '#123456')
+
+
+class FruitsaladTemplatesTest(TestCase):
+    def setUp(self):
+        self.addCleanup(Tag.unSetTag, 'current_theme_name')
+        self.addCleanup(Tag.unSetTag, 'theme_template_control')
+        Tag.setTag('current_theme_name', value='fruitsalad')
+        self.tc = ThemeController()
+        self.tc.set_template_settings({
+            'full_group_name': 'Themetest Splash',
+            'show_group_name': True,
+            'nav_structure': [{'header': 'Learn', 'header_link': '/learn/', 'links': [
+                {'link': '/learn/index.html', 'text': 'Home'},
+                {'link': '/faq.html', 'text': 'FAQ'},
+            ]}],
+        })
+
+    def get(self, url):
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        return str(response.content, encoding='UTF-8')
+
+    def test_current_tab_is_marked(self):
+        content = self.get('/faq.html')
+        self.assertIn('id="page" class="tabcolor2"', content)
+        self.assertEqual(re.findall(r'<li id="(\w+)" class="\w+ current"', content), ['tab_2'])
+
+    def test_login_page_has_menu_but_no_header_login(self):
+        self.assertIn('id="login_user"', self.get('/faq.html'))
+        content = self.get('/accounts/login/')
+        self.assertIn('id="menu_toggle"', content)
+        self.assertNotIn('id="login_user"', content)
+
+    def test_bubbles_front_page(self):
+        self.tc.set_template_settings({'front_page_style': 'bubblesfront.html'})
+        content = self.get('/')
+        for link in ('/learn/index.html', '/teach/index.html', '/volunteer/index.html', '/about/welcome.html'):
+            self.assertIn(f'href="{link}"', content)
+        self.assertIn('/media/images/theme/logo.png', content)
+        self.assertIn('Themetest Splash', content)
+        self.assertIn('id="login_user"', content)
+
+
 class HeadingsColorTest(TestCase):
     """The Headings colour must reach Bootstrap's $headings-color without Bootswatch."""
 

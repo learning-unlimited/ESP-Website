@@ -17,7 +17,7 @@ ESP = (function () {
   return {
     toggleDisplay: function (id) {
       var el = document.getElementById(id);
-      if (el.style.display == "none") {
+      if (getComputedStyle(el).display == "none") {
         el.style.display = "block";
       } else {
         el.style.display = "none";

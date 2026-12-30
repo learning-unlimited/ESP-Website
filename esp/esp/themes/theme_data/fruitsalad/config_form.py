@@ -66,6 +66,9 @@ class ConfigForm(ThemeConfigurationForm):
                            # %(host)s is filled in by __init__()
                            'graphical landing page (see for example ' +
                            '<a href="https://esp.mit.edu">esp.mit.edu</a>), ' +
+                           'which links to your site\'s /learn/index.html, ' +
+                           '/teach/index.html, /volunteer/index.html and ' +
+                           '/about/welcome.html pages, ' +
                            'and "QSD" is a standard page of editable ' +
                            'content (see for example ' +
                            '<a href="https://yale.learningu.org">yale.learningu.org</a>).')

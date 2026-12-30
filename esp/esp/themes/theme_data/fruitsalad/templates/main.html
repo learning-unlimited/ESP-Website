@@ -6,66 +6,8 @@
 {% load main %} {# helpful functions #}
 {% load modules %}
 
-{% block stylesheets %}
-{{ block.super }}
-<!--[if lte IE 6]>
-<style type="text/css">
-* {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-#body {
-  position: absolute;
-  left: 0px;
-  top: 40px;
-}
-#ie6_warning {
-  color: tabcolor2;
-  font-size: 0.83em;
-}
-#ie6_warning p {
-  position: relative;
-  left: 10px;
-}
-#search_box {
-  top: -28px;
-  border: 0px;
-  border-bottom: 0;
-  margin: 0;
-}
-#submenu {
-  width: 600px;
-}
-#submenu li {
-  display: inline;
-}
-</style>
-<![endif]-->
-<!--[if gt IE 6]>
-<style type="text/css">
-#body {
-  position: absolute;
-  left: 136px;
-  top: 55px;
-}
-#tab_sidebar {
-  position: absolute;
-  left: 136px;
-  top: 55px;
-}
-#submenu li {
-  display: inline;
-}
-</style>
-<![endif]-->
-{% endblock %}
-
 {% block javascript %}
 {{ block.super }}
-<!--[if lt IE 9]>
-<script src="/media/scripts/IE9.js"></script>
-<![endif]-->
 {% if "fruitsalad_sounds"|getBooleanTag %}
 <script type="text/javascript" src="/media/scripts/theme/piano.js"></script>
 {% endif %}
@@ -74,7 +16,7 @@
 {% block body %}
 <a href="#content" class="skip-nav">Skip to main content</a>
 <link rel="stylesheet" type="text/css" href="/media/styles/admin_bar.css">
-<div id="adminbar" class="admin" style="position: fixed !important">
+<div id="adminbar" class="admin">
   <div class="title" onclick="ESP.toggleDisplay('adminbar_content');">Admin Toolbar</div>
   <div id="adminbar_content"></div>
 </div>
@@ -98,97 +40,86 @@ var toolbarLinks = Array.isArray(rawToolbarLinks) ? rawToolbarLinks : [];
 </script>
 <script type="text/javascript" src="/media/scripts/admin_bar.js"> </script>
 <div id="page" class="{{ request.path|extract_theme }}">
-  <div id="tab_sidebar">
-    <ul id="menu">
-      <li id="tab_logo" class="tabcolor0" ><span class="accent">&nbsp;</span><a href="/"><img id="logo" alt="home" src="/media/images/theme/logo.png?v={{ current_logo_version }}" /></a></li>
-      {% with request.path|get_nav_category as category %}
-      {% for item in category.links %}
-      <li id="tab_{{ forloop.counter }}" class="tabcolor{{ forloop.counter }}" ><span class="accent">&nbsp;</span><a href="{{ item.link }}">{{ item.text.upper }}</a></li>
-      {% endfor %}
-      {% endwith %}
-      <li class="admin tabcolor9" ><span class="accent">&nbsp;</span><a href="{% url 'manage_programs' %}">MANAGE</a></li>
-      <li class="unmorph tabcolor9" ><span class="accent">&nbsp;</span><a href="{% url 'myesp_switchback' %}">UNMORPH</a><div id="unmorph_text" style="font-size: 0.7em; margin-left: 16px"></div></li>
-    </ul>
-  </div>
+  <nav id="cross_link" aria-label="Site areas">
+    {% for category in theme.nav_structure %}
+    <a href="{{ category.header_link }}"{% if request.path|slice:':5' != category.header_link|slice:':5' %} class="inactive"{% else %} aria-current="true"{% endif %}>{{ category.header }}</a>
+    {% endfor %}
+  </nav>
   <div id="body">
-    <div class="corners"><div class="ul"></div><div class="ur"></div><div class="dl"></div><div class="dr"></div></div>
     <div id="header">
-
-      <div id="cross_link">
-        {% for category in theme.nav_structure %}
-    <span class="leftedge{% if request.path|slice:':5' != category.header_link|slice:':5' %} inactive{% endif %}"><a href="{{ category.header_link }}"></a></span><span class="teach{% if request.path|slice:':5' != category.header_link|slice:':5' %} inactive{% endif %}"><a href="{{ category.header_link }}">{{ category.header }}</a></span>
-        {% endfor %}
+      <a id="header_logo" href="/"><img alt="home" src="/media/images/theme/logo.png?v={{ current_logo_version }}" /></a>
+      {% if theme.show_group_name %}
+      <div id="group_name">{{ theme.full_group_name }}</div>
+      {% endif %}
+      <div id="header_buttons">
+        <span class="not_logged_in"><button type="button" id="login_toggle" hidden>Log in</button></span>
+        <button type="button" id="menu_toggle" aria-label="Menu" aria-expanded="false" aria-controls="header_panel menu"><span class="bi bi-list" aria-hidden="true"></span></button>
       </div>
-      <div id="search_box">
-        <span class="leftedge"></span>
-        <form name="search_form" method="get" action="https://www.google.com/search">
-          <input type='hidden' name='sitesearch' value='{{ request.META.HTTP_HOST }}' />
-          <input type="text" id="search_field" name="q" />
-          <input type="hidden" id="search_submit" name="search_submit" value="" />
-          <input type="image" src="/media/images/theme/search-icon.png" />
-        </form>
-      </div>
-      <div id="contact_info">
-        {% if theme.show_group_name %}
-        <span class="title accentcolor">{{ theme.full_group_name }}</span>
-        {% endif %}
-        {% if theme.contact_info %}
-        <span class="normal">{{ theme.contact_info|linebreaksbr }}</span>
-        {% endif %}
-        {% if theme.show_email %}
-        <span class="normal">Email: <a href="mailto:{{ settings.DEFAULT_EMAIL_ADDRESSES.default }}">{{ settings.DEFAULT_EMAIL_ADDRESSES.default }}</a></span>
-        {% endif %}
-        {% if theme.contact_links %}
-        <span class="normal">
-          {% for link in theme.contact_links %}
-          <a href="{{ link.link }}">{{ link.text }}</a>
-          {% if forloop.counter|divisibleby:3 %}<br />
-          {% elif not forloop.last %} | {% endif %}
-          {% endfor %}
-        </span>
-        {% endif %}
-        {% if theme.faq_link or theme.facebook_link %}
-        <span class="normal">
-          {% if theme.faq_link %}
-          <a href="{{ theme.faq_link }}">FAQ</a>
-          {% endif %}
-          {% if theme.faq_link and theme.facebook_link %} | {% endif %}
-          {% if theme.facebook_link %}
-          <a href="{{ theme.facebook_link }}">facebook</a>
-          {% endif %}
-        </span>
-        {% endif %}
-      </div>
-      {% block loginbox %}
-      <div id="login_box">
-
-        <!-- login -->
-        <div class="not_logged_in">
-          <form name="login_form" id="login_form" method="post" action="/myesp/login/">
-            <input type="hidden" name="next" value="{{ request.path }}" />
-            <input type="text" id="login_user" name="username" />
-            <input type="password" id="login_pswd" name="password" />
-            <span id="login_arrow1"></span>
-            <input type="submit" id="login_submit" name="login_submit" value="Log in" />
-            <span id="login_arrow2"></span>
-            <a href="/myesp/register" id="login_signup">Sign up</a>
-            <a href="/myesp/loginhelp.html" id="login_help">need help?</a>
+      <div id="header_panel">
+        <div id="search_box">
+          <form name="search_form" method="get" action="https://www.google.com/search">
+            <input type='hidden' name='sitesearch' value='{{ request.META.HTTP_HOST }}' />
+            <input type="text" id="search_field" name="q" placeholder="Search" aria-label="Search this site" />
+            <button type="submit" id="search_submit" aria-label="Search"><span class="bi bi-search" aria-hidden="true"></span></button>
           </form>
         </div>
-        <div class="logged_in">
-          {% include "users/loginbox_userinfo.html" %}
-  <span class="accentcolor"><a href="{% url 'signout' %}">Logout</a> | <a href="/myesp/accountmanage">Manage Account</a></span>
+        {% block loginbox %}
+        <div id="login_box">
+          {% include "users/loginbox_content.html" %}
+          <div class="logged_in">
+            {% include "users/loginbox_userinfo.html" %}
+            <a href="{% url 'signout' %}">Logout</a> | <a href="/myesp/accountmanage">Manage Account</a>
+          </div>
         </div>
-
+        {% endblock %}
+        <div id="contact_info">
+          {% if theme.contact_info %}
+          <span class="normal">{{ theme.contact_info|linebreaksbr }}</span>
+          {% endif %}
+          {% if theme.show_email %}
+          <span class="normal">Email: <a href="mailto:{{ settings.DEFAULT_EMAIL_ADDRESSES.default }}">{{ settings.DEFAULT_EMAIL_ADDRESSES.default }}</a></span>
+          {% endif %}
+          {% if theme.contact_links %}
+          <span class="normal">
+            {% for link in theme.contact_links %}
+            <a href="{{ link.link }}">{{ link.text }}</a>
+            {% if forloop.counter|divisibleby:3 %}<br />
+            {% elif not forloop.last %} | {% endif %}
+            {% endfor %}
+          </span>
+          {% endif %}
+          {% if theme.faq_link or theme.facebook_link %}
+          <span class="normal">
+            {% if theme.faq_link %}
+            <a href="{{ theme.faq_link }}">FAQ</a>
+            {% endif %}
+            {% if theme.faq_link and theme.facebook_link %} | {% endif %}
+            {% if theme.facebook_link %}
+            <a href="{{ theme.facebook_link }}">facebook</a>
+            {% endif %}
+          </span>
+          {% endif %}
+        </div>
       </div>
-      {% endblock %}
     </div>
+    <nav id="tab_sidebar" aria-label="Sections">
+      <ul id="menu">
+        <li id="tab_logo" class="tabcolor0{% if request.path|extract_theme == 'tabcolor0' %} current{% endif %}"><span class="accent">&nbsp;</span><a href="/"><img id="logo" alt="home" src="/media/images/theme/logo.png?v={{ current_logo_version }}" /></a></li>
+        {% with category=request.path|get_nav_category page_tab=request.path|extract_theme %}
+        {% for item in category.links %}
+        {% with forloop.counter|stringformat:"s" as number %}{% with "tabcolor"|add:number as tab %}
+        <li id="tab_{{ number }}" class="{{ tab }}{% if tab == page_tab %} current{% endif %}"><span class="accent">&nbsp;</span><a href="{{ item.link }}"{% if tab == page_tab %} aria-current="true"{% endif %}>{{ item.text.upper }}</a></li>
+        {% endwith %}{% endwith %}
+        {% endfor %}
+        {% endwith %}
+        <li class="admin tabcolor9"><span class="accent">&nbsp;</span><a href="{% url 'manage_programs' %}">MANAGE</a></li>
+        <li class="unmorph tabcolor9"><span class="accent">&nbsp;</span><a href="{% url 'myesp_switchback' %}">UNMORPH</a><div id="unmorph_text"></div></li>
+      </ul>
+    </nav>
+    <script type="text/javascript" src="/media/scripts/theme/main.js"></script>
     <div id="page_main">
-      <div class="corners"><div class="ul"></div><div class="ur"></div><div class="dl"></div><div class="dr"></div></div>
       {% block content_header %}
       <div id="content_header">
-<div class="corners"><div class="ul"></div><div class="ur"></div></div>
-
         <h1 class="title">{% block content_title %}&nbsp;{% endblock %}</h1>
       </div>
       {% endblock %}
@@ -202,11 +133,6 @@ var toolbarLinks = Array.isArray(rawToolbarLinks) ? rawToolbarLinks : [];
           {% include "elements/banners.html" %}
         {% block content %}{% endblock %}
       </main>
-      <!--[if lte IE 6]>
-      <div id="ie6_warning">
-<p>You're using a really old Web browser!  This site will look a lot better if you <a href="http://www.microsoft.com/windows/internet-explorer/">upgrade</a>.</p>
-      </div>
-      <![endif]-->
       {% with request.path|split:"/"|index:1 as split_url %}
       {% if program and split_url|notequal:"manage" %}
       <div class="admin" id="admin_link">
