@@ -67,6 +67,7 @@ from esp.program.setup import prepare_program, commit_program
 from esp.tests.factories import LOTTERY_DATES, make_user, make_program, make_class as _make_class
 from esp.tests.util import CacheFlushTestCase as TestCase, user_role_setup
 
+from collections import Counter
 from datetime import datetime, timedelta
 from decimal import Decimal
 from random import sample
@@ -1984,6 +1985,33 @@ class SeedDummyDataTest(TestCase):
         count_after = Program.objects.filter(url__in=['SplashDev/2026', 'SparkDev/2026']).count()
 
         self.assertEqual(count_before, count_after, 'Second run should not create duplicate programs')
+
+    def test_seed_dummy_data_schedules_have_no_clashes(self):
+        """Nobody takes or teaches two classes at once, and re-seeding adds no more classes."""
+        def schedules():
+            enrolled = StudentRegistration.valid_objects().filter(relationship__name='Enrolled')
+            return {
+                'taken': sorted(enrolled.values_list(
+                    'user__username', 'section__meeting_times', 'section')),
+                'taught': sorted(ClassSection.objects.values_list(
+                    'parent_class__teachers__username', 'meeting_times', 'id')),
+            }
+
+        before = schedules()
+        for kind, rows in before.items():
+            with self.subTest(kind=kind):
+                self.assertTrue(rows)
+                clashes = [key for key, n in Counter(row[:2] for row in rows).items() if n > 1]
+                self.assertEqual(clashes, [])
+
+        # The docs promise 2-3 classes per student in each program
+        for program in Program.objects.filter(url__in=['SplashDev/2026', 'SparkDev/2026']):
+            for i in range(1, 16):
+                student = ESPUser.objects.get(username=f'student{i}')
+                self.assertIn(len(student.getEnrolledSectionsFromProgram(program)), (2, 3))
+
+        call_command('seed_dummy_data', verbosity=0)
+        self.assertEqual(schedules(), before)
 
     def test_seed_dummy_data_opens_deadlines(self):
         """Seeded programs get open deadlines, so registration pages can be used."""

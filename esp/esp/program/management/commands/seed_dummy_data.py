@@ -568,9 +568,13 @@ class Command(BaseCommand):
                 UserAvailability.objects.get_or_create(
                     user=user, event=slot, defaults=dict(role=tgroup))
 
-            for _ in range(random.randint(1, 2)):
+            # Re-runs keep a teacher's classes; new ones each get their own timeslot
+            taught = list(ClassSection.objects.filter(
+                parent_class__parent_program=program, parent_class__teachers=user))
+            sections.extend(taught)
+
+            for slot in random.sample(avail, 0 if taught else random.randint(1, 2)):
                 cat   = random.choice(cats)
-                slot  = random.choice(avail)
                 title = f'{self.fake.catch_phrase()} - {cat.category}'
 
                 subj, sc = ClassSubject.objects.get_or_create(
@@ -659,9 +663,21 @@ class Command(BaseCommand):
                 contact_guardian=cg, contact_emergency=ce,
                 student_info=si, guardian_info=gi)
 
-            for sec in random.sample(sections, random.randint(2, min(3, len(sections)))):
-                StudentRegistration.objects.get_or_create(
-                    user=user, section=sec, relationship=enrolled_type)
+            # Re-runs keep a student's classes; new ones never share a timeslot
+            if not StudentRegistration.objects.filter(
+                    user=user, relationship=enrolled_type,
+                    section__parent_class__parent_program=program).exists():
+                num_classes = random.randint(2, 3)
+                taken = set()
+                for sec in random.sample(sections, len(sections)):
+                    slots = set(sec.meeting_times.values_list('id', flat=True))
+                    if not slots & taken:
+                        StudentRegistration.objects.create(
+                            user=user, section=sec, relationship=enrolled_type)
+                        taken |= slots
+                        num_classes -= 1
+                    if num_classes == 0:
+                        break
 
             Record.objects.get_or_create(user=user, program=program, event=confirmed_rtype)
 
