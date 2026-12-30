@@ -89,7 +89,9 @@ Run each command from the top of the repository.
    onsite user has a current onsite permission (for all programs, if you leave
    out ``--program``). Choose users yourself with
    ``--user teacher=jdoe``. ``--create-missing`` creates ``crawl_<role>`` users
-   for roles with no suitable user. Sessions last 4 hours (``--hours``).
+   for roles with no suitable user; a seeded database has no onsite user, so
+   add it there or the crawl skips that role. Sessions last 4 hours
+   (``--hours``).
 
 4. Install Playwright (only needed for the crawl, not the site)::
 
