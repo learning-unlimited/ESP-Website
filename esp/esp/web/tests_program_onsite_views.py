@@ -11,10 +11,12 @@ Covers:
     valid program but no module → 404
 
   myesp_onsite():
-    non-onsite user raises ESPError
+    non-onsite user (or expired access) raises ESPError
     single onsite program → redirect to /onsite/.../main
-    multiple onsite programs → render picker
+    multiple onsite programs → render picker with only those programs
 """
+
+from datetime import datetime, timedelta
 
 from django.http import Http404
 from django.test import RequestFactory
@@ -122,6 +124,35 @@ class MyESPOnsiteTest(ProgramFrameworkTest):
         request = self._onsite_request(regular_user)
         with self.assertRaises(ESPError_NoLog):
             myesp_onsite(request)
+
+    def test_access_to_one_program_is_enough(self):
+        user = self.students[0]
+        self._grant_onsite(user, self.program)
+        # The same access twice, as from a second permission, is still one program
+        Permission.objects.create(user=user, permission_type='Onsite', program=self.program)
+        self.assertFalse(user.isOnsite())
+        response = myesp_onsite(self._onsite_request(user))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response['Location'], f'/onsite/{self.program.getUrlBase()}/main')
+
+    def test_expired_access_raises_error(self):
+        user = self.students[0]
+        Permission.objects.create(user=user, permission_type='Onsite', program=self.program,
+                                  end_date=datetime.now() - timedelta(days=1))
+        with self.assertRaises(ESPError_NoLog):
+            myesp_onsite(self._onsite_request(user))
+
+    def test_picker_lists_only_programs_with_access(self):
+        others = [Program.objects.create(url=f'TestProgram/{term}', name=f'TestProgram {term}',
+                                         grade_min=7, grade_max=12) for term in ('3333_Fall', '4444_Fall')]
+        user = self.students[0]
+        self._grant_onsite(user, self.program)
+        self._grant_onsite(user, others[0])
+        response = myesp_onsite(self._onsite_request(user))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, f'/onsite/{self.program.getUrlBase()}/main', count=1)
+        self.assertContains(response, f'/onsite/{others[0].getUrlBase()}/main', count=1)
+        self.assertNotContains(response, f'/onsite/{others[1].getUrlBase()}/main')
 
     def test_single_program_redirects(self):
         onsite_user = self.admins[0]
