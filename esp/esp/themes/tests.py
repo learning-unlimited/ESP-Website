@@ -197,6 +197,17 @@ class ThemesTest(TestCase):
             if os.path.exists(images_backup_dir):
                 os.rename(images_backup_dir, images_dir)
 
+    def test_theme_scripts_have_unique_names(self):
+        """All themes' scripts are copied to the same folder, so a name that two
+        themes share looks like a local modification when switching between them."""
+        tc = ThemeController()
+        names = []
+        for theme_name in tc.get_theme_names():
+            script_dir = os.path.join(tc.base_dir(theme_name), 'scripts')
+            if os.path.exists(script_dir):
+                names += os.listdir(script_dir)
+        self.assertCountEqual(names, set(names))
+
     def testSharedBanners(self):
         """ Check that the default template and every theme render the shared banners exactly once. """
 

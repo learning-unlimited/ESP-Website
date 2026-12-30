@@ -99,7 +99,7 @@ clear: both;
  * Page layout
  *
  * The side tabs sit in the left margin of #body.  On phones they become a
- * strip above the content, and scripts/main.js puts the rest of the header
+ * strip above the content, and scripts/phone_menu.js puts the rest of the header
  * behind the menu button.
  */
 
@@ -631,7 +631,7 @@ html.esp-admin #submenu {
         max-width: 100%;
     }
 
-    /* The buttons only work once scripts/main.js has added .menu_collapsible */
+    /* The buttons only work once scripts/phone_menu.js has added .menu_collapsible */
     #body.menu_collapsible {
         #header_buttons {
             grid-area: buttons;
