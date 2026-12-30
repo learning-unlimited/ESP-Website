@@ -31,13 +31,13 @@
 
 <div id="shortcuts-box">
     <input type="text" />
-    <p class="message" hidden></p>
+    <p class="message" style="display: none;"></p>
     <p>Type to search by teacher or class (supports regex)</p>
     <p>Up/Down/PgUp/PgDown to select teacher</p>
     <p>'?' to view information about teacher</p>
     <p>'Shift-Enter' to check in teacher</p>
     <p>Type a user ID and hit 'Enter' to check in teacher</p>
-    <p hidden>'Ctrl-Z' to un-check-in <span id='last_checkin'></span></p>
+    <p style="display: none;">'Ctrl-Z' to un-check-in <span id='last_checkin'></span></p>
     <p>Click a class title for more info</p>
 </div>
 
@@ -57,6 +57,9 @@
 </div>
 {% endif %}
 <div style="clear: both;"></div>
+{% if ignored_date %}
+<div class="alert alert-warning" role="alert">&quot;{{ ignored_date }}&quot; is not a date of this program, so all days are shown.</div>
+{% endif %}
 <br>
 
 <div style="text-align:right; float: right; width: 225px; padding-bottom: 10px;">

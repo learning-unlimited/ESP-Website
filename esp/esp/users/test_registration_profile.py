@@ -11,6 +11,9 @@ Addresses:
                 (partially covered here; also in ESPUserTest.testGradeChange).
 """
 
+from datetime import datetime as real_datetime
+from unittest import mock
+
 from esp.tagdict.models import Tag
 from esp.tests.util import CacheFlushTestCase, user_role_setup
 from esp.users.models import ESPUser, StudentInfo
@@ -511,3 +514,111 @@ class RegistrationProfileViewTest(CacheFlushTestCase):
             self.assertEqual(self.student.getGrade(), 9)
         finally:
             other_student.delete()
+
+
+class DynamicYearFormChoicesTest(CacheFlushTestCase):
+    def setUp(self):
+        user_role_setup()
+        _setup_student_tags()
+        self.student = _make_user('year_rollover_student', 'Student')
+
+    def tearDown(self):
+        self.student.delete()
+
+    def test_student_dob_years_update_across_new_year_without_reimport(self):
+        from esp.users.forms.user_profile import StudentInfoForm
+
+        with mock.patch('esp.users.forms.user_profile.datetime') as mock_dt:
+            mock_dt.now.return_value = real_datetime(2026, 12, 31, 23, 59)
+            form_2026 = StudentInfoForm(user=self.student)
+
+            mock_dt.now.return_value = real_datetime(2027, 1, 1, 0, 1)
+            form_2027 = StudentInfoForm(user=self.student)
+
+        years_2026 = [
+            val for val, _ in form_2026.fields['dob'].widget.widgets[2].choices if val
+        ]
+        years_2027 = [
+            val for val, _ in form_2027.fields['dob'].widget.widgets[2].choices if val
+        ]
+
+        self.assertEqual(years_2026, list(range(2016, 2005, -1)))
+        self.assertEqual(years_2027, list(range(2017, 2006, -1)))
+
+    def test_student_dob_widget_respects_disabled_when_grade_change_disallowed(self):
+        from esp.users.forms.user_profile import StudentInfoForm
+
+        Tag.setTag('allow_change_grade_level', value='False')
+        form = StudentInfoForm(
+            user=self.student,
+            initial={'graduation_year': '2029', 'dob': real_datetime(2011, 5, 1).date()},
+        )
+        self.assertEqual(form.fields['dob'].widget.attrs.get('disabled'), 'true')
+        self.assertFalse(form.fields['dob'].required)
+
+    def test_uofc_graduation_years_update_with_schoolyear_without_reimport(self):
+        from esp.users.forms.user_profile import UofCProfileForm
+
+        with mock.patch.object(ESPUser, 'current_schoolyear', return_value=2027):
+            form_2027 = UofCProfileForm(user=self.student)
+
+        with mock.patch.object(ESPUser, 'current_schoolyear', return_value=2028):
+            form_2028 = UofCProfileForm(user=self.student)
+
+        self.assertEqual(
+            form_2027.fields['graduation_year'].choices,
+            [(y, y) for y in range(2027, 2033)],
+        )
+        self.assertEqual(
+            form_2028.fields['graduation_year'].choices,
+            [(y, y) for y in range(2028, 2034)],
+        )
+
+    def test_student_dob_preserves_saved_year_outside_current_range(self):
+        from esp.users.forms.user_profile import StudentInfoForm
+
+        saved_dob = real_datetime(2006, 5, 15).date()
+        student_info = StudentInfo.objects.create(user=self.student, dob=saved_dob)
+        RegistrationProfile.objects.create(user=self.student, student_info=student_info)
+
+        with mock.patch('esp.users.forms.user_profile.datetime') as mock_dt:
+            mock_dt.now.return_value = real_datetime(2027, 1, 1, 0, 1)
+            get_form = StudentInfoForm(user=self.student, initial={'dob': saved_dob})
+            post_form = StudentInfoForm(user=self.student, data={'dob_0': '5', 'dob_1': '15', 'dob_2': '2006'})
+
+        get_years = [val for val, _ in get_form.fields['dob'].widget.widgets[2].choices if val]
+        post_years = [val for val, _ in post_form.fields['dob'].widget.widgets[2].choices if val]
+
+        self.assertIn(2006, get_years)
+        self.assertIn(2006, post_years)
+        self.assertEqual(get_years, list(range(2017, 2005, -1)))
+
+    def test_uofc_graduation_year_preserves_saved_year_on_get_and_post(self):
+        from esp.users.forms.user_profile import UofCProfileForm
+        from esp.users.models import TeacherInfo
+
+        teacher = _make_user('uofc_saved_grad_teacher', 'Teacher')
+        self.addCleanup(teacher.delete)
+        teacher_info = TeacherInfo.objects.create(user=teacher, graduation_year='2026')
+        RegistrationProfile.objects.create(user=teacher, teacher_info=teacher_info)
+
+        with mock.patch.object(ESPUser, 'current_schoolyear', return_value=2027):
+            get_form = UofCProfileForm(user=teacher, initial={'graduation_year': '2026'})
+            post_form = UofCProfileForm(
+                user=teacher,
+                data={
+                    'first_name': 'Jane',
+                    'last_name': 'Doe',
+                    'e_mail': 'jane@example.com',
+                    'address_street': '123 Main St',
+                    'address_city': 'Chicago',
+                    'address_state': 'IL',
+                    'address_zip': '60637',
+                    'graduation_year': '2026',
+                },
+            )
+
+        self.assertIn((2026, 2026), get_form.fields['graduation_year'].choices)
+        self.assertIn((2026, 2026), post_form.fields['graduation_year'].choices)
+        self.assertTrue(post_form.is_valid(), post_form.errors)
+        self.assertEqual(post_form.cleaned_data['graduation_year'], '2026')

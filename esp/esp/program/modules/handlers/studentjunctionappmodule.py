@@ -84,8 +84,8 @@ class StudentJunctionAppModule(ProgramModuleObj):
                 'app_accepted_to_one_program': """Students who are accepted to at least one class"""}
 
     def isCompleted(self, user=None):
-        """ This step is completed if the student has marked their application as complete or answered questions for
-        all of their classes.  I know this is slow sometimes.  -Michael P"""
+        """ This step is completed if the student has marked their application as complete or answered the program's
+        questions and those for all of their classes.  I know this is slow sometimes.  -Michael P"""
         user = self._resolve_user(user)
         app = user.getApplication(self.program)
 
@@ -100,20 +100,13 @@ class StudentJunctionAppModule(ProgramModuleObj):
         #   of clicking through to mark their application complete before they can confirm.
 
         #   Get the student's responses to application questions.
-        responses = app.responses.all()
-        response_question_ids = [x.question.id for x in responses]
-        response_dict = {}
-        for i in range(len(responses)):
-            response_dict[response_question_ids[i]] = responses[i]
+        response_dict = {response.question_id: response for response in app.responses.all()}
 
         #   Check that they responded to everything.
-        classes = user.getAppliedClasses(self.program)
-        for cls in classes:
-            for i in [x['id'] for x in cls.studentappquestion_set.all().values('id')]:
-                if i not in response_question_ids:
-                    return False
-                elif (not response_dict[i].complete) and len(response_dict[i].response) == 0:
-                    return False
+        for question in app.questions.all():
+            response = response_dict.get(question.id)
+            if response is None or not (response.complete or response.response):
+                return False
         return True
 
     def deadline_met(self):
@@ -130,7 +123,8 @@ class StudentJunctionAppModule(ProgramModuleObj):
             data = request.POST.copy()
             forms = app.get_forms(data)
             for form in forms:
-                if form.is_valid():
+                # Keep saved answers to questions that weren't on the submitted page
+                if form.add_prefix('response') in data and form.is_valid():
                     form.target.update(form)
             submitform = request.POST.get('submitform', '').lower()
             if submitform == 'complete':

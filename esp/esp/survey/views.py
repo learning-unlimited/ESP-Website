@@ -199,6 +199,15 @@ def survey_view(request, tl, program, instance, template = 'survey/survey.html',
         })
     return render_to_response(template, request, context)
 
+def get_int_param(request, key):
+    """ Get an integer GET (or else POST) parameter, or None if it is missing or malformed. """
+    for params in (request.GET, request.POST):
+        try:
+            return int(params[key])
+        except (KeyError, ValueError):
+            pass
+    return None
+
 def get_survey_info(request, tl, program, instance):
     try:
         prog = Program.by_prog_inst(program, instance)
@@ -212,12 +221,8 @@ def get_survey_info(request, tl, program, instance):
     elif (tl == 'manage' and user.isAdmin(prog)):
         #   Meerp, no problem... I took care of it.   -Michael
         surveys = prog.getSurveys().order_by('category').select_related()
-        t_id = None
-        if 'teacher_id' in request.GET:
-            t_id = int( request.GET['teacher_id'] )
-        elif 'teacher_id' in request.POST:
-            t_id = int( request.POST['teacher_id'] )
-        elif 'target_user' in request.POST:
+        t_id = get_int_param(request, 'teacher_id')
+        if t_id is None and 'target_user' in request.POST:
             form = ApprovedTeacherSearchForm(request.POST)
             if form.is_valid():
                 t_id = form.cleaned_data['target_user'].id
@@ -251,13 +256,7 @@ def display_survey(user, prog, surveys, request, tl, format, template = 'survey/
     from esp.program.models import ClassSubject, ClassSection
 
     def getByIdOrNone(model, key):
-        q = model.objects.filter(id = request.GET.get(key, None))[:1]
-        if q:
-            return q[0]
-        q = model.objects.filter(id = request.POST.get(key, None))[:1]
-        if q:
-            return q[0]
-        return None
+        return model.objects.filter(id = get_int_param(request, key)).first()
 
     teacher_form = None
     sec = getByIdOrNone(ClassSection, 'classsection_id')
@@ -270,6 +269,13 @@ def display_survey(user, prog, surveys, request, tl, format, template = 'survey/
             teacher = None
     else:
         teacher = getByIdOrNone(ESPUser, 'teacher_id')
+
+    # Teachers may only see results for their own classes.
+    if tl != 'manage' and not request.user.isAdmin(prog):
+        if ((teacher is not None and teacher != request.user)
+                or (sec is not None and sec not in request.user.getTaughtSections(prog, include_rejected=True, include_drafts=True))
+                or (cls is not None and cls not in request.user.getTaughtClasses(prog, include_rejected=True, include_drafts=True))):
+            raise ESPError('You can only view survey results for classes you teach.', log=False)
 
     context.update({'user': user, 'teacher': teacher, 'program': prog, 'tl': tl})
     # since this requires a lot of processing/rendering, we cache the display with inclusion_tags in the template
@@ -307,9 +313,18 @@ def delist(x):
         return x
 
 
+def _text_cell(ws, row, column, value):
+    """ Write a cell, keeping text as text: openpyxl would otherwise store a
+    string that starts with '=' (say, a survey answer) as a formula. """
+    cell = ws.cell(row=row, column=column, value=value)
+    if isinstance(value, str):
+        cell.data_type = 's'
+    return cell
+
+
 def dump_survey_xlsx(user, prog, surveys, request, tl):
     from esp.program.models import ClassSubject, ClassSection
-    if tl == 'manage' and not 'teacher_id' in request.GET and not 'classsection_id' in request.GET and not 'classsubject_id' in request.GET:
+    if tl == 'manage' and all(get_int_param(request, key) is None for key in ['teacher_id', 'classsection_id', 'classsubject_id']):
         wb = openpyxl.Workbook()
         wb.remove(wb.active)
         survey_index = 0
@@ -332,7 +347,7 @@ def dump_survey_xlsx(user, prog, surveys, request, tl):
             q_dict = {}
             for q in qs:
                 q_dict[q.id] = i
-                ws.cell(row=1, column=i, value=q.name)
+                _text_cell(ws, 1, i, q.name)
                 i += 1
             i = 2
             sr_dict = {}
@@ -345,7 +360,7 @@ def dump_survey_xlsx(user, prog, surveys, request, tl):
                 i += 1
             for a in Answer.objects.filter(question__in=qs).order_by('id'):
                 if a.survey_response_id in sr_dict and a.question_id in q_dict:
-                    ws.cell(row=sr_dict[a.survey_response_id], column=q_dict[a.question_id], value=delist(a.answer))
+                    _text_cell(ws, sr_dict[a.survey_response_id], q_dict[a.question_id], delist(a.answer))
 
             # PER-CLASS QUESTIONS
             if len(s.name) > 19:
@@ -361,7 +376,7 @@ def dump_survey_xlsx(user, prog, surveys, request, tl):
             q_dict_perclass = {}
             for q in qs_perclass:
                 q_dict_perclass[q.id] = i
-                ws_perclass.cell(row=1, column=i, value=q.name)
+                _text_cell(ws_perclass, 1, i, q.name)
                 i += 1
             i = 2
             src_dict_perclass = {}
@@ -382,11 +397,11 @@ def dump_survey_xlsx(user, prog, surveys, request, tl):
                         cell = ws_perclass.cell(row=i, column=2, value=sr.time_filled.replace(tzinfo=None))
                         cell.number_format = 'yyyy-mm-dd hh:mm:ss'
                     if cs:
-                        ws_perclass.cell(row=i, column=3, value=cs.emailcode())
-                        ws_perclass.cell(row=i, column=4, value=cs.title())
+                        _text_cell(ws_perclass, i, 3, cs.emailcode())
+                        _text_cell(ws_perclass, i, 4, cs.title())
                     i += 1
                 if a.question_id in q_dict_perclass:
-                    ws_perclass.cell(row=row, column=q_dict_perclass[a.question_id], value=delist(a.answer))
+                    _text_cell(ws_perclass, row, q_dict_perclass[a.question_id], delist(a.answer))
 
         # Ensure at least one sheet exists
         if len(wb.sheetnames) == 0:
@@ -666,6 +681,8 @@ def survey_review_single(request, tl, program, instance, template = 'survey/revi
         ), log=False)
 
     if tl == 'manage' and user.isAdmin(prog):
+        if survey_response.survey.program != prog:
+            raise ESPError('Survey response not found for this program.', log=False)
         answers = survey_response.answers.order_by('content_type', 'object_id', 'question')
         classes_only = False
         other_responses = None

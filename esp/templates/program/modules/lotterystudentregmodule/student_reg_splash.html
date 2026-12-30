@@ -1,4 +1,4 @@
-{% extends "program/modules/module_base.html" %}
+{% extends "main.html" %}
 {% load render_qsd %}
 
 {% block title %} Class Lottery Registration for {{prog.niceName}} {% endblock %}
@@ -31,7 +31,7 @@ var open_class_registration = {{ open_class_registration }};
 {% endblock %}                      
 
 
-{% block module_content %}
+{% block content %}
     {% inline_program_qsd_block prog "lsr_title" %}Class Lottery for {{prog.niceName}}{% end_inline_program_qsd_block %}
 
     <div id="lsr_content">
@@ -48,6 +48,23 @@ var open_class_registration = {{ open_class_registration }};
 
 	<h3 class="header"><a href="#">View and Save Preferences</a></h3>
 	<div id="preferences"></div>
+    </div>
+
+    {# Class description popup, filled in by class_popups.js #}
+    <div class="modal fade" id="class-desc-modal" tabindex="-1" data-bs-backdrop="static"
+         aria-labelledby="class-desc-modal-title" aria-hidden="true">
+      <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="class-desc-modal-title"></h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body"></div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Ok</button>
+          </div>
+        </div>
+      </div>
     </div>
 
 {% endblock %}

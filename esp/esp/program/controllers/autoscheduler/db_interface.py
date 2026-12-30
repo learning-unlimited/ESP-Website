@@ -191,7 +191,7 @@ def save(schedule, check_consistency=True, check_constraints=True):
     # the relevant entries of cache but I don't know how to do that. (TODO)
     # Right now we simply try to avoid calling cached functions.
     with transaction.atomic():
-        ajax_change_log = get_ajax_change_log(schedule.program)
+        ajax_change_log = program_settings.AJAXChangeLog.lock_for_program(schedule.program)
         section_objs = ClassSection.objects.filter(
                 id__in=[s.id for s in changed_sections]).select_related()
 
@@ -337,21 +337,6 @@ def schedule_section(section, times, room, ajax_change_log):
                 + " | ".join(errors))
     ajax_change_log.appendScheduling(
         [t.id for t in times], room.name, section.id, None)
-
-
-def get_ajax_change_log(prog):
-    """Returns the AJAXChangeLog for a program. Duplicates logic from
-    the ajaxschedulingmodule handler's get_change_log."""
-    change_log = program_settings.AJAXChangeLog.objects.filter(program=prog)
-
-    if change_log.count() == 0:
-        change_log = program_settings.AJAXChangeLog()
-        change_log.update(prog)
-        change_log.save()
-    else:
-        change_log = change_log[0]
-
-    return change_log
 
 
 def convert_classection_obj(

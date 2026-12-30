@@ -33,11 +33,33 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
+from django import forms
+
 from esp.program.modules.base import ProgramModuleObj, needs_admin, main_call
 from esp.program.modules.admin_search import AdminSearchEntry, SEARCH_CATEGORY_FINANCIAL
 from esp.utils.web import render_to_response
 from esp.program.models import FinancialAidRequest
 from esp.accounting.models import FinancialAidGrant
+
+
+class FinAidApproveForm(forms.Form):
+    """The grant terms applied to every selected request."""
+    amount_max_dec = FinancialAidGrant._meta.get_field('amount_max_dec').formfield(label='Dollar amount', min_value=0)
+    percent = FinancialAidGrant._meta.get_field('percent').formfield(label='Percent discount', max_value=100)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        # Mirrors the check in FinancialAidRequest.approve(), which raises an ESPError otherwise
+        if not self.errors and not any([cleaned_data.get('amount_max_dec'), cleaned_data.get('percent')]):
+            raise forms.ValidationError('Enter a nonzero dollar amount or percent discount.')
+        return cleaned_data
+
+    def error_message(self):
+        messages = []
+        for name, errors in self.errors.items():
+            prefix = '%s: ' % self.fields[name].label if name in self.fields else ''
+            messages.extend(prefix + error for error in errors)
+        return 'No requests were approved. ' + ' '.join(messages)
 
 
 class FinAidApproveModule(ProgramModuleObj):
@@ -96,31 +118,36 @@ class FinAidApproveModule(ProgramModuleObj):
 
         if request.method == 'POST':
             context['POST'] = True
-            # ITERATE & APPROVE REQUESTS
-            userchecklist = request.POST.getlist("user")
-            approve_blanks = request.POST.get('approve_blanks', False)
-            amount_max_dec = request.POST.get('amount_max_dec', None)
-            percent = request.POST.get('percent', None)
+            # Validate the grant terms once, before approving anything, since requests aren't atomic
+            form = FinAidApproveForm(request.POST)
+            if not form.is_valid():
+                context["error"] = form.error_message()
+            else:
+                # ITERATE & APPROVE REQUESTS
+                userchecklist = request.POST.getlist("user")
+                approve_blanks = request.POST.get('approve_blanks', False)
+                amount_max_dec = form.cleaned_data['amount_max_dec']
+                percent = form.cleaned_data['percent']
 
-            def is_blank(x):
-                return x is None or x == ""
+                def is_blank(x):
+                    return x is None or x == ""
 
-            for req in reqs:
-                if str(req.user.id) not in userchecklist:
-                    continue
-
-                if not approve_blanks:
-                    if is_blank(req.household_income) or is_blank(req.extra_explaination):
+                for req in reqs:
+                    if str(req.user.id) not in userchecklist:
                         continue
 
-                if req.approved:
-                    continue
+                    if not approve_blanks:
+                        if is_blank(req.household_income) or is_blank(req.extra_explaination):
+                            continue
 
-                try:
-                    req.approve(dollar_amount = amount_max_dec, discount_percent = percent)
-                    users_approved.append(req.user.name())
-                except (ValueError, TypeError):
-                    users_error.append(req.user.name())
+                    if req.approved:
+                        continue
+
+                    try:
+                        req.approve(dollar_amount = amount_max_dec, discount_percent = percent)
+                        users_approved.append(req.user.name())
+                    except (ValueError, TypeError):
+                        users_error.append(req.user.name())
 
         context["requests"] = reqs
         context["users_approved"] = users_approved

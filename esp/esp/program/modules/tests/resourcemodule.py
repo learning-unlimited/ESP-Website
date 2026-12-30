@@ -35,8 +35,10 @@ Learning Unlimited, Inc.
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.modules.base import ProgramModule, ProgramModuleObj
 from esp.resources.models import Resource, ResourceType
+from esp.cal.models import Event, EventType
 
 import re
+from datetime import datetime
 
 class ResourceModuleTest(ProgramFrameworkTest):
     ## This test is very incomplete.
@@ -343,4 +345,97 @@ class ResourceModuleTest(ProgramFrameworkTest):
             event__program=self.program, name='Laptop cart').count(),
             self.program.getTimeSlots().count())
 
+    def _timeslot_url(self):
+        return '/manage/%s/resources/timeslot' % self.program.getUrlBase()
 
+    def _timeslot_data(self, name, start, **overrides):
+        data = {
+            'command': 'addedit',
+            'id': '',
+            'name': name,
+            'description': 'desc',
+            'start': start,
+            'hours': '1',
+            'minutes': '0',
+            'group': '',
+        }
+        data.update(overrides)
+        return data
+
+    def testTimeslotDuplicateRejected(self):
+        """Submitting an identical timeslot twice is rejected with a form error."""
+        data = self._timeslot_data('Duplicate Test Slot', '10/14/2027 09:00:00')
+
+        response = self.client.post(self._timeslot_url(), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Event.objects.filter(
+            program=self.program, short_description='Duplicate Test Slot').count(), 1)
+
+        response = self.client.post(self._timeslot_url(), data)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('already exists', response.content.decode('UTF-8'))
+        self.assertEqual(Event.objects.filter(
+            program=self.program, short_description='Duplicate Test Slot').count(), 1)
+
+    def testTimeslotDuplicateAllowsOtherType(self):
+        """A timeslot of a different type at the same times is not a duplicate."""
+        self.client.post(self._timeslot_url(),
+                         self._timeslot_data('Regular Slot', '10/16/2027 09:00:00'))
+        response = self.client.post(self._timeslot_url(),
+                                    self._timeslot_data('Open Slot', '10/16/2027 09:00:00', openclass='on'))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('already exists', response.content.decode('UTF-8'))
+        self.assertTrue(Event.objects.filter(
+            program=self.program, short_description='Open Slot').exists())
+
+    def testTimeslotEditWithoutChangeDoesNotSelfFlag(self):
+        """Re-saving an existing timeslot unchanged is not flagged as a duplicate of itself."""
+        data = self._timeslot_data('Edit Test Slot', '10/15/2027 09:00:00')
+        self.client.post(self._timeslot_url(), data)
+        created = Event.objects.get(program=self.program, short_description='Edit Test Slot')
+
+        response = self.client.post(self._timeslot_url(), dict(data, id=str(created.id)))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('already exists', response.content.decode('UTF-8'))
+        self.assertEqual(Event.objects.filter(
+            program=self.program, short_description='Edit Test Slot').count(), 1)
+
+    def testTimeslotEditIntoDuplicateRejected(self):
+        """Editing a timeslot so it matches another existing timeslot is rejected."""
+        self.client.post(self._timeslot_url(),
+                         self._timeslot_data('Slot A', '10/17/2027 09:00:00'))
+        self.client.post(self._timeslot_url(),
+                         self._timeslot_data('Slot B', '10/17/2027 11:00:00'))
+        slot_b = Event.objects.get(program=self.program, short_description='Slot B')
+
+        response = self.client.post(self._timeslot_url(), self._timeslot_data(
+            'Slot B', '10/17/2027 09:00:00', id=str(slot_b.id)))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('already exists', response.content.decode('UTF-8'))
+        slot_b.refresh_from_db()
+        self.assertEqual(slot_b.start.hour, 11)
+
+    def testTimeslotImportIgnoresOtherEventTypes(self):
+        """An imported class timeslot is not skipped because a non-class Event shares its times."""
+        self.create_past_program()
+        past_program = self.new_prog
+        # create_past_program's first slot is 07:05-07:55 on 7/7/1901
+        start, end = datetime(2030, 1, 5, 7, 5), datetime(2030, 1, 5, 7, 55)
+        Event.objects.create(
+            program=self.program, start=start, end=end,
+            short_description='Volunteer shift', description='Volunteer shift',
+            event_type=EventType.get_from_desc('Volunteer'))
+        post_data = {
+            'program': str(past_program.id),
+            'start_date': '01/05/2030',
+            'import_confirm': 'yes',
+            'to_import': [str(ts.id) for ts in past_program.getTimeSlots()],
+        }
+
+        response = self.client.post(self._resource_import_url('timeslot'), post_data)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.program.getTimeSlots().filter(start=start, end=end).count(), 1)
+
+        # A retry should still not duplicate the imported class timeslot.
+        self.client.post(self._resource_import_url('timeslot'), post_data)
+        self.assertEqual(self.program.getTimeSlots().filter(start=start, end=end).count(), 1)

@@ -1,4 +1,4 @@
-
+{% load survey %}{% autoescape off %}
 %!PS-Adobe-2.0 EPSF-2.0
 %%Creator: Michael Price
 %%CreationDate: 12/23/2007
@@ -148,24 +148,24 @@ xlabel sw1 2 div sub ymax yspaceneg add moveto
 1 1 1 setrgbcolor
 ({{ ans.freq }}) show
 
-/sw2 ({{ ans.value }}) stringwidth pop def
+/sw2 ({{ ans.value|ps_string }}) stringwidth pop def
 0 0 0 setrgbcolor
 {% if label_rotate == 90 %}
 xlabel yspaceneg moveto
 gsave
 90 rotate
 sw2 neg {{ font_size }} 2 div neg rmoveto % end-anchored and centered horizontally
-({{ ans.value }}) show
+({{ ans.value|ps_string }}) show
 {% elif label_rotate == 45 %}
 xlabel yspaceneg moveto
 gsave
 45 rotate
 sw2 neg 0 rmoveto % right-align (end at tick)
-({{ ans.value }}) show
+({{ ans.value|ps_string }}) show
 {% else %}
 xlabel sw2 2 div sub yspaceneg moveto
 gsave
-({{ ans.value }}) show
+({{ ans.value|ps_string }}) show
 {% endif %}
 grestore
 
@@ -186,3 +186,4 @@ pY sw3 sub 2 div yspacepos 2 mul moveto
 (Frequency) show
 
 showpage
+{% endautoescape %}

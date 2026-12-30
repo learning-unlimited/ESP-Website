@@ -39,6 +39,7 @@ from django.contrib.auth.models import Group
 from django.utils import timezone
 
 from esp.cal.models import Event, EventType, install as install_cal
+from esp.program.models import Program
 from esp.program.modules.base import ProgramModule, ProgramModuleObj
 from esp.program.modules.handlers.teachereventsmodule import TeacherEventsModule
 from esp.program.tests import ProgramFrameworkTest
@@ -333,6 +334,99 @@ class TeacherEventsModuleTest(ProgramFrameworkTest):
             response.content,
             "Expected pre-populated training event id in GET response",
         )
+
+    def test_event_signup_post_preserves_other_program_availability(self):
+        """Submitting or clearing event_signup in one program must not delete availability in another."""
+        other_program = Program.objects.create(
+            name='Other Teacher Events Program',
+            url='OtherTeacherEvents/Test1',
+            grade_min=7,
+            grade_max=12,
+        )
+        start = datetime.datetime.now() + datetime.timedelta(days=10)
+        other_training = Event.objects.create(
+            program=other_program,
+            event_type=self.training_type,
+            start=start,
+            end=start + datetime.timedelta(hours=1),
+            short_description='Other training slot',
+            description='Other training slot',
+        )
+        other_interview = Event.objects.create(
+            program=other_program,
+            event_type=self.interview_type,
+            start=start + datetime.timedelta(hours=2),
+            end=start + datetime.timedelta(hours=3),
+            short_description='Other interview slot',
+            description='Other interview slot',
+        )
+        UserAvailability.objects.create(
+            user=self.teacher,
+            event=other_training,
+            role=self.teacher_group,
+        )
+        UserAvailability.objects.create(
+            user=self.teacher,
+            event=other_interview,
+            role=self.teacher_group,
+        )
+        pm = ProgramModule.objects.get(handler='TeacherEventsModule', module_type='teach')
+        other_module = TeacherEventsModule.objects.create(
+            program=other_program,
+            module=pm,
+            seq=pm.seq,
+        )
+        self.assertTrue(other_module.isCompleted(self.teacher))
+
+        self.assertTrue(
+            self.client.login(username=self.teacher.username, password='password'),
+        )
+        # 1. Signing up in self.program must not delete other_program availability
+        response = self.client.post(self.module.get_full_path(), data={
+            'event_type_%d' % self.training_type.id: self.training_event.id,
+            'event_type_%d' % self.interview_type.id: self.interview_event.id,
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(
+            UserAvailability.objects.filter(user=self.teacher, event=self.training_event).exists()
+        )
+        self.assertTrue(
+            UserAvailability.objects.filter(user=self.teacher, event=other_training).exists(),
+            "Other program training signup should be preserved on signup",
+        )
+        self.assertTrue(
+            UserAvailability.objects.filter(user=self.teacher, event=other_interview).exists(),
+            "Other program interview signup should be preserved on signup",
+        )
+        self.assertTrue(other_module.isCompleted(self.teacher))
+
+        # 2. Clearing selections in self.program must not delete other_program availability
+        clear_response = self.client.post(self.module.get_full_path(), data={
+            'event_type_%d' % self.training_type.id: '',
+            'event_type_%d' % self.interview_type.id: '',
+        })
+        self.assertEqual(clear_response.status_code, 302)
+        self.assertFalse(
+            UserAvailability.objects.filter(
+                user=self.teacher, event__program=self.program,
+                event__event_type__in=[self.training_type, self.interview_type],
+            ).exists()
+        )
+        self.assertTrue(
+            UserAvailability.objects.filter(user=self.teacher, event=other_training).exists(),
+            "Other program training signup should be preserved when clearing current program",
+        )
+        self.assertTrue(
+            UserAvailability.objects.filter(user=self.teacher, event=other_interview).exists(),
+            "Other program interview signup should be preserved when clearing current program",
+        )
+        self.assertTrue(other_module.isCompleted(self.teacher))
+
+        # Clean up records not removed by tearDown (which only deletes self.program events)
+        UserAvailability.objects.filter(event__program=other_program).delete()
+        Event.objects.filter(program=other_program).delete()
+        other_module.delete()
+        other_program.delete()
 
 
 class TeacherEventsCalendarDataTest(ProgramFrameworkTest):

@@ -187,7 +187,7 @@ function make_teacher_comments_cell(app, readonly) {
                 var text = $textarea.val();
                 $teacher_comments.set_comment(text);
                 update(app.id, {'teacher_comment': text});
-                $(this).dialog('close');
+                $j(this).dialog('close');
             },
             'Cancel': function () {
                 $j(this).dialog('close');
@@ -361,7 +361,7 @@ function save_changes() {
         data.updated.forEach(function (app_id) {
             delete pending_changes[app_id];
         });
-        if ($a.isEmptyObject(pending_changes)) {
+        if ($j.isEmptyObject(pending_changes)) {
             $j('#save-button').prop('disabled', true).text('Saved');
         }
         else {

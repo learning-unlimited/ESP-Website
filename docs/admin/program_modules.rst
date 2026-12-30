@@ -61,6 +61,8 @@ Financial Aid Application (FinancialAidAppModule)
 
 We recommend that you include this module in all programs.  It will add a step to registration for students so that they can request financial aid.  You will be emailed whenever someone submits the form.  Students indicating that they receive free or reduced price lunch at school will automatically be granted financial aid.
 
+Students who don't need financial aid can click "I don't need financial aid" at the top of the application page instead. That completes the step without an application, so the module can be required (for example, to have students see it before a lottery) without every student having to apply. Students can still apply later; completing an application replaces their earlier answer.
+
 To review financial aid applications, go to /admin/ and click "Financial aid requests" under
 "Program"; if you would like to grant financial aid, fill out the form at the
 bottom of the page under "Financial aid grant."  You can specify the grant as either a dollar amount or a percentage of the program cost.  Typically you will specify 100% of the program cost so that the student does not have to pay for the program regardless of their choices.
@@ -90,15 +92,29 @@ system allows a program to run a lottery to limit the number of students who
 can join the program.  This helps ensure that each student gets enough classes
 in later phases of registration.
 
+For the steps to set it up, see `With both lotteries`_.
+
 The program size is based on the ``program_size_by_grade`` Tag.  Students
-submit non-binding interest (which sends a confirmation email).  The lottery
-allows students to combine into groups of up to 4; each student will only be
-selected in the lottery if all can be.  (This can very slightly decrease each
-student's chance of being selected.)
+submit non-binding interest (which sends a confirmation email) while the module
+is open on the module schedule, which also sets the ``Student/PhaseZero``
+deadline.  The lottery allows students to combine into groups of up to 4 (set
+by the ``student_lottery_group_max`` Tag); each student will only be selected in
+the lottery if all can be.  (This can very slightly decrease each student's
+chance of being selected.)
 
 Also provides various situational templates (e.g. to explain if students didn't
 win the lottery).  To enable these, this module should NOT be disabled upon the
 conclusion of the student lottery.
+
+While "Force show required modules" is on, the module holds students until they
+are selected in the lottery (the ``OverridePhaseZero`` permission, which the
+lottery gives the winners and admins can give other students), even after it closes on the module schedule.  The
+registration checklist tells students that they're entered in the lottery, or
+that they weren't selected; students who weren't selected don't see the later
+steps.  Until they are selected, students (including those who didn't enter)
+can't open the pages of the modules after it in the module order either, even
+by their addresses: they are sent back to the registration main page.  Public
+pages such as the catalog stay open.
 
 Student Profile Editor (RegProfileModule)
 -----------------------------------------
@@ -127,7 +143,7 @@ More details on these Tags can be found here at https://wiki.learningu.org/Custo
 Student Class Registration (StudentClassRegModule)
 --------------------------------------------------
 
-This module should be enabled if your program involves students picking and choosing their classes. It is used to display the catalog, schedule, and class selection pages. Settings affecting this module are:
+This module should be enabled if your program involves students picking and choosing their classes. It is used to display the catalog, schedule, and class selection pages. For the steps to set up registration, see `Setting up student registration`_. Settings affecting this module are:
 
 * Student module control field 'Enforce max': Unchecking this box allows students to sign up for full classes.
 * Student module control fields 'Class cap multiplier' and 'Class cap offset': Allows you to apply a linear function to the capacities of all classes. For example, to limit classes to half full (perhaps for the first day of registration) you could use a multiplier of 0.5 and an offset of 0; to allow 3 extra students to sign up for each class you could use a multiplier of 1 and an offset of 3.
@@ -200,6 +216,8 @@ Student Application (StudentJunctionAppModule)
 
 This is a module to allow students to fill out a global application for the program.  It is typically used in conjunction with the TeacherReviewApps module which allows teachers to specify application questions for each of their questions.
 
+The step is done once the student has answered (or checked "complete" for) every question: those for the whole program, and those for the classes they have applied to or enrolled in.
+
 Student Lunch Selection (StudentLunchSelection)
 -----------------------------------------------
 
@@ -215,8 +233,8 @@ Core Student Reg (StudentRegCore)
 
 This module should be enabled if students will be registering using the Web site. It aggregates information and links to other other student modules that are enabled on the main registration page at http://[hostname]/learn/[program]/[instance]/studentreg. Settings affecting this module are:
 
-* Student module control field "Progress mode": Set to 1 to show registration steps as checkboxes, 2 to show registration steps as a progress bar, or 0 to not show them at all. 
-* Student module control field 'Force show required modules': Check the box to show the student all required modules (e.g. profile editor, lunch/sibling information, etc.) before allowing them to proceed to the main registration page. If unchecked, the student can complete registration steps in any order but must finish all required steps before confirming their registration. 
+* Student module control field "Show checklist": Check the box to show the registration checklist (the registration steps, with a progress bar) on the main registration page and the registration step pages. Uncheck it to not show the checklist at all.
+* Student module control field 'Force show required modules': Check the box to show the student all required modules (e.g. profile editor, lunch/sibling information, etc.) before allowing them to proceed to the main registration page. If unchecked, the student can complete registration steps in any order but must finish all required steps before confirming their registration. Either way, students can't confirm until every required step has opened. So if Student Class Registration is required, students can't confirm before class registration opens, even if the class lottery has already given them classes. A required step they haven't done stops holding them once its time window ends but, except for the class lottery, not if you only close its deadline.
 * Student module control fields 'Confirm button text,' 'Cancel button text,' and 'View button text': You may enter text here to customize the labels shown on these buttons at the bottom of the main registration page. 
 * Student module control field 'Cancel button dereg': If you check this box, students will be removed from all classes they registered for when they click the 'Cancel registration' button. 
 * Student module control field 'Send confirmation': If checked, students will receive email when they click the 'Confirm registration' button. You need to create an email receipt as described here: [[Add a registration receipt]] 
@@ -230,18 +248,20 @@ This is a new mode of student registration which functions much like the lottery
 Admin Setup
 ~~~~~~~~~~~
 
-To set up Two-Phase Student Reg, the module should be enabled and sequenced after any modules that students should interact with before registering (ex. Medical form or Student Profile). You should not have this module in your program concurrently with LotteryStudentRegModule. The Two-Phase Student Reg module is currently set to be required, but is never marked as "completed" for students. This means that as long as the module is enabled, the Two Phase landing page (Fig. 1) will supersede the normal student reg landing page (the page with the checkboxes indicating steps completed).
+For the steps to set up a whole program with lotteries, see `With both lotteries`_.
+
+To set up Two-Phase Student Reg, the module should be enabled and sequenced after any modules that students should interact with before registering (ex. Medical form or Student Profile). You should not have this module in your program concurrently with LotteryStudentRegModule. The module is required, and while "Force show required modules" is on, the Two-Phase landing page (Fig. 1) supersedes the normal student reg landing page (the page with the registration checklist) from when the module opens until it closes; before it opens, students see a page saying when it opens. Students who have submitted their preferences stay on the landing page too, and can keep changing them until it closes. If the ``Student/Classes/Lottery`` deadline is closed on the deadlines page instead, the class lottery ends then, and students who didn't submit preferences can still confirm their registration.
+
+Set the module's open and close times on the module schedule to the class lottery's; they also set the ``Student/Classes/Lottery`` deadline. Closing that deadline on the deadlines page also ends the class lottery. Once the module closes, students land at the normal student reg landing page, so the module doesn't need to be disabled.
 
 .. figure:: images/fig1.png
    :width: 30 %
 
    Figure 1: Two-Phase Student Reg landing page
 
-Once the Two-Phase Student Reg portion of registration is complete for students, **the Two-Phase Student Reg module should be disabled**. This allows students to now land at the normal checkboxes landing page and make edits to their schedule.
-
 To control the number of priority slots listed in the rank classes interface, set the 'priority_limit' property of the Student Class Reg Module Info associated with the program. This can be edited through the admin panel by visiting /admin/modules/studentclassregmoduleinfo/ and selecting the Student Class Reg Module Info object associated with the program.
 
-*Future work: We'd like to change this to interact better with the checkboxpage, so steps that need to be revisited can be used during the Two-Phase stage of registration, and so that the module doesn't have the be disabled to land at the main student reg page.*
+*Future work: We'd like to let students revisit earlier steps during the Two-Phase stage of registration.*
 
 
 Student flow
@@ -249,7 +269,7 @@ Student flow
 
 While Two-Phase registration is enabled, students will see the following workflow:
 1. Interact with any module enabled before Two-Phase (Medical form, Student Profile, etc.)
-2. Land at the Two-Phase landing page (Fig. 1 above), which links directly to steps 1 and 2 of registration.
+2. Land at the Two-Phase landing page (Fig. 1 above), which links directly to steps 1 and 2 of registration. The registration checklist beside it lists the steps that open after the class lottery.
 3. Step 1 of registration: view the catalog, filter by catalog, and star interested classes (Fig. 2).
 *Note: Classes starred are saved as "Interested" in the back-end, and DO affect the outcome of the lottery.*
 
@@ -264,6 +284,8 @@ While Two-Phase registration is enabled, students will see the following workflo
    :width: 30 %
 
    Figure 3: Step 2 of registration -- rank classes for each timeslot
+
+5. Step 3 of registration: submit their preferences ("Submit my preferences"), which emails them a summary. They stay on the landing page, where they can keep changing their preferences, until the class lottery closes.
 
 
 Views provided
@@ -380,7 +402,7 @@ This module allows teachers to register and view classes.  They can upload files
 The class creation/editing form requires that you have set up time slots for the program (see ResourceModule) in order to establish the possible lengths of classes.  It can be customized using the following Tags:
 
 * teacherreg_difficulty_label - This controls the name of the 'Difficulty' field on the class creation/editing form.
-* teacherreg_difficulty_choices - This controls the choices of the 'Difficulty' field on the class creation/editing form.  This should be a JSON-formatted list of 2-element lists.  Example: '[[1, "Easy"], [2, "Medium"], [3, "Hard"], [4, "David Roe"]]'. The left items in the pair will appear in the course catalog and the right items will appear to teachers as they're choosing a difficulty for their class.
+* teacherreg_difficulty_choices - This controls the choices of the 'Difficulty' field on the class creation/editing form.  This should be a JSON-formatted list of [rating, description] pairs, each with a different rating.  Example: '[[1, "Easy"], [2, "Medium"], [3, "Hard"], [4, "David Roe"]]'. The ratings appear in the course catalog, with their descriptions, and the descriptions appear to teachers as they're choosing a difficulty for their class.  By default, the ratings are ``*`` to ``****``, described as "Should be understandable to everyone in the class.", "Should not be too difficult for most students.", "Will move quickly and will have many difficult parts." and "You should not expect to be able to understand most of this class."
 
 Teacher Training and Interview Signups (TeacherEventsModule)
 ------------------------------------------------------------
@@ -525,7 +547,7 @@ Instructions for using the scheduler:
 - When no class is selected, the pane in the upper right corner displays scheduling errors.
 - Hovering over a room cell or a class section gives you a tooltip with info about the classes.
 - The lower right pane is the directory. You can search using the search bar at the top and select how you want to search with the radio buttons. You can move to the filters tab of the directory and set bounds on different parameters such as capacity and length.
-- To set a comment on a class's scheduling, select it and click on "Set Comment" in the upper right pane. A dialog for entering a comment will appear.
+- To set a comment on a class's scheduling, select it and click on "Set Comment" in the upper right pane. A dialog for entering a comment (up to 256 characters) will appear.
 - To lock a class, follow the instructions to set a comment, and check the "Lock" box in the comment dialog. A red border will appear around it in the schedule or directory, and no one will be able to move it without unlocking it first. To unlock a class, select it and then click on "Edit Comment or Unlock". Any admin can lock or unlock any class.
 
 Keyboard shortcuts:
@@ -559,12 +581,17 @@ category, or any combination thereof.  It can be reached by clicking on "Search
 for Classes" under the complete module list on the program management main
 page.
 
+From the search results, the "Add Flag to All" button adds a flag to every
+class matching the search. It can also create an auto-flag rule, which adds
+the flag to any class that matches the search whenever that class is saved in
+the future. Either or both options can be chosen.
+
 Communications Panel for Admin (CommModule)
 -------------------------------------------
 
 This module allows you to use the website to send email to participants in your programs.  You first select the list of recipients and then enter the message title and text.  There are many options for selecting recipients, either a basic list (single criteria) and combination list (multiple criteria combined with Boolean logic).  Be aware that for technical reasons, combination lists often do not contain the set of users you are expecting (this will be addressed in a future release).  Please check that the number of recipients look reasonable before sending an email.  You can use the "recipient checklist" feature to see specific users.
 
-The text box for the body of the message includes a rich text editor that includes most common word-processing functions available in Microsoft Word or Google Docs, including font styles (bold, strikethrough, underline, and italics), indentation, lists, font families, headings, colors, alignment, tables, and symbols. The editor supports the pasting of rich text from various sources (including Microsoft Word), and images can be included from external sources or the filebrowser via URL (direct upload may be supported in a future release). The template tags are now located in a dropdown menu with the ``{{}}`` label. Admins can click the </> button to use a source code editor and write HTML code as before. All comm panel emails are now HTML, so including ``<html>`` tags are no longer necessary. We will address the spam filter implications of this in a future release.
+The text box for the body of the message includes a rich text editor that includes most common word-processing functions available in Microsoft Word or Google Docs, including font styles (bold, strikethrough, underline, and italics), indentation, lists, font families, headings, colors, alignment, tables, and symbols. The editor supports the pasting of rich text from various sources (including Microsoft Word), and images can be uploaded with the image button in the toolbar or included from external sources via URL. Images pasted directly into the editor are uploaded automatically. The template tags are now located in a dropdown menu with the ``{{}}`` label. Admins can click the </> button to use a source code editor and write HTML code as before. All comm panel emails are now HTML, so including ``<html>`` tags are no longer necessary. We will address the spam filter implications of this in a future release.
 
 Cybersource Credit Card Module
 ------------------------------
@@ -726,9 +753,19 @@ minutes.
 
 This module is used to manage the Student Registration Phase Zero module.  It
 provides an admin interface to track student lottery registration and run the
-lottery. When the lottery is run, the winners will be given open-ended
-``OverridePhaseZero`` and ``Student/All`` permissions, which will enable them
-to reach the other student registration phases.
+lottery. When the lottery is run, the winners are given open-ended
+``OverridePhaseZero`` and ``Student/MainPage`` permissions, which let them past
+the student lottery and onto the registration main page; the later steps
+follow their own deadlines (or module schedule). If "Also open all student
+registration deadlines for lottery winners" is checked, they are also given an
+open-ended ``Student/All``, which opens every step at any time, such as class
+registration while the class lottery is still open.
+
+Without ``Student/All``, winners reach the two-phase class lottery while its own
+deadline (``Student/Classes/Lottery``) is open for students, so open it (or set
+the module's window on the module management page) rather than relying on
+``Student/All``. It can be open for all students: those the lottery didn't
+select stay on the lottery page.
 
 Lottery Frontend
 --------------------------------------
@@ -739,6 +776,12 @@ enable this module, go to "Run the Lottery Assignment Thing" in the list of
 modules.  Click the "Generate Student Schedules" button to run the lottery,
 examine the statistics, and then click "Save Schedules to Website".  This
 clobbers any existing student registrations, so use with care.
+
+If the program has run a student lottery (phase zero), only the students it
+selected take part in the class lottery: the preferences of students who
+weren't selected, or didn't enter, are left out. Schedules generated before
+the student lottery was run can't be saved if they give classes to students it
+didn't select; generate them again.
 
 Onsite modules
 ==============
@@ -756,7 +799,7 @@ Show open classes at registration (OnSiteClassList)
 
 This module creates a view which shows a scrolling list, suitable for projection on a large screen at your program.  The list shows non-full classes sorted by time slot, with an emphasis on those beginning in the next hour.  Classes that fill up while the list is scrolling are crossed out until the list next reloads.  Students can also view this list if they have a computer or mobile device with Internet access.
 
-This module is very useful because it includes the class changes grid (classchange_grid), which is now the preferred way to handle students' class change requests during a program.  The class change grid is a compact display of all classes with color codes indicating how much (predicted and actual) space there is in each.  You can find a student to highlight their selections, and check boxes to change them.  Performance may be an issue with slow laptops/browsers and large programs.
+This module is very useful because it includes the class changes grid (classchange_grid), which is now the preferred way to handle students' class change requests during a program.  The class change grid is a compact display of all classes with color codes indicating how much (predicted and actual) space there is in each.  You can find a student to highlight their selections, and check boxes to change them.  The grid automatically refreshes its data every 30 seconds by default; this can be changed with the ``onsite_classchange_grid_refresh`` Tag (in seconds, minimum 10).  Performance may be an issue with slow laptops/browsers and large programs.
 
 Onsite Scheduling for students (OnsiteClassSchedule)
 ----------------------------------------------------
@@ -804,3 +847,87 @@ On-Site User Check-Out (OnSiteCheckoutModule)
 ---------------------------------------------
 
 This module can be used to keep track of students that have checked *out* of a program (as opposed to check in). The module allows an onsite user to select a student with a search bar, then choose which classes, if any, the student will be unenrolled from when they are checked out. There is also an option to check out all students that have checked in (with multiple confirmation checks), in the case that you want to record program attendance separately for each day/weekend/etc.
+
+Setting up student registration
+===============================
+
+By default, students sign up for classes first come, first served. A program can also use one or both of these lotteries before that:
+
+* The **student lottery** ("phase zero") decides which students can join the program.
+* The **class lottery** (two-phase registration) assigns students to classes based on their preferences.
+
+Without a lottery
+-----------------
+
+1. When you create the program, enter the dates student registration opens and closes. This opens the ``Student/All`` deadline, which covers every step, between those dates. It also sets the Active Window of some of the modules, including Student Class Registration, to the same dates.
+2. On the module management page (/manage/[program]/[instance]/modules), check the order of the student modules and which are required. Students complete the required ones, in order, before they reach the registration main page.
+3. To limit the number of students, set "Program size max" on the settings page (/manage/[program]/[instance]/settings), or the ``program_size_by_grade`` tag for a separate limit for each grade or range of grades. The tag overrides the setting. Once the limit is reached, other students see "Program Full".
+
+To change the dates later, change both ``Student/All`` on the deadlines page (/manage/[program]/[instance]/deadlines) and the modules' Active Windows.
+
+To open some steps before others, such as profiles before class registration:
+
+1. Set each module's Active Window.
+2. Close ``Student/All`` for students, or they can sign up for classes before the window opens by going straight to a page's address.
+3. Make sure that ``Student/MainPage`` is open for students, or they can't open the registration main page. New programs open it when student registration opens, and never close it.
+4. Give every other step its own open deadline, as in step 6 of `With both lotteries`_.
+
+With both lotteries
+-------------------
+
+To use only one of the lotteries, see `With only one lottery`_ first. For more about each module, see `Student Registration Phase Zero`_, `"Phase Zero" Management`_, `Two-phase Student Registration (StudentRegTwoPhase)`_ and `Lottery Frontend`_.
+
+For a new program, check both lottery questions on the new program form (/manage/newprogram) and enter the dates it asks for. That does steps 1 and 4 to 6 below for you, so you only need steps 2, 3 and 7. It doesn't open ``Student/Webapp`` (the student onsite webapp) or ``Student/Removal`` (removing classes after registration closes), so open those on the deadlines page if you need them.
+
+To add the lotteries to an existing program, follow all of the steps:
+
+1. On the module management page, click "+ Add Module" and check the questions about lottery registration to the *program* (the student lottery) and lottery admission for *classes* (the class lottery). Each one adds both the students' module and the admins' module.
+2. Check the order of the student modules: any steps students should finish before the lotteries (the profile is always first), then Program Lottery Registration, Two-Phase Student Registration, the steps that only selected students should take, and Student Class Registration.
+3. Check that both lotteries are required, and that "Force show required modules" is checked under "Student Registration Settings" on the settings page. These are the defaults. Without them, the lotteries don't hold students, and students who weren't selected can open the later steps.
+4. Set the Active Window of each of these modules, without overlaps. Leave time after each lottery closes to run it. Saving a window also sets the matching deadline for all students:
+
+   * Program Lottery Registration: when students can enter the student lottery (``Student/PhaseZero``).
+   * Two-Phase Student Registration: when selected students can choose their class preferences (``Student/Classes/Lottery``).
+   * Student Class Registration: when students can sign up for classes first come, first served (``Student/Classes``).
+
+5. On the deadlines page, close ``Student/All`` for students. Programs created without a lottery have it open for all of student registration. Closing it doesn't close registration: each step then follows its own deadline, and steps other than the lotteries and class registration can stay open throughout. If you leave it open, students can still enter the student lottery after it closes (until you run it), and selected students can open the class lottery and class registration pages outside their windows by going straight to their addresses.
+6. Make sure that every other step has its own open deadline, now that ``Student/All`` is closed. A required step without one stops students at a "Registration Closed" page. For the modules listed under `Permission Types per Module Handler <module_schedule.rst#permission-types-per-module-handler>`_, set the module's Active Window. Open the others on the deadlines page, such as ``Student/Finaid``, ``Student/FormstackMedliab`` and ``Student/Payment``.
+7. On the tags page (/manage/[program]/[instance]/tags/learn), set ``program_size_by_grade`` to the number of places for each grade or range of grades, such as ``{"7-8": 100, "9-12": 300}``. Include every grade in the program exactly once: the student lottery won't run if a student in a missing or repeated grade has entered. You can also change ``student_lottery_group_max``, the largest group of students that can enter together (4 by default; 1 turns groups off).
+
+Running the lotteries
+---------------------
+
+1. After the student lottery closes, go to "Manage Program Lottery" (/manage/[program]/[instance]/phasezero) and run it. Leave "Also open all student registration deadlines for lottery winners" unchecked, since it gives the winners ``Student/All``. If you need to undo the lottery, do it before the class lottery opens: class preferences that students have already saved are kept.
+2. When the class lottery opens, the selected students reach it without any more changes. Students who weren't selected, or didn't enter, stay at the student lottery.
+3. After the class lottery closes, and before class registration opens, go to "Run the Lottery Assignment Thing" (/manage/[program]/[instance]/lottery). Click "Generate Student Schedules", check the statistics, then save the schedules. Saving replaces students' existing enrollments, so don't do it once first-come, first-served registration has started. As soon as they are saved, students see the classes they got, and when class registration opens, on the registration main page.
+4. When class registration opens, the selected students can change their schedules. Leave both lottery modules enabled: the student lottery still holds the students who weren't selected.
+
+After class registration closes, the registration main page still shows students their classes while ``Student/MainPage`` is open for them. To let them drop classes there too, open ``Student/Removal``.
+
+``program_size_by_grade`` also caps registration itself. Once that many students in a grade range have starred, ranked or signed up for classes, other students in the range see "Program Full", even if they won the student lottery.
+
+Letting in students who didn't win
+----------------------------------
+
+To let in a student without the student lottery, use "Create new permissions" on the deadlines page to give them:
+
+* ``OverridePhaseZero``, which counts them as selected. They can then use the later steps while those steps' deadlines are open, including the class lottery.
+* ``Student/MainPage``, which winners get automatically. Without it (or ``Student/All``), they can't open the registration main page once the class lottery closes (or at all, if there isn't one). They don't need it if that deadline is open for all students, as it is in new programs.
+
+They count towards ``program_size_by_grade``, so raise it to make room for them. Otherwise they could take a winner's place. Undoing the student lottery doesn't remove permissions given this way.
+
+With only one lottery
+---------------------
+
+Follow the steps for both lotteries, with these differences.
+
+**Class lottery only:**
+
+* Don't add the student lottery's modules, and skip the steps about them. Every student in the program's grade range can then take part in the class lottery, and in first-come, first-served registration after it.
+* After closing ``Student/All``, make sure that ``Student/MainPage`` is open for students. Otherwise they can't open the registration main page once the class lottery closes, since there are no student lottery winners to get it automatically.
+* ``program_size_by_grade`` is optional. If you set it, it still limits how many students can register.
+
+**Student lottery only:**
+
+* Don't add the class lottery's modules, and skip the steps about them.
+* Open Student Class Registration after you have run the student lottery. The winners can then sign up for classes first come, first served.

@@ -37,6 +37,22 @@ from esp.accounting.controllers import ProgramAccountingController
 from esp.middleware import ESPError
 from django.contrib.auth.models import Group
 
+# The stages of student registration when there are lotteries: the deadline and
+# the names of the new program form's fields for when it opens and closes
+LOTTERY_STAGES = (
+    ('Student/PhaseZero', 'student_lottery_start', 'student_lottery_end'),
+    ('Student/Classes/Lottery', 'class_lottery_start', 'class_lottery_end'),
+    ('Student/Classes', 'class_reg_start', 'student_reg_end'),
+)
+
+# The other student deadlines to open for all of registration when there are lotteries.
+# Not Student/Catalog (which would close the catalog afterwards), or Student/Removal
+# and Student/Webapp (which are for after registration and during the program).
+UNSTAGED_STUDENT_PERMS = (
+    'Student/Acknowledgement', 'Student/FormstackMedliab', 'Student/Applications', 'Student/Classes/Lunch',
+    'Student/Confirm', 'Student/Cancel', 'Student/Finaid', 'Student/ExtraCosts', 'Student/Payment',
+)
+
 #   Changed this function to accept a dictionary so that it can be called directly
 #   from code in addition to being used in the program creation form.  -Michael P 8/18/2009
 def prepare_program(program, data):
@@ -47,7 +63,15 @@ def prepare_program(program, data):
     perms = []
     modules = []
 
-    perms += [('Student/All', None, data.get('student_reg_start'), data.get('student_reg_end'))] #it is recursive
+    if data.get('class_reg_start'):
+        # Student/All would open every stage of registration at once (it is recursive), so with
+        # lottery dates each stage gets its own dates and each other step gets the whole period
+        perms += [(perm_type, None, data.get(start), data.get(end)) for perm_type, start, end in LOTTERY_STAGES if data.get(start)]
+        perms += [(perm_type, None, data.get('student_reg_start'), data.get('student_reg_end')) for perm_type in UNSTAGED_STUDENT_PERMS]
+    else:
+        perms += [('Student/All', None, data.get('student_reg_start'), data.get('student_reg_end'))] #it is recursive
+    # Stays open so that students can see their schedules after registration closes
+    perms += [('Student/MainPage', None, data.get('student_reg_start'), None)]
     perms += [('Student/Profile', None, data.get('student_reg_start'), None)]
     perms += [('Teacher/All', None, data.get('teacher_reg_start'), data.get('teacher_reg_end'))]
     perms += [('Teacher/Classes/View', None, data.get('teacher_reg_start'), None)]
@@ -97,8 +121,8 @@ def prepare_program(program, data):
 
     return perms, modules
 
-def commit_program(prog, perms, cost=0, sibling_discount=None):
-    #   This function implements the changes suggested by prepare_program.
+def create_deadlines(prog, perms):
+    """Save the (type, user, start, end) permissions that prepare_program returns."""
 
     def gen_perm(tup):
         new_perm=Permission(permission_type=tup[0], program=prog)
@@ -124,6 +148,11 @@ def commit_program(prog, perms, cost=0, sibling_discount=None):
 
     for perm_tup in perms:
         gen_perm(perm_tup)
+
+def commit_program(prog, perms, cost=0, sibling_discount=None):
+    #   This function implements the changes suggested by prepare_program.
+
+    create_deadlines(prog, perms)
 
     # Grant onsite permission (for all times) if an onsite user is available
     if ESPUser.onsite_user():

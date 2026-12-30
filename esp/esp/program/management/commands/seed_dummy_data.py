@@ -17,6 +17,7 @@ Covers:
   resources: ResourceType, Resource, ResourceAssignment
   qsd: NavBarCategory, NavBarEntry, QuasiStaticData
   survey: QuestionType, Survey, Question, SurveyResponse, Answer
+  accounting: Account, LineItemType
   tags: Tag
 """
 
@@ -28,6 +29,7 @@ from django.contrib.sites.models import Site
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
+from django.utils.text import slugify
 from faker import Faker
 import phonenumbers
 import random
@@ -46,7 +48,9 @@ from esp.program.modules.program_settings import (
 from esp.program.modules.base import ProgramModuleObj
 from esp.cal.models import Event, EventType
 from esp.resources.models import Resource, ResourceType, ResourceAssignment
-from esp.accounting.controllers import GlobalAccountingController
+from esp.accounting.controllers import GlobalAccountingController, ProgramAccountingController
+from esp.accounting.models import Account
+from esp.program.setup import prepare_program, create_deadlines
 from esp.users.models import (
     ESPUser, StudentInfo, TeacherInfo, GuardianInfo,
     ContactInfo, UserAvailability, K12School, Record, RecordType,
@@ -74,6 +78,13 @@ SEED_QUESTION_TYPES = {
 }
 # Template-less types created by earlier versions of this command.
 LEGACY_QUESTION_TYPE_NAMES = ['yes/no', 'rating', 'open response', 'multiple choice']
+# Regular class categories; the open class category is left out of these.
+SEED_CATEGORIES = [
+    ('M', 'Mathematics', 1), ('S', 'Science', 2),
+    ('H', 'Humanities', 3), ('A', 'Arts', 4),
+    ('C', 'Computer Science', 5), ('E', 'Engineering', 6),
+    ('X', 'Miscellaneous', 7),
+]
 
 
 class Command(BaseCommand):
@@ -118,7 +129,7 @@ class Command(BaseCommand):
                 teachers, sections = self._create_teachers(program, timeslots, classrooms)
                 self._backfill_section_durations(program)
                 students = self._create_students(program, sections, school)
-                self._create_volunteers(program, timeslots)
+                self._create_volunteers(program)
                 self._create_survey(program, teachers)
                 self._create_tags(program)
                 self._create_qsd(program, admin)
@@ -166,7 +177,10 @@ class Command(BaseCommand):
         resources = Resource.objects.filter(event__in=events)
         ResourceAssignment.objects.filter(resource__in=resources).delete()
         resources.delete()
-        events.delete()
+        # One at a time: Event compares by start time, so a bulk delete keeps
+        # only one of the events that start together
+        for event in events:
+            event.delete()
 
         surveys = Survey.objects.filter(program__in=programs)
         responses = SurveyResponse.objects.filter(survey__in=surveys)
@@ -221,25 +235,24 @@ class Command(BaseCommand):
     # ── lookup / reference data ───────────────────────────────────────────────
 
     def _seed_lookup_data(self):
-        for desc in ['Class Time Block', 'Open Block', 'Lunch', 'Setup', 'Teardown']:
+        for desc in ['Class Time Block', 'Open Block', 'Lunch', 'Setup', 'Teardown', 'Volunteer']:
             EventType.objects.get_or_create(description=desc)
 
-        for name, desc in [
-            ('Classroom',    'A standard classroom'),
-            ('Projector',    'LCD projector'),
-            ('Whiteboard',   'Whiteboard in room'),
-            ('Computer Lab', 'Room with computers'),
+        # Choices are pipe-delimited, like the ones esp.resources installs
+        for name, desc, choices in [
+            ('Classroom',    'A standard classroom', 'Lecture|Discussion|Outdoor|Lab|Open space'),
+            ('Projector',    'LCD projector',        'Yes'),
+            ('Whiteboard',   'Whiteboard in room',   'Yes'),
+            ('Computer Lab', 'Room with computers',  'Yes'),
         ]:
             ResourceType.objects.get_or_create(name=name, defaults=dict(
                 description=desc, consumable=False, priority_default=0,
-                only_one=False, attributes_dumped='[]', autocreated=False, hidden=False))
+                only_one=False, attributes_dumped=choices, autocreated=False, hidden=False))
+            # Earlier seeds stored '[]', which the class form offered as a choice
+            ResourceType.objects.filter(name=name, attributes_dumped='[]').update(
+                attributes_dumped=choices)
 
-        for symbol, category, seq in [
-            ('M', 'Mathematics', 1), ('S', 'Science', 2),
-            ('H', 'Humanities', 3), ('A', 'Arts', 4),
-            ('C', 'Computer Science', 5), ('E', 'Engineering', 6),
-            ('X', 'Miscellaneous', 7),
-        ]:
+        for symbol, category, seq in SEED_CATEGORIES:
             ClassCategories.objects.get_or_create(symbol=symbol,
                 defaults=dict(category=category, seq=seq))
 
@@ -398,7 +411,7 @@ class Command(BaseCommand):
             modules_qs = ProgramModule.objects.filter(choosable=1)
 
             if created:
-                program.class_categories.set(ClassCategories.objects.all())
+                program.class_categories.set(self._seed_categories())
                 program.program_modules.set(modules_qs)
 
                 # Seed ProgramModuleObj instances so the program has active modules
@@ -413,22 +426,29 @@ class Command(BaseCommand):
                         )
                     )
 
-                StudentClassRegModuleInfo.objects.get_or_create(
+                # Setting program_modules has already created these with model
+                # defaults (maybe_create_module_ext), so update them in place.
+                StudentClassRegModuleInfo.objects.update_or_create(
                     program=program, defaults=dict(
                         enforce_max=True, use_priority=False,
                         priority_limit=3, visible_enrollments=True,
                         visible_meeting_times=True,
                         register_from_catalog=False,
-                        force_show_required_modules=False,
+                        force_show_required_modules=True,
                     ))
-                ClassRegModuleInfo.objects.get_or_create(
+                ClassRegModuleInfo.objects.update_or_create(
                     program=program, defaults=dict(
                         allow_coteach=True, set_prereqs=True,
                         class_max_duration=120, class_min_cap=5,
                         class_max_size=40, class_size_step=5,
                         num_teacher_questions=1, allowed_sections='1,2',
                         session_counts='1',
+                        open_class_registration=True,
                     ))
+                # Create the open class category now, before concurrent
+                # requests can each create one (Program.open_class_category).
+                # A fresh instance, since this one holds the old settings row.
+                Program.objects.get(pk=program.pk).open_class_category
 
             # Backfill ProgramModuleObj rows unconditionally so re-runs fix missing rows
             for pm in modules_qs:
@@ -442,8 +462,42 @@ class Command(BaseCommand):
                     )
                 )
 
+            self._create_deadlines(program, modules_qs)
+            self._create_accounting(program)
             programs.append(program)
         return programs
+
+    def _seed_categories(self):
+        return ClassCategories.objects.filter(symbol__in=[c[0] for c in SEED_CATEGORIES])
+
+    def _create_deadlines(self, program, modules_qs):
+        """Open the deadlines the program creation form would set, for a year from now."""
+        # Skip programs that already have role-wide deadlines, so re-runs don't duplicate them
+        if ESPPermission.deadlines().filter(program=program, user__isnull=True).exists():
+            return
+        start = timezone.now()
+        end = start + timedelta(days=365)
+        perms, _ = prepare_program(program, dict(
+            student_reg_start=start, student_reg_end=end,
+            teacher_reg_start=start, teacher_reg_end=end,
+            program_modules=list(modules_qs)))
+        create_deadlines(program, perms)
+
+    def _create_accounting(self, program):
+        """Set up the accounts and admission line item the program creation form would."""
+        pac = ProgramAccountingController(program)
+        # Like setup_accounts(), but account names are unique site-wide and another
+        # program may share this one's name; also keeps an edited account on re-runs
+        if pac.default_program_account() is None:
+            base = name = slugify(program.name)
+            suffix = 0
+            while Account.objects.filter(name=name).exists():
+                suffix += 1
+                name = '%s-%d-%d' % (base, program.id, suffix)
+            Account.objects.create(name=name, description='Main account', program=program)
+        # Skip programs that already have one, so re-runs don't undo a changed cost
+        if pac.default_admission_lineitemtype() is None:
+            pac.setup_lineitemtypes(0)
 
     # ── timeslots ─────────────────────────────────────────────────────────────
 
@@ -480,7 +534,7 @@ class Command(BaseCommand):
 
     def _create_teachers(self, program, timeslots, classrooms):
         tgroup = Group.objects.get(name='Teacher')
-        cats = list(ClassCategories.objects.all())
+        cats = list(self._seed_categories())
         teachers, sections = [], []
 
         for i in range(1, 6):
@@ -621,7 +675,7 @@ class Command(BaseCommand):
 
     # ── volunteers ────────────────────────────────────────────────────────────
 
-    def _create_volunteers(self, program, timeslots):
+    def _create_volunteers(self, program):
         volunteers = []
         for i in range(1, 4):
             username = f'volunteer{i}'
@@ -638,7 +692,24 @@ class Command(BaseCommand):
             self._make_reg_profile(user, program, contact_user=contact)
             volunteers.append(user)
 
-        for slot in timeslots:
+        # Earlier seeds asked for volunteers in class timeslots, which the
+        # sign-up grid leaves out when it groups shifts
+        VolunteerRequest.objects.filter(
+            program=program, timeslot__event_type__description='Class Time Block').delete()
+
+        # Shifts are 'Volunteer' events, as the shift form on /manage/.../volunteering
+        # makes them. Their start times differ from the class timeslots', since
+        # Event compares by start time.
+        et = EventType.objects.get(description='Volunteer')
+        for i, (start, minutes, desc) in enumerate([((8, 0), 60, 'Check-in'),
+                                                    ((9, 30), 150, 'Hallway help'),
+                                                    ((12, 30), 60, 'Lunch'),
+                                                    ((14, 0), 60, 'Clean-up')], 1):
+            start = datetime(2026, 3, 21, *start)
+            slot, _ = Event.objects.get_or_create(
+                program=program, event_type=et, name=f'Volunteer shift {i}',
+                defaults=dict(start=start, end=start + timedelta(minutes=minutes),
+                              short_description=desc, description=desc))
             req, _ = VolunteerRequest.objects.get_or_create(
                 program=program, timeslot=slot, defaults=dict(num_volunteers=2))
             for vol in random.sample(volunteers, random.randint(1, 2)):
@@ -648,35 +719,37 @@ class Command(BaseCommand):
     # ── survey ────────────────────────────────────────────────────────────────
 
     def _create_survey(self, program, teachers):
-        survey, survey_created = Survey.objects.get_or_create(
-            name=f'Dev Survey - {program.name}', program=program,
-            defaults=dict(category='learn'))
-
+        """A student survey and a teacher survey, with the same two questions."""
         rt = QuestionType.objects.get(name='Numeric Rating')
         ot = QuestionType.objects.get(name='Long Answer')
 
-        # Question has: survey, name, question_type (FK), seq, per_class
-        # There is no 'question' text field — the name IS the question label.
-        # _param_values fill the question type's _param_names, in order.
-        # update_or_create repairs questions seeded with the legacy types.
-        q1, _ = Question.objects.update_or_create(survey=survey, name='Overall rating',
-            defaults=dict(seq=1, question_type=rt, _param_values='5|Poor|Okay|Excellent'))
-        q2, _ = Question.objects.update_or_create(survey=survey, name='Feedback',
-            defaults=dict(seq=2, question_type=ot, _param_values='4'))
+        for name, category in [(f'Dev Survey - {program.name}', 'learn'),
+                               (f'Dev Teacher Survey - {program.name}', 'teach')]:
+            survey, survey_created = Survey.objects.get_or_create(
+                name=name, program=program, defaults=dict(category=category))
 
-        # SurveyResponse has no user field; only create responses when the
-        # survey itself is new to keep the seeder idempotent.
-        # Answer stores text via the 'answer' property (drives value/value_type).
-        if survey_created:
-            for _ in teachers[:3]:
-                resp = SurveyResponse.objects.create(
-                    survey=survey, time_filled=timezone.now())
-                ans1 = Answer(question=q1, survey_response=resp)
-                ans1.answer = str(random.randint(3, 5))
-                ans1.save()
-                ans2 = Answer(question=q2, survey_response=resp)
-                ans2.answer = self.fake.sentence()
-                ans2.save()
+            # Question has: survey, name, question_type (FK), seq, per_class
+            # There is no 'question' text field — the name IS the question label.
+            # _param_values fill the question type's _param_names, in order.
+            # update_or_create repairs questions seeded with the legacy types.
+            q1, _ = Question.objects.update_or_create(survey=survey, name='Overall rating',
+                defaults=dict(seq=1, question_type=rt, _param_values='5|Poor|Okay|Excellent'))
+            q2, _ = Question.objects.update_or_create(survey=survey, name='Feedback',
+                defaults=dict(seq=2, question_type=ot, _param_values='4'))
+
+            # SurveyResponse has no user field; only create responses when the
+            # survey itself is new to keep the seeder idempotent.
+            # Answer stores text via the 'answer' property (drives value/value_type).
+            if survey_created:
+                for _ in teachers[:3]:
+                    resp = SurveyResponse.objects.create(
+                        survey=survey, time_filled=timezone.now())
+                    ans1 = Answer(question=q1, survey_response=resp)
+                    ans1.answer = str(random.randint(3, 5))
+                    ans1.save()
+                    ans2 = Answer(question=q2, survey_response=resp)
+                    ans2.answer = self.fake.sentence()
+                    ans2.save()
 
     def _remove_legacy_question_types(self):
         # Only unreferenced rows, so no one's questions are cascade-deleted.

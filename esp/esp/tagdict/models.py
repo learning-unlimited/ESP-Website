@@ -1,4 +1,3 @@
-import json
 import logging
 logger = logging.getLogger(__name__)
 
@@ -8,7 +7,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.contrib.contenttypes.fields import GenericForeignKey
 from argcache import cache_function
 
-from esp.tagdict import all_global_tags, all_program_tags
+from esp.tagdict import (all_global_tags, all_program_tags,
+                         DEFAULT_DIFFICULTY_CHOICES, parse_difficulty_choices)
 
 # aseering 3/23/2010
 # This model is based on the sample "TaggedItem" model from the Django
@@ -308,7 +308,7 @@ class Tag(models.Model):
         """
         Return the human-readable description for a difficulty key from the
         teacherreg_difficulty_choices tag (e.g. "**" -> "Introductory").
-        Returns None if the tag is not set, invalid, or the key is not found.
+        Returns None if the key is not found.
         """
         if not difficulty_key:
             return None
@@ -316,18 +316,24 @@ class Tag(models.Model):
         return difficulty_map.get(str(difficulty_key))
 
     @classmethod
-    def getDifficultyMap(cls):
+    def getDifficultyChoices(cls):
         """
-        Parse the teacherreg_difficulty_choices tag once and return a
-        {key_string: description} dict for O(1) lookups.
-        Returns an empty dict if the tag is not set or invalid.
+        Return the class difficulty choices from the
+        teacherreg_difficulty_choices tag as (rating, description) pairs,
+        with the ratings as strings.  Falls back to the default choices if
+        the tag holds a value that isn't a valid list of choices.
         """
         tag_val = cls.getTag('teacherreg_difficulty_choices')
-        if not tag_val or not tag_val.strip():
-            return {}
         try:
-            choices = json.loads(tag_val)
-            return {str(pair[0]): pair[1]
-                    for pair in choices if len(pair) >= 2}
-        except (ValueError, TypeError):
-            return {}
+            return parse_difficulty_choices(tag_val)
+        except ValueError:
+            logger.warning('Ignoring the invalid teacherreg_difficulty_choices tag %r', tag_val)
+            return [tuple(choice) for choice in DEFAULT_DIFFICULTY_CHOICES]
+
+    @classmethod
+    def getDifficultyMap(cls):
+        """
+        Return the difficulty choices as a {rating: description} dict for
+        O(1) lookups.
+        """
+        return dict(cls.getDifficultyChoices())

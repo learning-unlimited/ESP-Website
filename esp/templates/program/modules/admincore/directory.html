@@ -143,13 +143,6 @@
 
         <!-- Smart Warning Banner -->
         <div id="smart-warning-banner" class="warning-banner alert alert-success">
-            {% if messages %}
-            <ul class="messages text-danger" style="list-style: none; padding: 0; margin-bottom: 10px; font-weight: bold;">
-                {% for message in messages %}
-                <li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message }}</li>
-                {% endfor %}
-            </ul>
-            {% endif %}
             <h2 id="banner-title"><i class="bi bi-check-circle-fill"></i> ALL SYSTEMS GO</h2>
             <div id="banner-msg" class="banner-msg">Your program is fully configured and ready!</div>
         </div>

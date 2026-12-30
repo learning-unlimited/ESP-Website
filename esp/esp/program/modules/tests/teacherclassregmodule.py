@@ -658,6 +658,65 @@ class TeacherClassRegTest(ProgramFrameworkTest):
         self.assertContains(response, 'do not have privileges to edit')
         self.assertNotContains(response, self.cls.title)
 
+    @transaction.atomic
+    def test_cancelrequest_own_class_succeeds(self):
+        """A teacher can request cancellation for their own class in the program."""
+        from django.core import mail
+
+        mail.outbox.clear()
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        url = '%scancelrequest' % self.program.get_teach_url()
+        response = self.client.post(url, {'cls': self.cls.id, 'reason': 'Schedule conflict'})
+        self.assertEqual(response.status_code, 302)
+        self.assertGreaterEqual(len(mail.outbox), 2)
+
+    @transaction.atomic
+    def test_cancelrequest_rejects_other_teacher_class(self):
+        """An unrelated teacher cannot request cancellation for another teacher's class (#6364)."""
+        from django.core import mail
+
+        mail.outbox.clear()
+        victim_cls = random.choice(self.other_teacher1.getTaughtClasses(self.program))
+        self.assertFalse(self.teacher.canEdit(victim_cls))
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+
+        url = '%scancelrequest' % self.program.get_teach_url()
+        response = self.client.post(url, {'cls': victim_cls.id, 'reason': 'Unauthorized'})
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'program/modules/teacherclassregmodule/cannoteditclass.html')
+        self.assertEqual(len(mail.outbox), 0)
+
+    @transaction.atomic
+    def test_cancelrequest_rejects_cross_program_class(self):
+        """cancelrequest scopes the class lookup to the URL's program (#6364)."""
+        from django.core import mail
+
+        mail.outbox.clear()
+        other_prog = make_program(program_type='OtherTeachProg', instance_name='2026_Fall')
+        other_cls = make_class(other_prog, self.teacher)
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+
+        url = '%scancelrequest' % self.program.get_teach_url()
+        response = self.client.post(url, {'cls': other_cls.id, 'reason': 'Cross-program'})
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'program/modules/teacherclassregmodule/cannoteditclass.html')
+        self.assertEqual(len(mail.outbox), 0)
+
+    @transaction.atomic
+    def test_cancelrequest_handles_missing_and_invalid_cls(self):
+        """Missing, non-numeric, or nonexistent cls values render cannoteditclass without a 500 (#6364)."""
+        from django.core import mail
+
+        self.assertTrue(self.client.login(username=self.teacher.username, password='password'))
+        url = '%scancelrequest' % self.program.get_teach_url()
+
+        for payload in [{'reason': 'Missing'}, {'cls': 'abc', 'reason': 'Invalid'}, {'cls': '999999999', 'reason': 'Nonexistent'}]:
+            mail.outbox.clear()
+            response = self.client.post(url, payload)
+            self.assertEqual(response.status_code, 200)
+            self.assertTemplateUsed(response, 'program/modules/teacherclassregmodule/cannoteditclass.html')
+            self.assertEqual(len(mail.outbox), 0)
+
 
 class TeacherScheduleDeadlineTest(ProgramFrameworkTest):
     """Tests for the Teacher/Classes/Schedule deadline."""

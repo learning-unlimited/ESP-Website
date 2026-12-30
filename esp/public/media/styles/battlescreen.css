@@ -269,7 +269,8 @@ color: #006600;
 }
 
 /* Bootstrap 5 has no submenus; reveal the nested student-list menus on hover,
-   and on keyboard focus via the parent button. */
+   and on keyboard focus via the parent button. :focus-visible leaves out focus
+   from a click, so a clicked parent doesn't hold its submenu open. */
 .dropdown-submenu {
     position: relative;
 }
@@ -282,7 +283,7 @@ color: #006600;
 }
 
 .dropdown-submenu:hover > .dropdown-menu,
-.dropdown-submenu:focus-within > .dropdown-menu {
+.dropdown-submenu:has(:focus-visible) > .dropdown-menu {
     display: block;
 }
 

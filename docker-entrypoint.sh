@@ -61,6 +61,10 @@ if [ -f "$BAKED_HASH_FILE" ]; then
     fi
 fi
 
+# Create the stock Bootstrap stylesheet if no theme is loaded and it is missing.
+echo ">>> Checking site stylesheet..."
+python /app/esp/manage.py ensure_theme_css || echo ">>> WARNING: could not create the site stylesheet; run manage.py recompile_theme"
+
 # Change to the esp directory before starting the server
 # This ensures manage.py resolves Django settings correctly
 cd /app/esp
