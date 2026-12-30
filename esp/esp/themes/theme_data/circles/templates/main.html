@@ -5,6 +5,7 @@
 {% block body %}
 
 <a href="#chicago_main" class="skip-nav">Skip to main content</a>
+{% include "elements/admin_toolbar.html" with beside_from="1280px" %}
 
 <div id="content">
 <div id="topleft"><a href="/"><img src="/media/images/theme/logo.png?v={{ current_logo_version }}" alt="{{ theme.titlebar_prefix }}" /></a></div>

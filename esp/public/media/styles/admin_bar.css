@@ -9,6 +9,30 @@
 	text-align: center;
 	font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
+/* A closed bar above the page; elements/admin_toolbar.html moves it beside the page where it fits */
+#adminbar.adminbar_page {
+	position: static;
+	width: auto;
+}
+.adminbar_page #adminbar_content {
+	display: none;
+	columns: 3 240px;
+	column-gap: 0;
+}
+.adminbar_page #adminbar_content > div {
+	break-inside: avoid;
+}
+/* Theme link colours can be unreadable on the toolbar's fixed grey */
+.adminbar_page #adminbar_content a {
+	color: #333333;
+}
+.adminbar_page > button.title {
+	display: block;
+	width: 100%;
+	border: 0;
+	background: none;
+	font-family: inherit;
+}
 #adminbar > .title {
 	color: black;
     font-size: 12pt;

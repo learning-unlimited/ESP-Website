@@ -6,6 +6,16 @@ ESP = (function () {
   var loaded = false;
   var queued_modules = [];
   var adminbar = document.getElementById('adminbar_content');
+  var toolbarButton = document.querySelector('[aria-controls="adminbar_content"]');
+
+  // Whether the toolbar is open can also depend on the window width
+  function updateExpanded() {
+    if (toolbarButton) {
+      toolbarButton.setAttribute('aria-expanded', getComputedStyle(adminbar).display != "none");
+    }
+  }
+  updateExpanded();
+  window.addEventListener('resize', updateExpanded);
 
   $j(document).ready(function () {
     loaded = true;
@@ -17,11 +27,12 @@ ESP = (function () {
   return {
     toggleDisplay: function (id) {
       var el = document.getElementById(id);
-      if (el.style.display == "none") {
+      if (getComputedStyle(el).display == "none") {
         el.style.display = "block";
       } else {
         el.style.display = "none";
       }
+      updateExpanded();
     },
     registerAdminModule: function (module) {
       if (loaded) {

@@ -52,7 +52,7 @@ See also the list of `Available Themes <available_themes.rst>`_.
   a foreground logo, circles and floaty both have a slot for a logo, and fruitsalad
   has a logo and an optional "bubbles" front page.)
   To change the logo or other theme-related image, navigate to the Filebrowser by
-  clicking on "Manage Media Files" in the admin toolbar on the left of the screen.
+  clicking on "Manage Media Files" in the admin toolbar.
   Click the "images" folder then the "theme" folder, and find the image that matches
   the current logo (or other image you want to customize).
   Most logos are named ``logo.png``.

@@ -18,7 +18,7 @@ from django.urls import reverse
 from esp.users.models import ESPUser
 from esp.tests.util import CacheFlushTestCase as TestCase
 from esp.tagdict.models import Tag
-from esp.themes.controllers import ThemeController
+from esp.themes.controllers import THEME_PATH, ThemeController
 from esp.themes import settings as themes_settings
 from io import open
 
@@ -80,6 +80,27 @@ class ThemesTest(TestCase):
         content = str(self.client.get('/').content, encoding='UTF-8')
         self.assertIn('id="adminbar"', content)
         self.assertIn('/media/scripts/admin_bar.js', content)
+
+    def test_themes_include_the_shared_admin_toolbar_once(self):
+        """These themes show the shared toolbar above the page, and no toolbar of their own."""
+        for theme in ('barebones', 'bigpicture', 'circles', 'floaty'):
+            with self.subTest(theme=theme):
+                sources = []
+                templates_dir = os.path.join(THEME_PATH, theme, 'templates')
+                for dirpath, _, filenames in os.walk(templates_dir):
+                    for filename in filenames:
+                        with open(os.path.join(dirpath, filename), encoding='utf-8') as template:
+                            sources.append(template.read())
+                source = '\n'.join(sources)
+                self.assertEqual(source.count('{% include "elements/admin_toolbar.html"'), 1)
+                self.assertNotIn('id="adminbar"', source)
+
+    def test_admin_toolbar_sits_beside_the_page_only_where_it_fits(self):
+        """The toolbar only moves beside the page from the width the theme gives, if any."""
+        beside = render_to_string('elements/admin_toolbar.html', {'theme': {}, 'beside_from': '1400px'})
+        self.assertIn('@media (min-width: 1400px)', beside)
+        above = render_to_string('elements/admin_toolbar.html', {'theme': {}})
+        self.assertNotIn('position: fixed', above)
 
     def test_admin_toolbar_escapes_program_names_for_javascript(self):
         """A trailing backslash or a quote in a program name can't break the toolbar's script."""
