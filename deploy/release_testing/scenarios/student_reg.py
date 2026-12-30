@@ -270,8 +270,7 @@ def phase_zero(run):
         run.check('The lottery statistics count both grade-10 students', row.inner_text().split()[:2] == ['10', '2'],
                   row.inner_text())
         run.shot('The lottery management page')
-        run.manual('Running the lottery (it needs grade caps and gives the winners new permissions): try it on a '
-                   'copy of a real program.')
+        run.note('The lottery_flow scenario runs this lottery and checks the winner and the loser.')
 
 
 def twophase_rows():
@@ -336,7 +335,7 @@ def class_lottery(run):
         run.shot('After "Send Me a Confirmation Email"')
 
 
-def lunch_form(run, slots, enforce):
+def lunch_form(run, slots, enforce, autocorrect=False, include_conditions=False):
     """Saves /manage/<prog>/lunch_constraints with these lunch timeslots, generating constraints."""
     run.login_as('admin')
     page = run.page
@@ -345,8 +344,8 @@ def lunch_form(run, slots, enforce):
         box.set_checked(int(box.get_attribute('value')) in [s.id for s in slots])
     page.locator('#id_generate_constraints').check()
     page.locator('#id_enforce').set_checked(enforce)
-    page.locator('#id_autocorrect').uncheck()
-    page.locator('#id_include_conditions').uncheck()
+    page.locator('#id_autocorrect').set_checked(autocorrect)
+    page.locator('#id_include_conditions').set_checked(include_conditions)
     submit(run, page.locator('form:has(#id_enforce) [type=submit]'))
 
 
@@ -417,8 +416,54 @@ def lunch(run):
         run.check('and so does adding H3', enrolled(student, h3))
         run.goto(f'{LEARN}/studentreg')
         run.shot('Not enforced: the schedule warns instead')
-        run.manual('Lunch constraints with "autocorrect" and "include conditions" ticked: check them on a program with '
-                   'morning and afternoon blocks around lunch.')
+
+
+@scenario('Student registration > Lunch constraints',
+          title='Lunch constraints with "include conditions" and "autocorrect" ticked')
+def lunch_autocorrect(run):
+    from esp.program.models import (BooleanExpression, BooleanToken, ClassCategories, ClassSection, ClassSubject,
+                                    ScheduleConstraint)
+    prog = program()
+    morning_class, noon_class, late_class = section('X2s1'), section('X1s1'), section('S9s1')
+    noon, late = noon_class.get_meeting_times()[0], late_class.get_meeting_times()[0]
+    added = new_rows_removed(ClassCategories, ClassSubject, ClassSection, BooleanExpression, BooleanToken,
+                             ScheduleConstraint)
+
+    def add_late_class():
+        run.goto(f'{LEARN}/fillslot/{late.id}')
+        submit(run, run.page.locator(f'form:has([name=section_id][value="{late_class.id}"]) [type=submit]').first)
+
+    with temp_student('relstudent', prog) as student, reg_rows(), added:
+        morning_class.preregister_student(student)
+        lunch_form(run, [noon], enforce=True, autocorrect=True, include_conditions=True)
+        constraint = ScheduleConstraint.objects.filter(program=prog).first()
+        run.check('The constraint is saved as enforced and autocorrecting',
+                  constraint and constraint.enforce and constraint.autocorrect)
+        run.shot(f'{noon.short_description} as lunch, with "enforce", "autocorrect" and "include conditions" ticked')
+        lunch_section = ClassSection.objects.get(parent_class__parent_program=prog, parent_class__category__is_lunch=True)
+
+        run.login_as(student.username)
+        run.goto(f'{LEARN}/studentreg')
+        run.check('With only a morning class, the student isn\'t told to choose a lunch period',
+                  run.page.get_by_text('choose a lunch period').count() == 0)
+        run.shot(f'{student.username} has only a morning class, so no lunch is needed')
+
+        add_late_class()
+        run.check('Adding an afternoon class works', enrolled(student, late_class))
+        run.check('and adds the lunch period too', enrolled(student, lunch_section))
+        run.check('The page says a lunch period was added',
+                  run.page.get_by_text('We updated your schedule').count() == 1, run.page.url)
+        run.shot('Classes before and after lunch: the lunch period was added automatically')
+
+        lunch_section.unpreregister_student(student)
+        late_class.unpreregister_student(student)
+        noon_class.preregister_student(student)
+        flush_cache()
+        add_late_class()
+        run.check('With a class in the only lunch period, adding the afternoon class is refused',
+                  not enrolled(student, late_class))
+        shown_once(run, 'no way to choose a lunch period')
+        run.shot('No lunch period is free, so the afternoon class is refused')
 
 
 # Fake keys in Stripe's format: they pass the module's setup check, but no charge can be made with them

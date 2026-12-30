@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import sys
 import threading
 from argparse import Namespace
@@ -208,6 +209,21 @@ def test_report_links_each_covered_line_to_its_run(tmp_path):
     line = page.split('id="L3"')[1].split('</div>')[0]
     assert 'Shown under <a href="#L2">' in line
     assert 'm.tidy (run then)' in page and 'Trace &lt;1&gt;' in page
+
+
+def test_report_counts_steps_by_hand_but_not_headings(tmp_path):
+    lines = scenarios.load_checklist()
+    heading = next(l for l, after in zip(lines, lines[1:]) if after['depth'] > l['depth'])
+    run = {'id': 'm.run', 'scenario': 'm.run', 'theme': None, 'title': 'A run', 'steps': [], 'checks': [],
+           'manual': ['Scan it <with> a phone'], 'notes': [], 'js_errors': [], 'error': None, 'seconds': 1,
+           'status': 'review', 'lines': [l['id'] for l in lines if l['id'] != heading['id']]}
+    write_report({'generated_at': '', 'base_url': '', 'results': [run]}, str(tmp_path / 'report.html'))
+    page = (tmp_path / 'report.html').read_text()
+    assert re.findall(r'data-filter="(\w+)"[^>]*><b>(\d+)</b>', page) == [
+        ('all', str(len(lines) - 1)), ('failed', '0'), ('review', str(len(lines) - 1)), ('manual', '1')]
+    assert f'id="{heading["id"]}"' in page and page.count('data-status="heading"') == 1
+    todo = page.split('Still to do by hand')[1].split('</ul>')[0]
+    assert 'Scan it &lt;with&gt; a phone' in todo and f'href="#{run["lines"][0]}"' in todo
 
 
 def test_plan_runs_a_scenario_after_the_themed_one_it_needs():

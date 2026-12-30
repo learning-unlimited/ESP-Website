@@ -189,7 +189,8 @@ lines: it sets up what the item needs (a new program, a timeslot to import...),
 goes through it in the browser as the right user, screenshots the key steps,
 and checks the database (for example, that an imported classroom exists). The
 report lists every checklist line with its screenshots and checks, and marks
-the lines no scenario covers yet as "by hand".
+as "By hand" the lines no scenario covers yet and the ones with a step that
+still needs a person. Lines that only group the ones under them aren't counted.
 
 Scenarios cover most of the checklist, from accounts and program setup through
 teacher and student registration (both lotteries included) to onsite pages,
@@ -301,14 +302,16 @@ Run each command from the top of the repository.
    approve, reject, cancel and delete a throwaway class taught by teacher1,
    which is deleted if it is still there; the contact form scenario sets the
    ``contact_form_enabled`` tag and moves the seeded contact page aside, then
-   puts both back.
+   puts both back. It also sends two messages with the form if the site has no
+   reCAPTCHA keys: the form then uses Google's test keys, which let scripts
+   through but need the browser and the site to reach google.com.
 
 4. Open ``/tmp/screens/report.html``. Each scenario is marked *Failed* (a
    check failed or the scenario stopped with an error, shown with its
    traceback) or *Review* (all checks passed; the screenshots still need a
    look). The screenshots, not the checks, are the test: the checks only catch
    what the scenario thought to look for. The report opens on an overview of
-   the failed lines and a map of the checklist; the list on the left shows one
+   the failed lines, the steps still to do by hand and a map of the checklist; the list on the left shows one
    checklist section at a time, the counts at the top filter lines by status,
    and the search box searches every section. Click a line to see its
    screenshots and checks (failed lines start open). A link such as

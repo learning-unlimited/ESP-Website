@@ -283,6 +283,20 @@ def morphing(run):
     run.check('The welcome box names the admin again', welcome_name(run).startswith('Admin'), welcome_name(run))
 
 
+def copy_and_paste(run, locator):
+    """Select an element's text, copy it with the keyboard and paste it into an empty box. Returns what was pasted."""
+    locator.select_text()
+    run.page.keyboard.press('Control+C')
+    page = run.context.new_page()
+    try:
+        page.set_content('<textarea></textarea>')
+        page.locator('textarea').click()
+        page.keyboard.press('Control+V')
+        return page.locator('textarea').input_value()
+    finally:
+        page.close()
+
+
 @scenario('User search/view',
           'When logged in as an administrator, the "user search" widget should be visible...',
           'Should be able to search for users by username, name, email address, user ID number...',
@@ -332,7 +346,13 @@ def user_search(run):
     run.check('Clicking a column heading sorts by it, and clicking again reverses the order',
               first in (sorted(first), sorted(first, reverse=True)) and second == first[::-1] and len(set(first)) > 1,
               f'{first} then {second}')
-    run.manual('Select and copy some of the user data and results; check it pastes as text.')
+    names = [r.strip() for r in table.locator('tbody tr td:nth-child(1)').all_inner_texts()]
+    pasted = copy_and_paste(run, table)
+    run.check('The results can be selected, copied and pasted as text', names and all(n in pasted for n in names),
+              pasted[:300])
+    run.goto(f'/manage/userview?username={student.username}&program={prog.id}')
+    pasted = copy_and_paste(run, run.page.locator('#content, #divmaintext').first)
+    run.check("So can a user page's details", student.email in pasted and student.username in pasted, pasted[:300])
 
     run.goto(f'/manage/userview?username={student.username}&program={prog.id}')
     submit(run, run.page.locator('#onsitelink'))
@@ -375,7 +395,7 @@ def unschedule(cls):
 
 
 @scenario('Ajax scheduling', 'Ajax scheduling > Class scheduling, moving, removing, and swapping',
-          'Ajax scheduling > Class filters', 'Ajax scheduling > Room filters', 'Ajax scheduling > Lunch constraint check',
+          'Ajax scheduling > Class filters', 'Ajax scheduling > Room filters',
           'Ajax scheduling > Scheduling checks', 'Ajax scheduling > Status messages',
           'Ajax scheduling > Co-teacher list (should be comma-separated)',
           'Ajax scheduling > Cancelled/rejected classes should not be included',
@@ -527,14 +547,53 @@ def ajax_scheduling(run):
         run.check('Override availability offers more slots than the teacher marked',
                   page.locator('#matrix-div td.teacher-available-cell').count() > free,
                   f'{free} -> {page.locator("#matrix-div td.teacher-available-cell").count()}')
-
-        run.manual('Lunch constraint check: the seeded program has no lunch timeslots; check this on a program that does.')
     finally:
         ClassSubject.objects.filter(id=m5.id).update(status=ClassStatus.ACCEPTED)
         m5.sections.update(status=ClassStatus.ACCEPTED)
         m7.removeTeacher(co)
         AJAXSectionDetail.objects.filter(cls_id__in=[s.id for c in moved for s in c.get_sections()]).delete()
         restore_schedule(*moved)
+
+
+@scenario('Ajax scheduling > Lunch constraint check')
+def scheduler_lunch_check(run):
+    from esp.program.controllers.lunch_constraints import LunchConstraintGenerator
+    from esp.program.models import (BooleanExpression, BooleanToken, ClassCategories, ClassSection, ClassSubject,
+                                    ScheduleConstraint)
+    from scenarios.support import new_rows_removed
+    prog = program()
+    noon = class_by_code(prog, 'X1').get_sections()[0].get_meeting_times()[0]
+    slots = list(prog.getTimeSlots())
+    after = slots[slots.index(noon) + 1]
+    scheduled = {s.emailcode(): [t.id for t in s.get_meeting_times()] for s in prog.sections()
+                 if s.status > 0 and s.meeting_times.exists()}
+
+    def highlighted():
+        """The classes the scheduler colours red when "Classes Scheduled Over Lunch" is chosen."""
+        flush_cache()
+        run.goto(f'/manage/{PROG}/ajax_scheduling')
+        run.page.wait_for_load_state('networkidle')
+        run.page.get_by_text('Checks', exact=True).first.click()
+        run.page.get_by_label('Classes Scheduled Over Lunch').check()
+        run.page.wait_for_timeout(500)
+        return sorted(run.page.locator('#matrix-div td.matrix-cell > a').evaluate_all(
+            "els => els.filter(a => getComputedStyle(a.parentElement).backgroundColor === 'rgb(255, 0, 0)')"
+            ".map(a => a.textContent.trim())"))
+
+    run.login_as('admin')
+    with new_rows_removed(ClassCategories, ClassSubject, ClassSection, BooleanExpression, BooleanToken,
+                          ScheduleConstraint):
+        LunchConstraintGenerator(prog, [noon]).generate_all_constraints()
+        over = sorted(code for code, times in scheduled.items() if noon.id in times)
+        found = highlighted()
+        run.shot(f'"Classes Scheduled Over Lunch", with {noon.short_description} as the only lunch block')
+        run.check(f'The classes in the only lunch block ({", ".join(over)}) are red, and no others',
+                  over and found == over, found)
+        LunchConstraintGenerator(prog, [noon, after]).generate_all_constraints()
+        found = highlighted()
+        run.shot(f'With {noon.short_description} and {after.short_description} as lunch blocks')
+        run.check('With a second lunch block free, no class is red', not found, found)
+    flush_cache()
 
 
 def run_mail_cron():

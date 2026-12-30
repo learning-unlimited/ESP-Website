@@ -1,5 +1,5 @@
 """The review page for a screens.py run: the release checklist with each
-covered line's screenshots and checks, and the lines still to check by hand."""
+covered line's screenshots and checks, and the steps still to do by hand."""
 
 import html
 from collections import Counter
@@ -75,6 +75,9 @@ h3{font-size:19px;margin:0}
 .chip{font-size:13px;font-weight:600;padding:1px 8px;border-radius:3px;color:#fff;white-space:nowrap;flex:none}
 .chip.s-manual{color:var(--ink)}
 .s-review{background:var(--teal)}.s-failed{background:var(--claret)}.s-manual{background:var(--grey)}
+.cells a.hand,.key i.hand{background:linear-gradient(135deg,var(--teal) 50%,var(--grey) 50%)}
+.row[data-status=heading] .txt{font-weight:600}
+.attn.todo{border-left-color:var(--grey)}
 .empty{color:var(--soft);padding:24px 0}
 .attn{background:var(--card);border:1px solid var(--rule);border-left:4px solid var(--claret);border-radius:6px;padding:14px 16px;margin:14px 0 22px}
 .attn ul{margin:8px 0 0;padding-left:20px}
@@ -145,7 +148,9 @@ const main = document.getElementById('main');
 const overview = document.getElementById('v-overview');
 const empty = document.getElementById('empty');
 const showing = document.getElementById('showing');
-const NAMES = {failed: 'failed', review: 'to review', manual: 'still by hand'};
+const NAMES = {failed: 'failed', review: 'to review', manual: 'by-hand'};
+// A line can have screenshots to review and a step by hand too
+const isStatus = (r, s) => s === 'all' || (s === 'manual' ? 'hand' in r.dataset : r.dataset.status === s);
 let view = 'overview', status = 'all';
 const shownView = () => {
   const term = q.value.trim();
@@ -158,7 +163,7 @@ const apply = () => {
   const v = shownView();
   const match = new Set(), ctx = new Set();
   for (const r of rows) {
-    if ((status === 'all' || r.dataset.status === status) && (!term || r.dataset.q.includes(term))) {
+    if (isStatus(r, status) && (!term || r.dataset.q.includes(term))) {
       match.add(r.id);
       for (const a of r.dataset.anc.split(' ')) if (a) ctx.add(a);
     }
@@ -170,7 +175,7 @@ const apply = () => {
     r.hidden = !on;
     r.classList.toggle('ctx', filtering && !match.has(r.id));
     if (on) secHas.add(r.dataset.sec);
-    if (match.has(r.id) && (v === 'all' || v === r.dataset.sec)) n++;
+    if (match.has(r.id) && r.dataset.status !== 'heading' && (v === 'all' || v === r.dataset.sec)) n++;
   }
   let any = false;
   for (const s of secs) {
@@ -198,7 +203,7 @@ const route = () => {
   if (!el || !el.classList.contains('row')) { apply(); return; }
   view = el.dataset.sec;
   if (el.dataset.depth !== '0') {
-    if (!((status === 'all' || el.dataset.status === status) && el.dataset.q.includes(q.value.trim().toLowerCase()))) { status = 'all'; q.value = ''; }
+    if (!(isStatus(el, status) && el.dataset.q.includes(q.value.trim().toLowerCase()))) { status = 'all'; q.value = ''; }
     apply();
     if (el.tagName === 'DETAILS') el.open = true;
     el.scrollIntoView({block: 'start'});
@@ -230,8 +235,11 @@ def esc(s):
     return html.escape(str(s), quote=True)
 
 
-def line_status(line, results):
+def line_status(line, results, headings=()):
+    """'heading' is a line that only groups the ones under it: no scenario covers it, but it isn't a check either."""
     found = [r for r in results if line['id'] in r['lines']]
+    if not found and line['id'] in headings:
+        return 'heading'
     if any(r['status'] == 'failed' for r in found):
         return 'failed'
     return 'review' if found else 'manual'
@@ -305,14 +313,18 @@ def theme_tabs(runs, line_text):
             f'<div class="tabs" role="tablist" aria-label="Theme">{tabs}</div>{panels}</div>')
 
 
-def row(l, st, anc, sec, runs_by_scenario, elsewhere=()):
+def row(l, st, anc, sec, runs_by_scenario, elsewhere=(), hand=False):
     """One checklist line; a line with runs folds open to show them, and starts open if it failed.
-    `elsewhere` holds the lines whose cards show the other runs that cover this one."""
+    `elsewhere` holds the lines whose cards show the other runs that cover this one; `hand` marks a line with a
+    step still to do by hand."""
     runs = [r for rs in runs_by_scenario for r in rs]
     attrs = (f'id="{l["id"]}" class="row d{l["depth"]}" style="--d:{l["depth"]}" data-depth="{l["depth"]}" '
-             f'data-status="{st}" data-sec="{sec}" data-anc="{" ".join(anc)}" '
+             f'data-status="{st}"{" data-hand" if hand else ""} data-sec="{sec}" data-anc="{" ".join(anc)}" '
              f'data-q="{esc(" ".join([l["text"]] + [r["title"] for r in runs]).lower())}"')
-    head = f'<span class="chip s-{st}">{STATUS_TEXT[st]}</span><span class="txt">{esc(l["text"])}</span>'
+    head = f'<span class="chip s-{st}">{STATUS_TEXT[st]}</span>' if st != 'heading' else ''
+    head += f'<span class="txt">{esc(l["text"])}</span>'
+    if hand and st != 'manual':
+        head += f'<span class="chip s-manual">{STATUS_TEXT["manual"]}</span>'
     links = ', '.join(f'<a href="#{e["id"]}">{esc(short(e["text"], 40))}</a>' for e in elsewhere)
     if links:
         links = f'<span class="see">Shown under {links}</span>'
@@ -331,8 +343,21 @@ def write_report(data, path):
     run_counts = Counter(run_of(r) for r in results if r.get('run_at'))
     _MAIN_RUN = run_counts.most_common(1)[0][0] if len(run_counts) > 1 else None
     lines = load_checklist()
-    status = {l['id']: line_status(l, results) for l in lines}
-    counts = Counter(status.values())
+    headings = {l['id'] for l, after in zip(lines, lines[1:]) if after['depth'] > l['depth']}
+    status = {l['id']: line_status(l, results, headings) for l in lines}
+    # Each step still to do by hand, with the lines whose runs ask for it
+    todo = {}
+    for r in results:
+        for step in r['manual']:
+            todo.setdefault(step, {})[r['lines'][0]] = True
+    hand = {lid for lids in todo.values() for lid in lids} | {lid for lid, st in status.items() if st == 'manual'}
+
+    def count(ids):
+        """How many of these lines are failed, to review and by hand; one can be in both of the last two."""
+        c = Counter(status[lid] for lid in ids)
+        c['manual'] = sum(lid in hand for lid in ids)
+        return c
+    counts = count(status)
     # Each run's card goes under the first line it covers; its other lines link there
     first_line, other_lines = {}, {}
     for r in results:
@@ -345,7 +370,7 @@ def write_report(data, path):
     sections, stack = [], []
     for l in lines:
         if l['depth'] == 0:
-            sections.append({'line': l, 'rows': [], 'counts': Counter(), 'lines': []})
+            sections.append({'line': l, 'rows': [], 'lines': []})
         sec = sections[-1]
         stack = stack[:l['depth']]
         by_scenario = {}
@@ -353,8 +378,8 @@ def write_report(data, path):
             by_scenario.setdefault(r.get('scenario', r['id']), []).append(r)
         sec['rows'].append(row(l, status[l['id']], [a['id'] for a in stack], sec['line']['id'],
                                list(by_scenario.values()),
-                               [by_id[first] for first in other_lines.get(l['id'], ()) if first != l['id']]))
-        sec['counts'][status[l['id']]] += 1
+                               [by_id[first] for first in other_lines.get(l['id'], ()) if first != l['id']],
+                               l['id'] in hand))
         sec['lines'].append(l)
         stack.append(l)
 
@@ -370,11 +395,11 @@ def write_report(data, path):
             side.append(f'<h5>{esc(group)}</h5>')
         sid = s['line']['id']
         side.append(f'<button type="button" data-view="{sid}" data-sec="1" title="{esc(s["line"]["text"])}">'
-                    f'<span>{esc(short(s["line"]["text"]))}</span>{mini(s["counts"])}</button>')
+                    f'<span>{esc(short(s["line"]["text"]))}</span>{mini(count([l["id"] for l in s["lines"]]))}</button>')
 
     body = []
     for s in sections:
-        n = len(s['lines'])
+        n = sum(status[l['id']] != 'heading' for l in s['lines'])
         body.append(f'<section class="sec" data-sec="{s["line"]["id"]}" hidden><h2>{esc(s["line"]["text"])}</h2>'
                     f'<p class="meta">{esc(s["line"]["group"])} · {n} {"line" if n == 1 else "lines"}</p>'
                     + ''.join(s['rows']) + '</section>')
@@ -385,6 +410,13 @@ def write_report(data, path):
     attn = ('<div class="attn"><b>Failed lines</b><ul>' + ''.join(
         f'<li><a href="#{l["id"]}">{esc(l["text"])}</a><span class="detail">{esc(short(sec_of[l["id"]]["line"]["text"]))}'
         f'</span></li>' for l in failed) + '</ul></div>') if failed else '<div class="attn">No line failed.</div>'
+    by_hand = [(step, [by_id[lid] for lid in lids]) for step, lids in todo.items()]
+    by_hand += [(l['text'], [l]) for l in lines if status[l['id']] == 'manual']
+    if by_hand:
+        attn += ('<div class="attn todo"><b>Still to do by hand</b><ul>' + ''.join(
+            f'<li>{esc(step)} <span class="detail">'
+            + ', '.join(f'<a href="#{l["id"]}">{esc(short(sec_of[l["id"]]["line"]["text"]))}</a>' for l in at)
+            + '</span></li>' for step, at in by_hand) + '</ul></div>')
     if data.get('cleanup_errors'):
         attn += ('<div class="attn"><b>Clean-up that failed, so its test data may still be on the site</b><ul>' + ''.join(
             f'<li>{esc(c["cleanup"])}{" (run " + esc(c["run_at"]) + ")" if c.get("run_at") else ""}'
@@ -392,8 +424,10 @@ def write_report(data, path):
             for c in data['cleanup_errors']) + '</ul></div>')
     cells = ''.join(
         f'<div><h4><a href="#{s["line"]["id"]}">{esc(short(s["line"]["text"], 48))}</a></h4><div class="cells">'
-        + ''.join(f'<a class="s-{status[c["id"]]}" href="#{c["id"]}" title="{esc(c["text"][:80])}: '
-                  f'{STATUS_TEXT[status[c["id"]]]}"></a>' for c in s['lines']) + '</div></div>'
+        + ''.join(f'<a class="s-{status[c["id"]]}{" hand" if c["id"] in hand and status[c["id"]] == "review" else ""}" '
+                  f'href="#{c["id"]}" title="{esc(c["text"][:80])}: {STATUS_TEXT[status[c["id"]]]}'
+                  f'{", with a step by hand" if c["id"] in hand and status[c["id"]] != "manual" else ""}"></a>'
+                  for c in s['lines'] if status[c['id']] != 'heading') + '</div></div>'
         for s in sections)
 
     code = f' · code {esc(data["code"])}' if data.get('code') else ''
@@ -408,17 +442,17 @@ def write_report(data, path):
     tally = ''.join(
         f'<button type="button" data-filter="{k}" aria-pressed="{"true" if k == "all" else "false"}">'
         f'<b>{n}</b><span>{"<i class=s-" + k + "></i>" if k != "all" else ""}{label}</span></button>'
-        for k, n, label in (('all', len(lines), 'all lines'), ('failed', counts['failed'], 'failed'),
-                            ('review', counts['review'], 'to review'), ('manual', counts['manual'], 'still by hand')))
+        for k, n, label in (('all', sum(st != 'heading' for st in status.values()), 'all lines'), ('failed', counts['failed'], 'failed'),
+                            ('review', counts['review'], 'to review'), ('manual', counts['manual'], 'with a step by hand')))
     page = f"""<title>Release Screenshots</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="claude:search" content="A release sign-off sheet for the ESP website: the manual release checklist, split into sections with a status filter and search, each line marked for review, failed or still to check by hand and folding open to the screenshots and database checks a scripted browser run took for it. Like a QA test report or screenshot gallery.">
+<meta name="claude:search" content="A release sign-off sheet for the ESP website: the manual release checklist, split into sections with a status filter and search, each line marked for review, failed or with a step still to do by hand and folding open to the screenshots and database checks a scripted browser run took for it. Like a QA test report or screenshot gallery.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
 <style>{CSS}</style>
 <div class="band"><div class="wrap">
 <h1>Release screenshots</h1>
-<p class="meta">{when} Open a line to see the run's screenshots and checks, with a tab per theme for pages each theme draws differently; grey lines still need a person.</p>
+<p class="meta">{when} Open a line to see the run's screenshots and checks, with a tab per theme for pages each theme draws differently; lines marked "By hand" also have a step that needs a person.</p>
 {runs}
 <div class="tally" role="group" aria-label="Show lines">{tally}</div>
 <div class="layout">
@@ -426,7 +460,7 @@ def write_report(data, path):
 <main id="main">
 <div class="bar"><input id="q" type="search" placeholder="Search every line" aria-label="Search checklist lines"><button type="button" id="open-all">Open all</button><button type="button" id="close-all">Close all</button><span id="showing" aria-live="polite"></span></div>
 <section class="view" id="v-overview"><h2>Overview</h2>{attn}
-<div class="key"><span><i class="s-review"></i>Screenshots to review</span><span><i class="s-failed"></i>A check failed or the scenario stopped</span><span><i class="s-manual"></i>Not covered: check by hand</span></div>
+<div class="key"><span><i class="s-review"></i>Screenshots to review</span><span><i class="s-failed"></i>A check failed or the scenario stopped</span><span><i class="hand"></i>Screenshots to review and a step by hand</span><span><i class="s-manual"></i>Not covered: check by hand</span></div>
 <div class="map">{cells}</div></section>
 {''.join(body)}
 <p class="empty" id="empty" hidden>No lines match. Clear the search or pick another status.</p>

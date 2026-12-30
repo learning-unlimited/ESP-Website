@@ -12,6 +12,7 @@ from scenarios.support import new_rows_removed
 SPARK = 'SparkDev/2026'
 TEACHER_SURVEY = 'Release check teacher survey'
 STUDENT_SURVEY = 'Release check student survey'
+RATING_SURVEY = 'Release check rating survey'
 ANSWER = 'Release check answer'
 STARTED = datetime.datetime.now()
 
@@ -31,6 +32,7 @@ STUDENT_QUESTIONS = [
     ('Which class was your favorite?', 'Favorite Class', [], False),
     ('Would you come back next year?', 'Yes-No Response', [], False),
 ]
+RATING_QUESTIONS = [('Overall rating of this class', 'Numeric Rating', ['5', 'Bad', 'Okay', 'Great'], True)]
 
 
 def other_program():
@@ -70,7 +72,7 @@ def remove_release_surveys():
     from esp.program.models import Program, StudentRegistration
     from esp.survey.models import Survey
     from esp.users.models import Record
-    Survey.objects.filter(name__in=[TEACHER_SURVEY, STUDENT_SURVEY]).delete()
+    Survey.objects.filter(name__in=[TEACHER_SURVEY, STUDENT_SURVEY, RATING_SURVEY]).delete()
     progs = Program.objects.filter(url__in=[PROG, SPARK])
     Record.objects.filter(program__in=progs, event__name__in=['student_survey', 'teacher_survey'],
                           time__gte=STARTED).delete()
@@ -359,8 +361,51 @@ def review_results(run):
     wanted = {ClassSubject.objects.get(id=int(cid)).emailcode(): str(n) for cid, n in votes.items()}
     run.check('Each class students picked is listed with its number of votes', votes and shown == wanted,
               f'saved {wanted}, shown {shown}')
-    run.manual('Top classes by an "overall rating" per-class question (the other way this page works) is not '
-               'covered: these surveys use a Favorite Class question.')
+
+
+@scenario('Surveys > List the favorite classes', title='Top classes by an "overall rating" question')
+def top_rated_classes(run):
+    from django.contrib.contenttypes.models import ContentType
+    from esp.program.models import ClassSection
+    from esp.survey.models import Answer, Survey, SurveyResponse
+    prog = program()
+    x1, h3 = (class_by_code(prog, code) for code in ('X1', 'H3'))
+    with new_rows_removed(Survey, SurveyResponse):
+        survey = ensure_survey(run, RATING_SURVEY, 'learn', RATING_QUESTIONS)
+        question = survey.questions.get()
+        reset_progress('student1', prog, 'student_survey')
+        run.login_as('student1')
+        run.goto(f'/learn/{PROG}/survey')
+        choose(run, RATING_SURVEY)
+        response, _ = take(run, str(x1.get_sections()[0]), 'student1 rates X1')
+        reset_progress('student1', prog, 'student_survey')
+        given = Answer.objects.get(survey_response=response)
+        run.check('Their rating is saved for X1', given.question == question and float(given.answer) == 4, given.answer)
+        for cls, rating in ((x1, 5), (h3, 2)):
+            other = SurveyResponse.objects.create(survey=survey)
+            Answer.objects.create(survey_response=other, question=question, answer=str(rating),
+                                  content_type=ContentType.objects.get_for_model(ClassSection),
+                                  object_id=cls.get_sections()[0].id)
+
+        def listed():
+            rows = [r.split('\t') for r in run.page.locator('.top-classes-table tbody tr').all_inner_texts()]
+            return [(r[0], r[2], r[3]) for r in rows]
+        run.login_as('admin')
+        page = run.page
+        run.goto(f'/manage/{PROG}/surveys/top_classes?survey_id={survey.id}')
+        run.shot('Top-rated classes: X1 was rated 4 and 5, H3 was rated 2')
+        run.check('Only X1 is at or above the starting minimum rating (4 of 5), with its average',
+                  listed() == [(x1.emailcode(), '4.50', '2')], listed())
+        page.fill('#rating_cut', '1')
+        submit(run, page.locator('.top-classes-filters [type=submit]'))
+        run.shot('After changing the minimum rating to 1 and clicking "Filter"')
+        run.check('"Filter" stays on this survey when the program has several',
+                  page.locator('.top-classes-table').count() == 1,
+                  page.locator('#content, #divmaintext').first.inner_text()[:200])
+        run.goto(f'/manage/{PROG}/surveys/top_classes?survey_id={survey.id}&rating_cut=1')
+        run.shot('With a minimum rating of 1')
+        run.check('A lower minimum lists H3 too, below X1',
+                  listed() == [(x1.emailcode(), '4.50', '2'), (h3.emailcode(), '2.00', '1')], listed())
 
 
 @scenario('Surveys > Import survey from previous program',
