@@ -8,13 +8,14 @@ from datetime import timedelta
 from esp.resources.models import ResourceType, Resource, ResourceAssignment
 from esp.cal.models import EventType, Event
 from esp.program.models import Program
+from esp.utils.forms import BootstrapFormMixin
 from esp.utils.widgets import DateTimeWidget, DateWidget
 from esp.tagdict.models import Tag
 
-class TimeslotForm(forms.Form):
+class TimeslotForm(BootstrapFormMixin, forms.Form):
     id = forms.IntegerField(required=False, widget=forms.HiddenInput)
     name = forms.CharField(help_text='Approximate timeslot (e.g. "Sat 9 - 10 AM")')
-    description = forms.CharField(required=False, widget=forms.Textarea, help_text='Include the exact times here (e.g. "First class period: Sat 9:05 - 9:55 AM")')
+    description = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 3}), help_text='Include the exact times here (e.g. "First class period: Sat 9:05 - 9:55 AM")')
     start = forms.DateTimeField(label='Start Time', help_text=mark_safe('Format: MM/DD/YYYY HH:MM:SS <br />Example: 10/14/2007 14:00:00'), widget=DateTimeWidget)
     hours = forms.IntegerField(widget=forms.TextInput(attrs={'size':'6'}))
     minutes = forms.IntegerField(widget=forms.TextInput(attrs={'size':'6'}))
@@ -327,7 +328,7 @@ class ClassroomImportForm(forms.Form):
             qs = qs.exclude(id=cur_prog.id)
         self.fields['program'].queryset = qs
 
-class TimeslotImportForm(forms.Form):
+class TimeslotImportForm(BootstrapFormMixin, forms.Form):
     program = forms.ModelChoiceField(queryset=None)
     start_date = forms.DateField(label='First Day of New Program', widget=DateWidget)
 

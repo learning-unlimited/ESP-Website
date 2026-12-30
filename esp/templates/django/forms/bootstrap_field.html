@@ -1,0 +1,15 @@
+{% comment %}
+One form field in Bootstrap 5 markup: label, control, help text and errors.
+Takes: field, from a form that uses BootstrapFormMixin.
+{% endcomment %}
+<div class="mb-3{% if field.widget_type == 'checkbox' %} form-check{% endif %}{% if field.css_classes %} {{ field.css_classes }}{% endif %}">
+  {% if field.widget_type == 'checkbox' %}
+  {{ field }}
+  <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+  {% else %}
+  {% if field.label %}<label class="form-label d-block"{% if field.id_for_label %} for="{{ field.id_for_label }}"{% endif %}>{{ field.label }}{% if field.field.required %} <span class="text-danger" aria-hidden="true">*</span>{% endif %}</label>{% endif %}
+  {{ field }}
+  {% endif %}
+  {% if field.errors %}<div class="invalid-feedback d-block"{% if field.auto_id %} id="{{ field.auto_id }}_error"{% endif %} role="alert">{% for error in field.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+  {% if field.help_text %}<div class="form-text"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ field.help_text|safe }}</div>{% endif %}
+</div>

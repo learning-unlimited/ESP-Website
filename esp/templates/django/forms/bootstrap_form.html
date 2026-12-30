@@ -1,0 +1,5 @@
+{% include "django/forms/bootstrap_errors.html" %}
+{% for field in hidden_fields %}{{ field }}{% endfor %}
+{% for field, field_errors in fields %}
+{% include "django/forms/bootstrap_field.html" %}
+{% endfor %}

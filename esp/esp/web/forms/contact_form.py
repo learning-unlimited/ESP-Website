@@ -40,6 +40,8 @@ from django.conf import settings
 
 from captcha.fields import ReCaptchaField
 
+from esp.utils.forms import BootstrapFormMixin
+
 person_type = (
     ('Student', 'K-12 Student'),
     ('Parent',  'Parent/Guardian'),
@@ -57,7 +59,7 @@ hear_about = (
     ('Other', 'Other'),
     )
 
-class ContactForm(forms.Form):
+class ContactForm(BootstrapFormMixin, forms.Form):
     anonymous = forms.BooleanField(label=_("Anonymous"), required = False,
                                    help_text=_("(By checking this, we will make your submission anonymous by removing all identifying information from your submission.)") )
 
@@ -78,9 +80,7 @@ class ContactForm(forms.Form):
     subject = forms.CharField(max_length=100, label=_("Subject"))
 
     message = forms.CharField(label=_("Message"),
-                              widget = forms.Textarea(attrs={'cols': 60,
-                                                             'rows': 15,
-                                                             'style': "width: 400px"}))
+                              widget = forms.Textarea(attrs={'rows': 15}))
 
     # If this is true, then the user has seen and clicked through a message
     # checking whether they want to recover login information.

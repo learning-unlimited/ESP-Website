@@ -1,18 +1,19 @@
 
 
 from django import forms
+from django.contrib.auth.forms import SetPasswordForm
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from esp.users.models import ESPUser
 from django.utils.html import conditional_escape, mark_safe
-from esp.utils.forms import FormWithRequiredCss, SizedCharField
+from esp.utils.forms import BootstrapFormMixin, FormWithRequiredCss, SizedCharField
 
-__all__ = ['PasswordResetForm', 'UserPasswdForm']
+__all__ = ['PasswordResetForm', 'BootstrapSetPasswordForm', 'UserPasswdForm']
 
-class PasswordResetForm(forms.Form):
+class PasswordResetForm(BootstrapFormMixin, forms.Form):
 
     email     = forms.EmailField(max_length=75, required=False,
-                                 help_text=mark_safe("(e.g. yourname@example.org)<br><br>---------- or ----------<br><br>"))
+                                 help_text="(e.g. yourname@example.org)")
 
     username  = forms.CharField(max_length=30, required=False,
                                 help_text = '(Case sensitive)')
@@ -45,6 +46,9 @@ class PasswordResetForm(forms.Form):
            self.data.get('username', '').strip() == '':
             raise forms.ValidationError("You need to specify something.")
         return cleaned_data
+
+class BootstrapSetPasswordForm(BootstrapFormMixin, SetPasswordForm):
+    pass
 
 class UserPasswdForm(FormWithRequiredCss):
     password = SizedCharField(length=12, max_length=32, widget=forms.PasswordInput(), label="Current password")

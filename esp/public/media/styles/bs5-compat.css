@@ -68,3 +68,11 @@ input[type="radio"] {
     --bs-alert-border-color: var(--bs-danger-border-subtle);
     --bs-alert-link-color: var(--bs-danger-text-emphasis);
 }
+
+/* Keep the calendar button beside Bootstrap-styled date fields, and make them
+ * wide enough to show a full date and time. */
+.form-control.hasDatepicker {
+    display: inline-block;
+    width: 12rem;
+    max-width: 100%;
+}
