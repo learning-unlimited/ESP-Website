@@ -9,76 +9,79 @@
 
 <p>Resources may be grouped or may remain floating.  For example, an LCD projector built into the classroom would be grouped with that classroom, whereas one of the projectors that we can carry around would not be grouped with anything.  When you create a classroom, please select the types of resources that it has built in.  These resources will be created and grouped with the classroom itself.</p>
 
-<div id="program_form">
-<form method="post" action="/manage/{{ prog.url }}/resources/classroom_import">
-<table align="center" cellpadding="0" cellspacing="0" width="100%">
-    <tr><th colspan="2" class="small">Import classrooms from a previous program</th></tr>
+<div class="card mb-3">
+<div class="card-header">Import classrooms from a previous program</div>
+<form method="post" action="/manage/{{ prog.url }}/resources/classroom_import" class="card-body">
     {{ import_classroom_form }}
-    <tr><td colspan="2" align="center"><input class="btn btn-primary" type="submit" value="Start" /></td></tr>
-</table>
+    <input class="btn btn-primary" type="submit" value="Start" />
 </form>
+</div>
 
 {% with furnishing_formset.empty_form as form %}
-    <div id="id_empty_form" style="display:none;">
+<div class="d-none">
+    <div id="id_empty_form" class="d-flex flex-wrap flex-sm-nowrap gap-2 mb-2">
         {{ form.furnishing }} {{ form.choice }}
     </div>
+</div>
 {% endwith %}
 
-<form method="post" action="/manage/{{ prog.url }}/resources/classroom">
-<input type="hidden" name="command" value="addedit" />
-<table align="center" cellpadding="0" cellspacing="0" width="100%">
-    <tr><th colspan="2" class="small">Add/modify a classroom</th></tr>
+<div class="card mb-3">
+<div class="card-header">Add/modify a classroom</div>
+<form method="post" action="/manage/{{ prog.url }}/resources/classroom" class="card-body">
+    <input type="hidden" name="command" value="addedit" />
     {{ classroom_form }}
-    <tr>
-        <th><label>Furnishings:<br>(optional)</label></th>
-        <td>
-            <div id="furnishing_formset">
-            {{ furnishing_formset.management_form }}
-            {% if not furnishing_formset.0 %}
-                <div class="furnishing-formset"></div>
-            {% else %}
-                {% for furnishing_form in furnishing_formset %}
-                    <div class="furnishing-formset">
-                        {{ furnishing_form.furnishing }} {{ furnishing_form.choice }}
-                    </div>
-                {% endfor %}
-            {% endif %}
-            </div>
-        </td>
-    </tr>
-    <tr><td colspan="2" align="center"><input class="btn btn-primary" type="submit" value="Update Classroom" /></td></tr>
-</table>
+    <div class="mb-3">
+        <div class="form-label">Furnishings (optional)</div>
+        <div id="furnishing_formset">
+        {{ furnishing_formset.management_form }}
+        {% if not furnishing_formset.0 %}
+            <div class="furnishing-formset"></div>
+        {% else %}
+            {% for furnishing_form in furnishing_formset %}
+                <div class="furnishing-formset d-flex flex-wrap flex-sm-nowrap gap-2 mb-2">
+                    {{ furnishing_form.furnishing }} {{ furnishing_form.choice }}
+                </div>
+            {% endfor %}
+        {% endif %}
+        </div>
+    </div>
+    <input class="btn btn-primary" type="submit" value="Update Classroom" />
 </form>
+</div>
 
-<table align="center" cellpadding="0" cellspacing="0" width="100%">
-    <tr><th colspan="2">Classrooms for {{ prog.niceName }}</th></tr>
-    <tr><td colspan="2"><table cellpadding="0" cellspacing="0" width="100%">
+<div class="card">
+<div class="card-header">Classrooms for {{ prog.niceName }}</div>
+<div class="table-responsive">
+<table class="table table-hover align-middle mb-0">
+    <thead>
     <tr>
-        <td class="underline"><b>Room</b></td>
-        <td class="underline"><b>Capacity</b></td>
-        <td class="underline"><b>Timeslots</b></td>
-        <td class="underline"><b>Furnishings</b></td>
+        <th scope="col">Room</th>
+        <th scope="col">Capacity</th>
+        <th scope="col">Timeslots</th>
+        <th scope="col">Furnishings</th>
     </tr>
+    </thead>
+    <tbody>
     {% for c in prog.groupedClassrooms %}
     <tr>
-        <td class="underline">
-            <div id="classroom-{{ c.id }}">{{ c.name }}</div>
-            <br />
-                <a href="/manage/{{ prog.url }}/resources/classroom?op=edit&id={{ c.id }}">[Edit]</a>
-                <a href="/manage/{{ prog.url }}/resources/classroom?op=delete&id={{ c.id }}">[Delete]</a>
+        <td><div id="classroom-{{ c.id }}">{{ c.name }}</div>
+            <a class="btn btn-sm mb-1 btn-outline-primary" href="/manage/{{ prog.url }}/resources/classroom?op=edit&id={{ c.id }}">Edit</a>
+            <a class="btn btn-sm mb-1 btn-outline-danger" href="/manage/{{ prog.url }}/resources/classroom?op=delete&id={{ c.id }}">Delete</a>
         </td>
-        <td class="underline">{{ c.num_students }}</td>
-        <td class="underline">{% for t in c.timeslots %}{{ t }}<br />{% endfor %}</td>
-        <td class="underline">
-            <ol>
+        <td>{{ c.num_students }}</td>
+        <td>{% for t in c.timeslots %}{{ t }}<br />{% endfor %}</td>
+        <td>
+            <ol class="mb-0 ps-3">
             {% for f in c.furnishings %}
             <li>{{ f.res_type.name }}{% if f.res_type.hidden %} (Hidden){% endif %}{% if f.attribute_value %}: {{ f.attribute_value }}{% endif %}</li>
-            {% endfor %}</td>
+            {% endfor %}
             </ol>
+        </td>
     </tr>
     {% endfor %}
-    </table></td></tr>
+    </tbody>
 </table>
+</div>
 </div>
     </div>
   </div>

@@ -9,48 +9,52 @@
 
 <p>The following are resources that {{ settings.ORGANIZATION_SHORT_NAME }} administrators or teachers can carry from room to room (LCD projectors, art supplies, etc).</p>
 
-<div id="program_form">
-<form method="post" action="/manage/{{ prog.url }}/resources/equipment_import">
-<table align="center" cellpadding="0" cellspacing="0" width="100%">
-    <tr><th colspan="2" class="small">Import floating resources from a previous program</th></tr>
+<div class="card mb-3">
+<div class="card-header">Import floating resources from a previous program</div>
+<form method="post" action="/manage/{{ prog.url }}/resources/equipment_import" class="card-body">
     {{ import_equipment_form }}
-    <tr><td colspan="2" align="center"><input class="btn btn-primary" type="submit" value="Start" /></td></tr>
-</table>
+    <input class="btn btn-primary" type="submit" value="Start" />
 </form>
-<form method="post" action="/manage/{{ prog.url }}/resources/equipment">
-<input type="hidden" name="command" value="addedit" />
-<table align="center" cellpadding="0" cellspacing="0" width="100%">
-    <tr><th colspan="2" class="small">Add/modify a floating resource</th></tr>
-    {{ equipment_form }}
-    <tr><td colspan="2" align="center"><input class="btn btn-primary" type="submit" value="Update Resource" /></td></tr>
-</table>
-</form>
+</div>
 
-<table align="center" cellpadding="0" cellspacing="0" width="100%">
-    <tr><th colspan="5">Floating Resources for {{ prog.niceName }}</th></tr>
-    <tr><td colspan="5"><table cellpadding="0" cellspacing="0" width="100%">
+<div class="card mb-3">
+<div class="card-header">Add/modify a floating resource</div>
+<form method="post" action="/manage/{{ prog.url }}/resources/equipment" class="card-body">
+    <input type="hidden" name="command" value="addedit" />
+    {{ equipment_form }}
+    <input class="btn btn-primary" type="submit" value="Update Resource" />
+</form>
+</div>
+
+<div class="card">
+<div class="card-header">Floating Resources for {{ prog.niceName }}</div>
+<div class="table-responsive">
+<table class="table table-hover align-middle mb-0">
+    <thead>
     <tr>
-        <td class="underline"><b>Name</b></td>
-        <td class="underline"><b>Number</b></td>
-        <td class="underline"><b>Type</b></td>
-        <td class="underline"><b>Choice</b></td>
-        <td class="underline"><b>Available Times</b></td>
+        <th scope="col">Name</th>
+        <th scope="col">Number</th>
+        <th scope="col">Type</th>
+        <th scope="col">Choice</th>
+        <th scope="col">Available Times</th>
     </tr>
+    </thead>
+    <tbody>
     {% for r in prog.getFloatingResources %}
         <tr>
-            <td class="underline">{{ r.name }}
-            <br />
-                <a href="/manage/{{ prog.url }}/resources/equipment?op=edit&id={{ r.id }}">[Edit]</a>
-                <a href="/manage/{{ prog.url }}/resources/equipment?op=delete&id={{ r.id }}">[Delete]</a>
+            <td><div>{{ r.name }}</div>
+                <a class="btn btn-sm mb-1 btn-outline-primary" href="/manage/{{ prog.url }}/resources/equipment?op=edit&id={{ r.id }}">Edit</a>
+                <a class="btn btn-sm mb-1 btn-outline-danger" href="/manage/{{ prog.url }}/resources/equipment?op=delete&id={{ r.id }}">Delete</a>
             </td>
-            <td class="underline">{{ r.num_items }}</td>
-            <td class="underline">{{ r.res_type.name }}{% if r.res_type.hidden %} (Hidden){% endif %}</td>
-            <td class="underline">{{ r.attribute_value }}</td>
-            <td class="underline">{% for t in r.timegroup %}{{ t }}<br />{% endfor %}</td>
+            <td>{{ r.num_items }}</td>
+            <td>{{ r.res_type.name }}{% if r.res_type.hidden %} (Hidden){% endif %}</td>
+            <td>{{ r.attribute_value }}</td>
+            <td>{% for t in r.timegroup %}{{ t }}<br />{% endfor %}</td>
         </tr>
     {% endfor %}
-    </table></td></tr>
+    </tbody>
 </table>
+</div>
 </div>
     </div>
   </div>

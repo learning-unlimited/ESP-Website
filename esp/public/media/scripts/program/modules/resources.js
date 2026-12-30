@@ -4,8 +4,8 @@ $j('.choice-formset').formset({
     prefix: 'resourcechoices',
     addText: 'add choice',
     deleteText: 'remove',
-    addCssClass: 'choice-add',
-    deleteCssClass: 'choice-delete',
+    addCssClass: 'choice-add btn btn-sm btn-outline-primary',
+    deleteCssClass: 'choice-delete btn btn-outline-danger',
     formCssClass: 'choice-dynamic-form',
 });
 //For classrooms
@@ -14,8 +14,8 @@ $j('.furnishing-formset').formset({
     formTemplate: '#id_empty_form',
     addText: 'add furnishing',
     deleteText: 'remove',
-    addCssClass: 'furnishing-add',
-    deleteCssClass: 'furnishing-delete',
+    addCssClass: 'furnishing-add btn btn-sm btn-outline-primary',
+    deleteCssClass: 'furnishing-delete btn btn-outline-danger',
     formCssClass: 'furnishing-dynamic-form',
 });
 
@@ -35,14 +35,14 @@ function update_furnishing_choices(furnishing_select_obj, value) {
         var num = $j(furnishing_select_obj).attr('id').split("-")[1];
         $j('#id_furnishings-' + num + '-choice').remove();
         if (choices.length > 1) {
-            $j(furnishing_select_obj).after($j('<select>').css('margin-left', '8px').attr('id','id_furnishings-' + num + '-choice').attr('name','furnishings-' + num + '-choice').attr('type', 'text'));
+            $j(furnishing_select_obj).after($j('<select>').addClass('form-select').attr('id','id_furnishings-' + num + '-choice').attr('name','furnishings-' + num + '-choice').attr('type', 'text'));
             $j('#id_furnishings-' + num + '-choice').append($j('<option>').text('(option)'));
             var i;
             for (i in choices) {
                 $j('#id_furnishings-' + num + '-choice').append($j('<option>').val(choices[i]).text(choices[i]));
             }
         } else {
-            $j(furnishing_select_obj).after($j('<input>').css('margin-left', '8px').attr('id','id_furnishings-' + num + '-choice').attr('name','furnishings-' + num + '-choice').attr('maxlength', '200').attr('placeholder', '(option)').attr('type', 'text'));
+            $j(furnishing_select_obj).after($j('<input>').addClass('form-control').attr('id','id_furnishings-' + num + '-choice').attr('name','furnishings-' + num + '-choice').attr('maxlength', '200').attr('placeholder', '(option)').attr('type', 'text'));
         }
         if (value) {
             $j('#id_furnishings-' + num + '-choice').val(value);
@@ -77,7 +77,7 @@ function update_floating_choices(floating_select_obj, floating_choice_obj, value
     getChoices(furnishing, function(response) {
         var choices = response.choices;
         if (choices.length > 1) {
-            $j(floating_choice_obj).after($j('<select>').attr('id','equipment_choice').attr('name','choice').attr('type', 'text'));
+            $j(floating_choice_obj).after($j('<select>').addClass('form-select').attr('id','equipment_choice').attr('name','choice').attr('type', 'text'));
             $j(floating_choice_obj).remove();
             $j("#equipment_choice").append($j('<option>').text('(choice)').hide().css("display", "none"));
             $j("#equipment_choice > option")[0].disabled = true;
@@ -86,7 +86,7 @@ function update_floating_choices(floating_select_obj, floating_choice_obj, value
                 $j('#equipment_choice').append($j('<option>').val(choices[i]).text(choices[i]));
             }
         } else {
-            $j(floating_choice_obj).after($j('<input>').attr('id','equipment_choice').attr('name','choice').attr('maxlength', '200').attr('type', 'text'));
+            $j(floating_choice_obj).after($j('<input>').addClass('form-control').attr('id','equipment_choice').attr('name','choice').attr('maxlength', '200').attr('type', 'text'));
             $j(floating_choice_obj).remove();
         }
         if (value) {
