@@ -43,7 +43,7 @@
 </div>
 {% include "users/schedule_constraint_warnings.html" %}
 <div id='program_form' class='program_form_small'>
-<table cellpadding='3' style='width: 500px; margin: auto' border=1>
+<table cellpadding='3' style='width: 500px; max-width: 100%; margin: auto' border=1>
 <tr>
     <td colspan='3'>
     <b>Your schedule for {{ prog.niceName }} {% if num_classes == 0 %}is empty.  Please add classes below!{% endif %}</b>

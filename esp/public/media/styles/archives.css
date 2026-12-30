@@ -18,3 +18,18 @@
   margin-top: 0px;
   margin-bottom: 0px;
 }
+
+/* Phones: stack each viewing option's label above its field, and let the
+   fields shrink to the screen, instead of a two-column table wider than it. */
+@media (max-width: 575.98px) {
+  table.fullwidth, table.fullwidth > tbody, table.fullwidth > tbody > tr,
+  table.fullwidth > tbody > tr > th, table.fullwidth > tbody > tr > td {
+    display: block;
+    width: auto;
+  }
+
+  table.fullwidth input[type="text"], table.fullwidth select {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+}
