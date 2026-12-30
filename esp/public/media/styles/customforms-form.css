@@ -161,8 +161,11 @@ form.form_stacked fieldset{
     margin-left: 5px;
 }
 
+/* Fields keep the width their size or cols attribute gives them, but no wider
+   than the form, so long answers fit on a phone. */
 form input[type="text"], form input[type="url"], form input[type="email"], form input[type="number"], form input[type="password"], form textarea, form select, form .uneditable-input {
 	width: auto;
+	max-width: 100%;
 }
 
 div.required {

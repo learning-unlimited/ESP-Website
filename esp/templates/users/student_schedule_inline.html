@@ -43,7 +43,7 @@
 </div>
 {% include "users/schedule_constraint_warnings.html" %}
 <div id='program_form' class='program_form_small'>
-<table cellpadding='3' style='width: 500px; margin: auto' border=1>
+<table cellpadding='3' style='width: 500px; max-width: 100%; margin: auto' border=1>
 <tr>
     <td colspan='3'>
     <b>Your schedule for {{ prog.niceName }} {% if num_classes == 0 %}is empty.  Please add classes below!{% endif %}</b>
@@ -94,8 +94,8 @@
             <td width='20%' align='center' style='vertical-align: top !important;'>
             {% for cls in timeslot.1 %}
                 {% if cls.first_meeting_time %}
-                    <a id='remove_{{ timeslot.0.id }}_{{ cls.section.id }}' href='/learn/{{one}}/{{two}}/ajax_clearslot/{{timeslot.0.id}}?sec_id={{ cls.section.id }}' class='remove' data-remove-type='{% if cls.section.is_enrolled %}enrolled{% else %}applied{% endif %}' data-sec-code='{{ cls.section.emailcode }}'>[remove]</a>
-                    {% comment %}<a href='/learn/{{one}}/{{two}}/clearslot/{{timeslot.0.id}}?sec_id={{ cls.section.id }}' class='remove' data-remove-type='{% if cls.section.is_enrolled %}enrolled{% else %}applied{% endif %}' data-sec-code='{{ cls.section.emailcode }}'>[remove]</a>{% endcomment %}
+                    <a id='remove_{{ timeslot.0.id }}_{{ cls.section.id }}' href='/learn/{{one}}/{{two}}/ajax_clearslot/{{timeslot.0.id}}?sec_id={{ cls.section.id }}' class='remove' data-remove-type='{% if cls.section.is_enrolled %}enrolled{% else %}applied{% endif %}' data-sec-code='{{ cls.section.emailcode }}'>[remove {{ cls.section.emailcode }}]</a>
+                    {% comment %}<a href='/learn/{{one}}/{{two}}/clearslot/{{timeslot.0.id}}?sec_id={{ cls.section.id }}' class='remove' data-remove-type='{% if cls.section.is_enrolled %}enrolled{% else %}applied{% endif %}' data-sec-code='{{ cls.section.emailcode }}'>[remove {{ cls.section.emailcode }}]</a>{% endcomment %}
                 {% endif %}
                 <br />
             {% endfor %}
@@ -113,8 +113,8 @@
             <td width='15%' align='center' style='vertical-align: top !important;'>
             {% for cls in timeslot.1 %}
                 {% if cls.first_meeting_time %}
-                    <a id='remove_{{ timeslot.0.id }}_{{ cls.section.id }}' href='/learn/{{one}}/{{two}}/ajax_clearslot/{{timeslot.0.id}}?sec_id={{ cls.section.id }}' class='remove' data-remove-type='{% if cls.section.is_enrolled %}enrolled{% else %}applied{% endif %}' data-sec-code='{{ cls.section.emailcode }}'>[remove]</a>
-                    {% comment %}<a id='clearslotlink' href='/learn/{{one}}/{{two}}/clearslot/{{timeslot.0.id}}?sec_id={{ cls.section.id }}' class='remove' data-remove-type='{% if cls.section.is_enrolled %}enrolled{% else %}applied{% endif %}' data-sec-code='{{ cls.section.emailcode }}'>[remove]</a>{% endcomment %}
+                    <a id='remove_{{ timeslot.0.id }}_{{ cls.section.id }}' href='/learn/{{one}}/{{two}}/ajax_clearslot/{{timeslot.0.id}}?sec_id={{ cls.section.id }}' class='remove' data-remove-type='{% if cls.section.is_enrolled %}enrolled{% else %}applied{% endif %}' data-sec-code='{{ cls.section.emailcode }}'>[remove {{ cls.section.emailcode }}]</a>
+                    {% comment %}<a id='clearslotlink' href='/learn/{{one}}/{{two}}/clearslot/{{timeslot.0.id}}?sec_id={{ cls.section.id }}' class='remove' data-remove-type='{% if cls.section.is_enrolled %}enrolled{% else %}applied{% endif %}' data-sec-code='{{ cls.section.emailcode }}'>[remove {{ cls.section.emailcode }}]</a>{% endcomment %}
                 {% endif %}
                 <br />
             {% endfor %}

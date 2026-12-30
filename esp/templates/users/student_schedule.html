@@ -199,7 +199,7 @@ you arrive.
             <td width='25%' align='center' style="vertical-align: middle !important;">
             {% for cls in timeslot.1 %}
                 {% if cls.first_meeting_time %}
-                    <a href="/learn/{{one}}/{{two}}/clearslot/{{timeslot.0.id}}?sec_id={{ cls.section.id }}" class="remove" data-remove-type="{% if cls.section.is_enrolled %}enrolled{% else %}applied{% endif %}" data-sec-code="{{ cls.section.emailcode }}">[remove]</a>
+                    <a href="/learn/{{one}}/{{two}}/clearslot/{{timeslot.0.id}}?sec_id={{ cls.section.id }}" class="remove" data-remove-type="{% if cls.section.is_enrolled %}enrolled{% else %}applied{% endif %}" data-sec-code="{{ cls.section.emailcode }}">[remove {{ cls.section.emailcode }}]</a>
                 {% endif %}
                 <br />
             {% endfor %}
