@@ -41,6 +41,7 @@
         </div>
         <div class="card-body">
             <form action="" method="get" class="form-inline">
+                <input type="hidden" name="survey_id" value="{{ survey.id }}" />
                 {% if not is_favorite_class %}
                 <div class="form-group">
                     <label for="rating_cut">Minimum rating</label>
