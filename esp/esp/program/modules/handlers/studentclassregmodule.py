@@ -158,6 +158,14 @@ def apply_schedule_autocorrect(request, prog, webapp=False):
         request.autocorrected_sections = getattr(request, 'autocorrected_sections', []) + added
     return added
 
+def report_schedule_autocorrect(request):
+    """ Say what was added on the next page, for views that redirect instead
+    of rendering the schedule themselves. """
+    for section in getattr(request, 'autocorrected_sections', []):
+        messages.success(request, f"We updated your schedule: {section.title()} was added at "
+                                  f"{', '.join(section.friendly_times())}, so that your schedule "
+                                  "meets the program's requirements.")
+
 class StudentClassRegModule(ProgramModuleObj):
     doc = """Allows students to directly enroll in classes."""
     permission_types = ('Student/Classes',)
@@ -604,6 +612,7 @@ class StudentClassRegModule(ProgramModuleObj):
                 success = self.addclass_logic(request, tl, one, two, module, extra, prog)
 
             if success:
+                report_schedule_autocorrect(request)
                 return self.goToCore(tl)
 
         except ScheduleConstraintError as inst:

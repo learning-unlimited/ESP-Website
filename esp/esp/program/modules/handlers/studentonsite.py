@@ -49,7 +49,7 @@ from django.conf import settings
 from django.http import HttpResponseRedirect
 
 from esp.program.modules.handlers.studentregcore import StudentRegCore
-from esp.program.modules.handlers.studentclassregmodule import StudentClassRegModule, ScheduleConstraintError, check_schedule_constraints
+from esp.program.modules.handlers.studentclassregmodule import StudentClassRegModule, ScheduleConstraintError, check_schedule_constraints, report_schedule_autocorrect
 from esp.utils.ids import filter_by_id
 
 class StudentOnsite(ProgramModuleObj, CoreModule):
@@ -186,6 +186,7 @@ class StudentOnsite(ProgramModuleObj, CoreModule):
                 success = StudentClassRegModule.addclass_logic(request, tl, one, two, module, extra, prog, webapp=True)
 
             if success:
+                report_schedule_autocorrect(request)
                 return HttpResponseRedirect(prog.get_learn_url() + 'studentonsite')
         except ScheduleConstraintError as inst:
             messages.error(request, str(inst))

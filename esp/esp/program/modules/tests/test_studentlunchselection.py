@@ -480,6 +480,27 @@ class StudentLunchSelectionTest(ProgramFrameworkTest):
         self.assertEqual(autocorrect_schedule(self.student, self.program), [])
         self.assertFalse(self.lunch_registration_exists())
 
+    def test_autocorrect_is_reported_once_however_the_class_is_added(self):
+        """The form posts redirect, so the note has to reach the page after them."""
+        self.accept_lunch()
+        self.require_lunch(enforce=True, autocorrect=True)
+        section = self.program.sections().exclude(parent_class=self.lunch_class).first()
+        section.meeting_times.set([self.program.getTimeSlots().exclude(id=self.lunch_event.id).first()])
+        self.assertTrue(self.client.login(username=self.student.username, password='password'))
+        learn_url = self.program.get_learn_url()
+
+        for add_view, schedule_page, headers in [
+                ('addclass', 'studentreg', {}),
+                ('onsiteaddclass', 'studentonsite', {}),
+                ('ajax_addclass', 'studentreg', {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'})]:
+            with self.subTest(add_view=add_view):
+                StudentRegistration.objects.filter(user=self.student).delete()
+                response = self.client.post(learn_url + add_view, follow=True, **headers, data={
+                    'class_id': section.parent_class_id, 'section_id': section.id})
+                self.assertTrue(self.lunch_registration_exists())
+                self.assertEqual(response.content.decode().count('We updated your schedule'), 1)
+                self.assertNotContains(self.client.get(learn_url + schedule_page), 'We updated your schedule')
+
     def test_autocorrect_is_off_unless_the_constraint_asks_for_it(self):
         self.accept_lunch()
         self.require_lunch(enforce=True, autocorrect=False)
