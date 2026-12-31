@@ -50,14 +50,21 @@ from esp.middleware.threadlocalrequest import AutoRequestContext
 from django.http import HttpResponse
 from django.template.loader import select_template
 
-# A student on a full program used to be bounced to the "Program Full" page
-# before the registration page rendered, which hid the waitlist the program
-# offers.  Keep the Program Full page for programs that have no waitlist.
-meets_cap_or_waitlist = user_passes_test(
-    lambda moduleObj, request: (
+def studentreg_reachable(moduleObj, request):
+    """Whether a student may open the student registration page.
+
+    A full program normally sends the student to the "Program Full" page, but
+    a program that offers a waitlist still needs its registration page so the
+    student can join the waitlist.
+    """
+    return (
         moduleObj.program.user_can_join(request.user)
         or moduleObj.program.program_allow_waitlist
-    ),
+    )
+
+
+meets_cap_or_waitlist = user_passes_test(
+    studentreg_reachable,
     error_template='errors/program/program_full.html',
     require_login=False,
 )
