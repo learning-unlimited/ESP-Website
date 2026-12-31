@@ -149,6 +149,11 @@ On the theme setup page, the icon picker now lists Bootstrap Icons with a
 preview, and labels any unmatched icon "(not a Bootstrap Icons name)" so it is
 easy to find and replace.
 
+Admin Toolbar Position
+======================
+
+In every theme except "droplets" (where it is a menu in the navbar), and on sites with no theme selected, the Admin Toolbar is now closed until you need it, instead of covering part of the page. On tablets and computers it is a tab on the left edge of the window: click the tab to slide the toolbar in, and click it again (or press Esc) to close it. If you leave it open, it stays open on the next page. On phones it is a bar above the page. The toolbar's links are now dark grey, so they are easy to read whatever the theme's link colour, and the circles theme's toolbar now includes the extra links set in the theme settings.
+
 Collapsible Management Sections
 ===============================
 
