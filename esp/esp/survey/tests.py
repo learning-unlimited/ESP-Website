@@ -1008,6 +1008,25 @@ class TopClassesFilterTest(ProgramFrameworkTest):
                 self.assertEqual(response.context['survey'], survey)
                 self.assertContains(response, f'id="class_{self.cls.emailcode()}"')
 
+    def test_filter_stays_when_no_class_meets_the_minimums(self):
+        for survey, minimum in ((self.rating_survey, {'rating_cut': '5.0'}), (self.favorite_survey, {'num_cut': '2'})):
+            with self.subTest(survey=survey.name):
+                response = self.client.get(self.url, {'survey_id': survey.id, **minimum})
+                self.assertContains(response, 'No classes meet these minimums')
+                self.assertNotContains(response, 'There are no responses')
+                fields = self._filter_fields(response)
+                self.assertEqual(fields, {**fields, 'survey_id': str(survey.id), **minimum})
+
+    def test_survey_without_responses(self):
+        SurveyResponse.objects.all().delete()
+        for survey in (self.rating_survey, self.favorite_survey):
+            for num_cut in ('1', '0'):
+                with self.subTest(survey=survey.name, num_cut=num_cut):
+                    response = self.client.get(self.url, {'survey_id': survey.id, 'num_cut': num_cut})
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(self._filter_fields(response)['num_cut'], num_cut)
+                    self.assertNotContains(response, 'No classes meet these minimums')
+
 
 # ===== View Tests (regressions for #5991) =====
 

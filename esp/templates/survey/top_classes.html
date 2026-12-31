@@ -31,8 +31,6 @@
 
 <h1>{{ program.niceName }} {% if is_favorite_class %}Most Common Favorite Classes{% else %}Top-Rated Classes{% endif %}</h1>
 
-{% if perclass_data %}
-
 <div class="top-classes-filters">
     {# ---- Filter Panel ---- #}
     <div class="filter-panel card">
@@ -59,6 +57,7 @@
         </div>
     </div>
 
+    {% if perclass_data %}
     {# ---- Category Panel ---- #}
     <div class="filter-panel card">
         <div class="card-header">
@@ -78,8 +77,10 @@
             </div>
         </div>
     </div>
+    {% endif %}
 </div>
 
+{% if perclass_data %}
 {# ---- Data Table ---- #}
 <div class="top-classes-table-wrap table-responsive">
     <table class="table table-striped table-hover table-bordered top-classes-table">
@@ -128,8 +129,13 @@
 
 <div class="top-classes-empty">
     <span class="bi bi-info-circle"></span>
+    {% if has_responses %}
+    <p>No classes meet these minimums.</p>
+    <p><small>Lower them and click "Filter" to see more classes.</small></p>
+    {% else %}
     <p>There are no responses for this survey yet.</p>
     <p><small>Once students submit survey responses, top-rated classes will appear here.</small></p>
+    {% endif %}
 </div>
 
 {% endif %}
