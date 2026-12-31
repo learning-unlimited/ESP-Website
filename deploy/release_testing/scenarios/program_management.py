@@ -3,7 +3,7 @@
 import json
 
 from scenarios import scenario
-from scenarios.accounts import welcome_name
+from scenarios.accounts import toggle_toolbar, welcome_name
 
 PROG = 'SplashDev/2026'
 SCHEDULE_TAG = 'release_check_schedule'
@@ -310,9 +310,12 @@ def user_search(run):
     student = ESPUser.objects.get(username='student1')
     teacher = ESPUser.objects.get(username='teacher1')
     run.login_as('admin')
+    run.goto('/')
+    toggle_toolbar(run, True)
     for path in ('/', f'/learn/{PROG}/catalog', f'/manage/{PROG}/main'):
         run.goto(path)
-        run.check(f'The user search box is visible on {path}', run.page.locator('#usersearchform').first.is_visible())
+        run.check(f'With the admin toolbar open, the user search box is visible on {path}',
+                  run.page.locator('#usersearchform').first.is_visible())
     run.shot('The user search box in the admin toolbar', full_page=False)
 
     profile = student.getLastProfile()
@@ -327,6 +330,7 @@ def user_search(run):
         found = 'userview' in run.page.url and student.username in run.page.url or \
             run.page.locator(f'a[href*="username={student.username}"]').count() > 0
         run.check(f'Searching by {label} ("{query}") finds {student.username}', found, run.page.url.replace(run.base_url, ''))
+    toggle_toolbar(run, False)
     run.goto(f'/manage/userview?username={student.username}&program={prog.id}')
     run.shot(f"{student.username}'s user page for {prog.niceName()}")
 

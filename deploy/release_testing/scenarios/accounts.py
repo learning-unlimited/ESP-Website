@@ -27,11 +27,18 @@ def welcome_name(run):
 
 
 def admin_links(run):
-    """How many visible links go to administration pages (/manage, /admin), counting an
-    "Admin Toolbar" menu that holds them (droplets keeps them in one until it is opened)."""
-    links = run.page.locator('a[href^="/manage"], a[href^="/admin"]').evaluate_all(
-        'els => els.filter(e => e.offsetParent !== null).length')
-    return links + run.page.locator('a:text-is("Admin Toolbar"):visible').count()
+    """How many visible links go to administration pages (/manage, /admin), counting the
+    "Admin Toolbar" button or menu that holds them until it is opened."""
+    return run.page.locator('a[href^="/manage"]:visible, a[href^="/admin"]:visible, '
+                            'a:text-is("Admin Toolbar"):visible, button:text-is("Admin Toolbar"):visible').count()
+
+
+def toggle_toolbar(run, show):
+    """Open or close the admin toolbar, a tab at the side of the page (a bar at the top on phones)."""
+    button = run.page.locator('#adminbar > button.title')
+    if (button.get_attribute('aria-expanded') == 'true') != show:
+        button.click()
+        run.page.wait_for_timeout(300)  # It slides for 0.2 s
 
 
 def navbar_login(run, username, password):
@@ -90,6 +97,34 @@ def account_creation(run):
     run.note(f'Created {username} ({address}); Student group exists: {Group.objects.filter(name="Student").exists()}')
 
 
+def toolbar_views(run):
+    """Open the admin toolbar on a wide window, then on one the size of a phone."""
+    page = run.page
+    media_link = page.locator('#adminbar_content a:text-is("Manage media files")')
+    menu = page.locator('a:text-is("Admin Toolbar"):visible')
+    if menu.count():
+        # droplets has a menu in its navigation bar instead
+        menu.click()
+        run.check('Opening the admin toolbar menu shows its links', media_link.is_visible())
+        run.shot('The admin toolbar menu, opened', full_page=False)
+        return
+    run.check('The admin toolbar starts closed', not media_link.is_visible())
+    toggle_toolbar(run, True)
+    run.check('Opening it shows its links', media_link.is_visible())
+    run.shot('The admin toolbar, opened from the tab at the side', full_page=False)
+    run.goto(OTHER_PAGE)
+    run.check('It stays open on the next page', media_link.is_visible())
+    size = page.viewport_size
+    page.set_viewport_size({'width': 390, 'height': 844})
+    run.goto(OTHER_PAGE)
+    run.check('On a phone it starts closed, even if it was left open on a wide window', not media_link.is_visible())
+    run.shot('On a phone the admin toolbar is a bar at the top of the page', full_page=False)
+    toggle_toolbar(run, True)
+    run.check('Opening it on a phone shows its links', media_link.is_visible())
+    run.shot('The admin toolbar opened on a phone', full_page=False)
+    page.set_viewport_size(size)
+
+
 @scenario('Login: from anywhere on the site...', themed=True)
 def login_logout(run):
     from esp.users.models import ESPUser
@@ -118,6 +153,7 @@ def login_logout(run):
     run.check('Welcome box shows the admin\'s first name', welcome_name(run) == admin.first_name, welcome_name(run))
     run.check('Administrator links are visible to an admin', admin_links(run) > 0, f'{admin_links(run)} visible')
     run.note(f'After logging in from {OTHER_PAGE} the browser was on {run.page.url.replace(run.base_url, "")}')
+    toolbar_views(run)
     run.manual('Logging in on other browsers and operating systems (this run uses Chromium on Linux only).')
 
 
