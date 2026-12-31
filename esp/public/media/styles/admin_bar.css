@@ -51,6 +51,7 @@
 	/* Hidden rather than not displayed, so it can slide */
 	.adminbar_page #adminbar_content {
 		display: block;
+		columns: auto;
 		visibility: hidden;
 		max-height: calc(100vh - 85px);
 		overflow-y: auto;

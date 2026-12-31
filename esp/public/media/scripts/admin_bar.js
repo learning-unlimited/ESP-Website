@@ -18,8 +18,17 @@ ESP = (function () {
     return window.matchMedia('(min-width: 768px)').matches;
   }
 
+  // The browser can refuse access to localStorage; the toolbar then starts closed
+  function wasLeftOpen() {
+    try {
+      return localStorage.getItem('adminbar_open') == 'true';
+    } catch (e) {
+      return false;
+    }
+  }
+
   if (toolbar) {
-    setToolbarOpen(isSideTab() && localStorage.getItem('adminbar_open') == 'true');
+    setToolbarOpen(isSideTab() && wasLeftOpen());
     toolbar.addEventListener('keydown', function (event) {
       if (event.key == 'Escape' && toolbar.classList.contains('adminbar_open')) {
         ESP.toggleToolbar();
@@ -49,7 +58,9 @@ ESP = (function () {
       toolbar.classList.add('adminbar_sliding');
       setToolbarOpen(open);
       if (isSideTab()) {
-        localStorage.setItem('adminbar_open', open);
+        try {
+          localStorage.setItem('adminbar_open', open);
+        } catch (e) {}
       }
     },
     registerAdminModule: function (module) {
