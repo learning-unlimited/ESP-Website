@@ -154,12 +154,6 @@ Admin Toolbar Position
 
 In every theme except "droplets" (where it is a menu in the navbar), and on sites with no theme selected, the Admin Toolbar no longer covers the page. When the window is wide enough, it sits open to the left of the page. Otherwise it is a closed bar above the page; click its title to open it. In the bigpicture theme it is always above the page, because the page header is as wide as the window. The toolbar's links are now dark grey, so they are easy to read whatever the theme's link colour, and the circles theme's toolbar now includes the extra links set in the theme settings.
 
-If your site has template overrides for any of these files, compare them with the new versions after upgrading. The toolbar is now added in each theme's ``main.html``, so an old copy could leave the toolbar out or show it twice:
-
-- barebones and bigpicture: ``main.html`` and ``sidebar/admin.html``
-- circles: ``main.html`` and ``users/loginbox_content.html``
-- floaty, fruitsalad, and sites with no theme selected: ``main.html``
-
 Collapsible Management Sections
 ===============================
 
