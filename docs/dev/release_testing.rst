@@ -246,8 +246,8 @@ Run each command from the top of the repository.
    theme; everything else runs on ``--theme``
    (default ``fruitsalad``), which the site is left on afterwards. Loading a
    theme replaces the site's current one, so this too needs a disposable copy.
-   The program setup scenarios build on each other (they all use the program
-   that ``program_creation`` makes), so run that module as a whole; the
+   Most program setup scenarios use the program that ``program_creation``
+   makes, so choosing one of them runs that too; the
    resource type and floating resource they add to Splash Dev, and the
    settings they change on it so its copy can be recognised, are put back once
    all the runs are done, and the tags of the program they delete are removed. The program management scenarios change the seeded

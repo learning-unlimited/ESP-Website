@@ -1,14 +1,15 @@
 """Program initial setup: creating a program from a previous one, its resources,
 deadlines and volunteer shifts, the settings pages, and deleting a program.
 
-The scenarios build on each other: the first creates a program from the seeded
-Splash Dev program and the rest set it up, so run the module as a whole.
+Most scenarios build on each other: the first creates a program from the seeded
+Splash Dev program and the ones that need it set it up.
 """
 
 import time
 from datetime import timedelta
 
 from scenarios import cleanup, scenario
+from scenarios.support import tags_set
 
 TEMPLATE_URL = 'SplashDev/2026'
 STAMP = time.strftime('%H%M%S')
@@ -43,7 +44,7 @@ def remove_template_additions():
 
 def new_program(run):
     run.require('The program created in "Program creation" exists', STATE.get('url'),
-                'run the whole program_setup module')
+                'that scenario failed')
     return program(STATE['url'])
 
 
@@ -172,7 +173,7 @@ def program_creation(run):
               copy and (copy.seq, copy.required_label))
 
 
-@scenario('Program initial setup > Timeslots', 'Timeslots > Import')
+@scenario('Program initial setup > Timeslots', 'Timeslots > Import', needs=['program_creation'])
 def timeslots(run):
     old, new = program(TEMPLATE_URL), new_program(run)
     start = first_day(old) + timedelta(days=364)
@@ -198,7 +199,7 @@ def timeslots(run):
               f'{len(new.getTimeSlots())} timeslots; template has {len(old.getTimeSlots())}')
 
 
-@scenario('Program initial setup > Resource Types', 'Resource Types > Import')
+@scenario('Program initial setup > Resource Types', 'Resource Types > Import', needs=['program_creation'])
 def resource_types(run):
     from esp.resources.models import ResourceType
     old, new = program(TEMPLATE_URL), new_program(run)
@@ -227,7 +228,7 @@ def resource_types(run):
               copied and copied.choices)
 
 
-@scenario('Program initial setup > Classrooms', 'Classrooms > Import')
+@scenario('Program initial setup > Classrooms', 'Classrooms > Import', needs=['timeslots'])
 def classrooms(run):
     old, new = program(TEMPLATE_URL), new_program(run)
     run.login_as('admin')
@@ -252,7 +253,8 @@ def classrooms(run):
               f'missing {sorted(old_rooms - new_rooms)}')
 
 
-@scenario('Program initial setup > Floating resources', 'Floating resources > Import')
+@scenario('Program initial setup > Floating resources', 'Floating resources > Import',
+          needs=['timeslots', 'resource_types'])
 def floating_resources(run):
     old, new = program(TEMPLATE_URL), new_program(run)
     name = 'Release check cart'
@@ -278,7 +280,7 @@ def floating_resources(run):
     run.check('The floating resource was imported', any(r.name == name for r in new.getFloatingResources()))
 
 
-@scenario('Program initial setup > Deadlines', 'Change deadlines')
+@scenario('Program initial setup > Deadlines', 'Change deadlines', needs=['program_creation'])
 def deadlines(run):
     from esp.users.models import Permission
     new = new_program(run)
@@ -303,7 +305,8 @@ def deadlines(run):
     run.check('Teacher/All is open again', role_deadline_open(new, 'Teacher/All'))
 
 
-@scenario('Program initial setup > Volunteer timeslot setup', 'Volunteer timeslot setup > Import')
+@scenario('Program initial setup > Volunteer timeslot setup', 'Volunteer timeslot setup > Import',
+          needs=['program_creation'])
 def volunteer_timeslots(run):
     from esp.program.models import VolunteerRequest
     old, new = program(TEMPLATE_URL), new_program(run)
@@ -327,7 +330,7 @@ def volunteer_timeslots(run):
     run.check('Every template shift was imported', new_n == old_n + 1, f'{new_n} shifts; template has {old_n}')
 
 
-@scenario('Program settings page (/manage/[one]/[two]/settings)')
+@scenario('Program settings page (/manage/[one]/[two]/settings)', needs=['program_creation'])
 def program_settings(run):
     new = new_program(run)
     run.login_as('admin')
@@ -349,7 +352,7 @@ def program_settings(run):
               '; '.join(raw))
 
 
-@scenario('Program tag settings (/manage/[one]/[two]/tags)')
+@scenario('Program tag settings (/manage/[one]/[two]/tags)', needs=['program_creation'])
 def program_tags(run):
     from esp.tagdict.models import Tag
     new = new_program(run)
@@ -363,7 +366,7 @@ def program_tags(run):
               Tag.getProgramTag('bigboard_graph_drop_beg', new))
 
 
-@scenario('Module management page (/manage/[one]/[two]/modules)')
+@scenario('Module management page (/manage/[one]/[two]/modules)', needs=['program_creation'])
 def modules_page(run):
     new = new_program(run)
     run.login_as('admin')
@@ -384,22 +387,22 @@ def modules_page(run):
 def global_tags(run):
     from esp.tagdict.models import Tag
     run.login_as('admin')
-    run.goto('/manage/tags/')
-    run.shot('The global tag settings page')
-    was = run.page.locator('[name=contact_form_enabled]').is_checked()
 
     def save(value):
         box = run.reveal(run.page.locator('[name=contact_form_enabled]'))
         box.set_checked(value)
         submit(run, section_submit(box))
 
-    save(not was)
-    run.shot(f'After turning contact_form_enabled {"off" if was else "on"} and saving')
-    now = Tag.getBooleanTag('contact_form_enabled')
-    run.check(f'contact_form_enabled is now {not was}', now == (not was), now)
-    run.goto('/manage/tags/')
-    save(was)
-    run.check('Setting it back worked', Tag.getBooleanTag('contact_form_enabled') == was)
+    with tags_set({'contact_form_enabled': 'True'}):  # Puts the site's own setting back, even after an error
+        run.goto('/manage/tags/')
+        run.shot('The global tag settings page')
+        save(False)
+        run.shot('After turning contact_form_enabled off and saving')
+        now = Tag.getBooleanTag('contact_form_enabled')
+        run.check('contact_form_enabled is now False', now is False, now)
+        run.goto('/manage/tags/')
+        save(True)
+        run.check('Setting it back worked', Tag.getBooleanTag('contact_form_enabled') is True)
 
 
 @scenario('Categories, flags, and record types management (/manage/catsflagsrecs/)')
@@ -429,7 +432,8 @@ def catsflagsrecs(run):
     run.check('The record type was added', RecordType.objects.filter(name='release_check_' + STAMP).exists())
 
 
-@scenario('Program deletion', 'Required deleting some "protected" resource request objects')
+@scenario('Program deletion', 'Required deleting some "protected" resource request objects',
+          needs=['program_creation'])
 def program_deletion(run):
     from django.contrib.contenttypes.models import ContentType
     from esp.program.models import Program

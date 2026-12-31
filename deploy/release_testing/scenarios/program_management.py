@@ -241,26 +241,30 @@ def dashboard(run):
     cls = class_by_code(program(), 'M6')
     ClassSubject.objects.filter(id=cls.id).update(status=ClassStatus.UNREVIEWED)
     cls.sections.update(status=ClassStatus.UNREVIEWED)
-    run.login_as('admin')
-    run.goto(f'/manage/{PROG}/dashboard')
-    row = run.page.locator('tr', has_text=cls.title).first
-    row.scroll_into_view_if_needed()
-    run.shot(f'The dashboard with {cls.emailcode()} set back to unreviewed for this check', full_page=False)
-    row.locator('text=Status').first.click()
-    run.page.wait_for_timeout(800)
-    run.shot(f'After clicking "Status" for {cls.emailcode()}', full_page=False)
-    approve = run.page.get_by_role('button', name='Approve (all sections)')
-    run.require('The class details show an "Approve (all sections)" button', approve.count() > 0)
-    with run.page.expect_response(lambda r: 'reviewClass' in r.url) as saved:
-        approve.first.click()
-    run.page.wait_for_timeout(500)
-    run.shot('After approving it from the dashboard', full_page=False)
-    run.check('The approval request succeeds', saved.value.ok, saved.value.status)
-    cls = ClassSubject.objects.get(id=cls.id)
-    run.check(f'{cls.emailcode()} is approved', cls.status == ClassStatus.ACCEPTED, cls.status)
-    if cls.status != ClassStatus.ACCEPTED:
-        ClassSubject.objects.filter(id=cls.id).update(status=ClassStatus.ACCEPTED)
-        cls.sections.update(status=ClassStatus.ACCEPTED)
+    try:
+        run.login_as('admin')
+        run.goto(f'/manage/{PROG}/dashboard')
+        row = run.page.locator('tr', has_text=cls.title).first
+        row.scroll_into_view_if_needed()
+        run.shot(f'The dashboard with {cls.emailcode()} set back to unreviewed for this check', full_page=False)
+        row.locator('text=Status').first.click()
+        run.page.wait_for_timeout(800)
+        run.shot(f'After clicking "Status" for {cls.emailcode()}', full_page=False)
+        approve = run.page.get_by_role('button', name='Approve (all sections)')
+        run.require('The class details show an "Approve (all sections)" button', approve.count() > 0)
+        with run.page.expect_response(lambda r: 'reviewClass' in r.url) as saved:
+            approve.first.click()
+        run.page.wait_for_timeout(500)
+        run.shot('After approving it from the dashboard', full_page=False)
+        run.check('The approval request succeeds', saved.value.ok, saved.value.status)
+        cls = ClassSubject.objects.get(id=cls.id)
+        run.check(f'{cls.emailcode()} is approved', cls.status == ClassStatus.ACCEPTED, cls.status)
+    finally:
+        # Also when a step above fails before the approval
+        if ClassSubject.objects.get(id=cls.id).status != ClassStatus.ACCEPTED:
+            ClassSubject.objects.filter(id=cls.id).update(status=ClassStatus.ACCEPTED)
+            cls.sections.update(status=ClassStatus.ACCEPTED)
+            flush_cache()
 
 
 @scenario('User morphing')
