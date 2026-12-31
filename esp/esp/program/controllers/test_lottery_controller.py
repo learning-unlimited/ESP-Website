@@ -10,24 +10,29 @@ Note: save_assignments() creates only 'Enrolled' SRs — no waitlist records.
 Refs: #3780, #794
 """
 
+import json
+from datetime import datetime
 from unittest.mock import patch
 
 import numpy
 from django.contrib.auth.models import Group
+from django.db.models import Q
 from django.test import override_settings
 
 from esp.program.controllers.lottery import LotteryAssignmentController, LotteryException
 from esp.program.models import (
     ClassSection,
     ClassSubject,
+    Program,
     RegistrationProfile,
     RegistrationType,
     StudentRegistration,
     StudentSubjectInterest,
 )
+from esp.program.models.class_ import ClassCategories
 from esp.program.tests import ProgramFrameworkTest
 from esp.tagdict.models import Tag
-from esp.users.models import ESPUser, Permission, StudentInfo
+from esp.users.models import ESPUser, Permission, PersistentQueryFilter, StudentInfo
 
 
 # ---------------------------------------------------------------------------
@@ -652,3 +657,165 @@ class LotteryStudentLotteryTest(LotteryTestBase):
         Permission.objects.create(user=self.students[5], permission_type='Administer', program=None)
         self._select(self.students[:2], individually=[])
         self.assertIn(self.students[5].id, self._make_controller().lotteried_students)
+
+    def test_role_selection_with_a_user_filter_only_counts_the_filter_members(self):
+        # Like Permission.user_has_perm: a role permission that also has a user filter applies only to the filter's members
+        group = Group.objects.create(name='%s Winner' % self.program)
+        group.user_set.add(*self.students[:4])
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(id__in=[s.id for s in self.students[:2]]), ESPUser)
+        Permission.objects.create(role=group, user_filter=pqf, permission_type='OverridePhaseZero', program=self.program)
+        Tag.setTag('student_lottery_run', target=self.program, value='True')
+        self.assertFalse(self.students[2].can_skip_phase_zero(self.program))
+        ctrl = self._make_controller()
+        self.assertEqual(set(ctrl.lotteried_students), {s.id for s in self.students[:2]})
+
+    def test_administrator_role_with_a_user_filter_only_counts_the_filter_members(self):
+        # Like ESPUser.isAdministrator: an Administer role permission with a user filter covers only the filter's members
+        group = Group.objects.create(name='%s Filtered Admins' % self.program)
+        group.user_set.add(self.students[5], self.students[6])
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(id=self.students[5].id), ESPUser)
+        Permission.objects.create(role=group, user_filter=pqf, permission_type='Administer', program=self.program)
+        self._select(self.students[:2], individually=[])
+        self.assertFalse(self.students[6].isAdministrator(program=self.program))
+        self.assertEqual(set(self._make_controller().lotteried_students),
+                         {s.id for s in self.students[:2]} | {self.students[5].id})
+
+
+# ---------------------------------------------------------------------------
+# LotteryImportProgramScopingTest
+# ---------------------------------------------------------------------------
+
+class LotteryImportProgramScopingTest(LotteryTestBase):
+    """Saved lottery data naming another program's sections is refused (#6399)."""
+
+    def setUp(self):
+        super().setUp()
+        self.other_program = Program.objects.create(
+            url='Other/2099_Lottery', name='Other Lottery', grade_min=7, grade_max=12,
+        )
+        category, _ = ClassCategories.objects.get_or_create(category='Other lottery category')
+        other_class = ClassSubject.objects.create(
+            parent_program=self.other_program, category=category, title='Other class',
+            class_size_max=30, grade_min=7, grade_max=12, status=1,
+        )
+        self.other_section = other_class.add_section(duration=1.0)
+
+        self.ctrl = self._make_controller()
+        self.ctrl.compute_assignments()
+        self.assigned = int(numpy.sum(self.ctrl.student_sections))
+        self.assertGreater(self.assigned, 0)
+        self.data = self.ctrl.export_assignments()
+
+        # Admin of self.program only, through a program-scoped permission
+        self.progAdmin, _ = ESPUser.objects.get_or_create(username='lotteryprogadmin')
+        self.progAdmin.set_password('password')
+        self.progAdmin.save()
+        Permission.objects.create(user=self.progAdmin, permission_type='Administer', program=self.program)
+        self.assertTrue(self.progAdmin.isAdmin(self.program))
+        self.assertFalse(self.progAdmin.isAdmin(self.other_program))
+
+    def _data_with_section(self, section_id):
+        """The generated data with the first assigned section swapped for section_id, as a hand-made POST could."""
+        column = int(numpy.nonzero(self.ctrl.student_sections.any(axis=0))[0][0])
+        section_ids = self.ctrl.section_ids.copy()
+        section_ids[column] = section_id
+        return self._export(self.ctrl.student_ids, section_ids)
+
+    def _data_with_student(self, student_id):
+        """The generated data with the first assigned student swapped for student_id."""
+        row = int(numpy.nonzero(self.ctrl.student_sections.any(axis=1))[0][0])
+        student_ids = self.ctrl.student_ids.copy()
+        student_ids[row] = student_id
+        return self._export(student_ids, self.ctrl.section_ids)
+
+    def _export(self, student_ids, section_ids):
+        crafted = self._make_controller()
+        crafted.student_sections = self.ctrl.student_sections
+        crafted.student_ids = student_ids
+        crafted.section_ids = section_ids
+        return crafted.export_assignments()
+
+    def _enrolled(self, program):
+        return StudentRegistration.valid_objects().filter(
+            section__parent_class__parent_program=program, relationship__name='Enrolled',
+        ).count()
+
+    def _save_url(self):
+        return '/manage/{}/lottery_save'.format(self.program.url)
+
+    def test_import_accepts_own_program_sections(self):
+        ctrl = self._make_controller()
+        ctrl.import_assignments(self.data)
+        ctrl.save_assignments(try_mailman=False)
+        self.assertEqual(self._enrolled(self.program), self.assigned)
+
+    def test_import_refuses_other_program_section(self):
+        ctrl = self._make_controller()
+        with self.assertRaises(LotteryException):
+            ctrl.import_assignments(self._data_with_section(self.other_section.id))
+
+    def test_import_refuses_unknown_section(self):
+        missing_id = ClassSection.objects.order_by('-id').values_list('id', flat=True)[0] + 1000
+        ctrl = self._make_controller()
+        with self.assertRaises(LotteryException):
+            ctrl.import_assignments(self._data_with_section(missing_id))
+
+    def test_import_keeps_students_who_withdrew_their_preferences(self):
+        # Without a student lottery. Withdrawing expires a student's stars and priorities (StudentRegTwoPhase)
+        row = int(numpy.nonzero(self.ctrl.student_sections.any(axis=1))[0][0])
+        withdrawn = int(self.ctrl.student_ids[row])
+        StudentRegistration.valid_objects().filter(
+            user_id=withdrawn, section__parent_class__parent_program=self.program).update(end_date=datetime.now())
+        StudentSubjectInterest.valid_objects().filter(
+            user_id=withdrawn, subject__parent_program=self.program).update(end_date=datetime.now())
+        ctrl = self._make_controller()
+        self.assertNotIn(withdrawn, ctrl.lotteried_students)
+        ctrl.import_assignments(self.data)
+        ctrl.save_assignments(try_mailman=False)
+        self.assertEqual(self._enrolled(self.program), self.assigned)
+
+    def test_import_refuses_student_outside_lottery(self):
+        outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')
+        self.assertNotIn(outsider.id, self.ctrl.student_ids.tolist())
+        ctrl = self._make_controller()
+        with self.assertRaises(LotteryException):
+            ctrl.import_assignments(self._data_with_student(outsider.id))
+
+    def test_import_refuses_student_only_in_another_program(self):
+        outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')
+        StudentRegistration.objects.create(user=outsider, section=self.other_section, relationship=self.priority_rt)
+        ctrl = self._make_controller()
+        with self.assertRaises(LotteryException):
+            ctrl.import_assignments(self._data_with_student(outsider.id))
+
+    def test_lottery_save_refuses_student_outside_lottery(self):
+        outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')
+        self.assertTrue(self.client.login(username='lotteryprogadmin', password='password'))
+        response = self.client.post(self._save_url(), {'lottery_data': self._data_with_student(outsider.id)})
+        result = json.loads(response.content)['response'][0]
+        self.assertEqual(result['success'], 'no')
+        self.assertIn("aren't in this program's lottery", result['error_msg'])
+        self.assertFalse(StudentRegistration.objects.filter(user=outsider).exists())
+        self.assertEqual(self._enrolled(self.program), 0)
+
+    def test_lottery_save_refuses_other_program_section(self):
+        self.ctrl.save_assignments(try_mailman=False)
+        self.assertTrue(self.client.login(username='lotteryprogadmin', password='password'))
+        response = self.client.post(self._save_url(), {
+            'lottery_data': self._data_with_section(self.other_section.id),
+        })
+        self.assertEqual(response.status_code, 200)
+        result = json.loads(response.content)['response'][0]
+        self.assertEqual(result['success'], 'no')
+        self.assertIn("aren't in this program", result['error_msg'])
+        # Nothing written in the other program, and this program's saved enrollments are left as they were
+        self.assertFalse(StudentRegistration.objects.filter(section=self.other_section).exists())
+        self.assertEqual(self._enrolled(self.program), self.assigned)
+
+    def test_lottery_save_still_saves_own_program_data(self):
+        self.assertTrue(self.client.login(username='lotteryprogadmin', password='password'))
+        response = self.client.post(self._save_url(), {'lottery_data': self.data})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.content)['response'][0]['success'], 'yes')
+        self.assertEqual(self._enrolled(self.program), self.assigned)
+        self.assertEqual(self._enrolled(self.other_program), 0)

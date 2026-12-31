@@ -295,13 +295,12 @@ def profile_editor(request, prog_input=None, responseuponCompletion = True, role
 @login_required
 def myesp_onsite(request):
     user = request.user
-    if not user.isOnsite():
-        raise ESPError('You are not a valid onsite user, please go away.', log=False)
-
-    progs = Permission.program_by_perm(user, "Onsite")
-
     # Order them decreasing by id
-    progs = list(progs.order_by("-id"))
+    progs = list(Permission.program_by_perm(user, "Onsite").distinct().order_by("-id"))
+
+    # isOnsite() without a program only covers access to all programs
+    if not progs and not user.isOnsite():
+        raise ESPError('You are not a valid onsite user, please go away.', log=False)
 
     if len(progs) == 1:
         return HttpResponseRedirect(f'/onsite/{progs[0].getUrlBase()}/main')

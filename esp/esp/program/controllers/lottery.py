@@ -191,12 +191,15 @@ class LotteryAssignmentController(object):
                                           permission_type='Administer')
         selected = set(ESPUser.objects.filter(id__in=student_ids).filter(
             Q(id__in=perms.filter(user__isnull=False).values('user')) |
-            Q(groups__in=perms.filter(user__isnull=True, role__isnull=False).values('role')) |
+            # Role permissions that also have a user filter are left to the full check below, which applies them only
+            # to the filter's members, as Permission.user_has_perm and ESPUser.isAdministrator do
+            Q(groups__in=perms.filter(user__isnull=True, role__isnull=False, user_filter__isnull=True).values('role')) |
             Q(groups__name='Administrator') |
             Q(id__in=admin.filter(user__isnull=False).values('user')) |
-            Q(groups__in=admin.filter(user__isnull=True, role__isnull=False).values('role'))).values_list('id', flat=True))
-        if perms.filter(user_filter__isnull=False).exists():
-            # Dynamic user filters need the full check
+            Q(groups__in=admin.filter(user__isnull=True, role__isnull=False, user_filter__isnull=True).values('role'))
+        ).values_list('id', flat=True))
+        if perms.filter(user_filter__isnull=False).exists() or admin.filter(user_filter__isnull=False).exists():
+            # Dynamic user filters need the full check, which also counts administrators
             rest = ESPUser.objects.filter(id__in=set(student_ids) - selected)
             selected |= {user.id for user in rest if user.can_skip_phase_zero(self.program)}
         return selected
@@ -1020,6 +1023,11 @@ class LotteryAssignmentController(object):
         # ndmin is for corner cases where one of the array dimensions is 1.  If you don't include the ndmin parameter,
         # then "mono-dimensional axes will be squeezed" (see the numpy documentation), and the resulting array
         # would not have the right shape.
+        # This program's lottery students. Not self.student_ids: __init__ can return before setting it
+        lottery_student_ids = self.lotteried_students
+        if hasattr(lottery_student_ids, 'values_list'):
+            lottery_student_ids = lottery_student_ids.values_list('id', flat=True)
+        lottery_student_ids = set(lottery_student_ids)
         self.student_sections = numpy.loadtxt(BytesIO(data_parts[0]), ndmin=2)
         self.student_ids = numpy.loadtxt(BytesIO(data_parts[1]), ndmin=1)
         self.section_ids = numpy.loadtxt(BytesIO(data_parts[2]), ndmin=1)
@@ -1036,6 +1044,23 @@ class LotteryAssignmentController(object):
             keep = numpy.array([int(i) in winners for i in self.student_ids], dtype=bool)
             self.student_sections = self.student_sections[keep]
             self.student_ids = self.student_ids[keep]
+            # Selected students who withdrew their preferences since are still in this program's lottery
+            lottery_student_ids |= winners
+
+        # The data comes back from the page, so refuse sections of other programs before anything is saved
+        program_sections = set(ClassSection.objects.filter(parent_class__parent_program=self.program).values_list('id', flat=True))
+        if not set(self.section_ids.tolist()) <= program_sections:
+            raise LotteryException("These schedules include class sections that aren't in this program, so they weren't saved.")
+        others = [int(i) for i in set(self.student_ids.tolist()) - lottery_student_ids]
+        if others:
+            # Students who withdrew their preferences since the schedules were generated aren't lotteried any more, but
+            # withdrawing expires their stars and priorities rather than deleting them, so those still count
+            lottery_student_ids |= set(StudentRegistration.objects.filter(
+                user__in=others, section__parent_class__parent_program=self.program).values_list('user', flat=True))
+            lottery_student_ids |= set(StudentSubjectInterest.objects.filter(
+                user__in=others, subject__parent_program=self.program).values_list('user', flat=True))
+            if not set(others) <= lottery_student_ids:
+                raise LotteryException("These schedules include students who aren't in this program's lottery, so they weren't saved.")
 
     def clear_mailman_list(self, list_name):
         contents = list_contents(list_name)

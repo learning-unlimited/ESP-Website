@@ -108,7 +108,7 @@ Old programs will continue to enforce existing constraints. New programs will de
 
 The onsite class changes grid now reports the same notifications but can be overridden using the "Override size limits and schedule constraints" checkbox.
 
-The "autocorrect" checkbox on that page works again, and now requires the "enforce" checkbox. When adding a class would otherwise leave a student in violation of an enforced constraint, they are enrolled in a lunch period in a block they still have free. If they have no free lunch block they are blocked as usual. Programs that already had "autocorrect" checked will keep it on.
+The "autocorrect" checkbox on that page works again, and now requires the "enforce" checkbox. When adding a class would otherwise leave a student in violation of an enforced constraint, they are enrolled in a lunch period in a block they still have free, and a message says which one was added. If they have no free lunch block they are blocked as usual. Programs that already had "autocorrect" checked will keep it on.
 
 In terms of blocking, adding a class is refused only when it would use up their last opportunity to comply (e.g., filling their final free lunch block) and giving up a class is refused only when it breaks a requirement they were already meeting.
 
@@ -148,6 +148,11 @@ becomes "house" and "cog" becomes "gear"). A few Glyphicons have no close match
 On the theme setup page, the icon picker now lists Bootstrap Icons with a
 preview, and labels any unmatched icon "(not a Bootstrap Icons name)" so it is
 easy to find and replace.
+
+Admin Toolbar Position
+======================
+
+In every theme except "droplets" (where it is a menu in the navbar), and on sites with no theme selected, the Admin Toolbar is now closed until you need it, instead of covering part of the page. On tablets and computers it is a tab on the left edge of the window: click the tab to slide the toolbar in, and click it again (or press Esc) to close it. If you leave it open, it stays open on the next page. On phones it is a bar above the page. The toolbar's links are now dark grey, so they are easy to read whatever the theme's link colour, and the circles theme's toolbar now includes the extra links set in the theme settings.
 
 Collapsible Management Sections
 ===============================
@@ -232,6 +237,8 @@ Bug Fixes
 - On the statistics page (``/manage/statistics``), the "Enrollment and Attendance by # of Timeblocks" chart for the class hours query is drawn again, with each series' average in the legend. It had been blank since the site's charting library was updated to Highcharts 12. A series with no data, such as attendance before the program, is now listed without an average instead of "NaN".
 - On the big board, Shift-dragging a "popular classes" chart pans it again, up to the top of the tallest stacked column. Panning had stopped working, with a JavaScript error on every mouse move, since the site's charting library was updated to Highcharts 12.
 - In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
+- On sites with the contact form turned on (``contact_form_enabled``), messages are now sent whatever the visitor's email domain. Previously, unless the visitor's address was at the site's own domain or ``learningu.org``, they got an error page and the message was lost. Messages now come from the site's ``info@`` address instead of the visitor's. Replies still go to the visitor unless they chose to be anonymous, and the message now includes their email address.
+- ``/myesp/onsite/``, which takes onsite users to their program's onsite page, now works for users with onsite access to particular programs, such as the ``onsite`` user, which gets access to each new program. It used to tell them that they weren't a valid onsite user unless they had access to all programs.
 - While the class lottery holds a student, the registration checklist no longer shows the steps after it (such as "Sign up for Classes") as done, or counts them in its progress bar. Submitting class lottery preferences counted as signing up for classes, so students waiting on the class lottery saw a tick there and "4 of 4 registration requirements done".
 - The student registration checklist now shows steps whose deadline isn't open (such as "Financial Aid Application" or "Credit Card Payment") as "(closed)", or with the date they open. They used to stay links, which led to a page saying that student registration was closed.
 - A lunch period no longer counts as signing up for a class. Students with only a lunch period saw a tick beside "Sign up for Classes", and could confirm their registration without any classes even if that step was required.
@@ -244,6 +251,7 @@ Bug Fixes
 - On the class lottery's starring and ranking pages, the save button no longer covers the heading.
 - Student application questions for the whole program (rather than for a class) now have to be answered before "Extra Application Info" counts as done, and students' answers to them are saved. The step was marked done without them, and the answers were lost.
 - Submitting a copy of the student application page that was opened before a question was added to it (for instance, by signing up for a class with its own question in another tab) no longer erases the student's saved answer to that question.
+- On the top classes page of survey management, "Filter" now stays on the survey you chose. In a program with more than one student survey, it used to go back to the list of surveys and drop the new minimums. A minimum of 0 ratings no longer crashes the page.
 - The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing.
 - Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL.
 - The comm panel now warns you when embedded (pasted) images are removed from an email.
@@ -251,6 +259,7 @@ Bug Fixes
 - On the survey management pages, program administrators can no longer view, edit, move or delete another program's surveys and questions, add questions to another program's survey, or view its individual survey responses. Importing a survey from another program still works. Saving a survey or question that no longer exists now shows an error instead of creating a new one.
 - Survey results charts now show answer labels that contain parentheses, backslashes, apostrophes, quotation marks, "&" or "+" correctly.
 - On the Teacher Training and Interviews management page, program administrators can no longer view, edit, move or delete another program's events, or this program's class time blocks and other events that aren't teacher training or interviews, by posting their ID. Deleting another program's interview or training session no longer removes its teacher sign-ups, and deleting a class time block no longer removes its classrooms.
+- Saving lottery schedules on the Lottery Frontend page now refuses schedules that name class sections outside the program or students outside its lottery, so a program administrator can no longer change enrollments or class mailing lists in another program with a hand-made request. When a save is refused, the page now says so instead of reporting that the schedules were saved.
 
 Developer Notes
 ===============

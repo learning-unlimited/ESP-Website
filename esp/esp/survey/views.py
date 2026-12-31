@@ -830,6 +830,7 @@ def top_classes(request, tl, program, instance):
                 'rating_cut': 0,
                 'num_cut': num_cut,
                 'categories': categories,
+                'has_responses': bool(class_votes),
                 'is_favorite_class': True
             }
         else:
@@ -881,7 +882,8 @@ def top_classes(request, tl, program, instance):
             ]
             for c in initclass_data:
                 c['numratings'] = len(c['ratings'])
-                if c['numratings'] < num_cut:
+                # There's no average without ratings, even if num_cut is 0
+                if c['numratings'] < max(num_cut, 1):
                     continue
                 c['avg'] = sum(c['ratings']) * 1.0 / c['numratings']
                 if c['avg'] < rating_cut:
@@ -904,6 +906,7 @@ def top_classes(request, tl, program, instance):
                 'rating_cut': rating_cut,
                 'num_cut': num_cut,
                 'categories': categories,
+                'has_responses': any(c['numratings'] for c in initclass_data),
                 'is_favorite_class': False
             }
 

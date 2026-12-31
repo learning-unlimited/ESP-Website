@@ -10,6 +10,7 @@
 {% block body %}
 
 <a href="#content_area" class="skip-nav">Skip to main content</a>
+{% include "elements/admin_toolbar.html" %}
 
 {% block main %}
 <div id="page">
@@ -23,40 +24,12 @@
 </div>
 
 <div id="nav_area">
-    {% comment %} === Admin Toolbar (includes user search) === {% endcomment %}
-    {% load modules %}
     <style>
         #content_area h2, h3, p, form {
 	        padding-left: 0px;
 	        padding-right: 0px;
 }
     </style>
-    <link rel="stylesheet" type="text/css" href="/media/styles/admin_bar.css">
-        <div id="adminbar" class="admin" style="position: fixed !important">
-            <div class="title" onclick="ESP.toggleDisplay('adminbar_content');">Admin Toolbar</div>
-            <div id="adminbar_content"></div>
-        </div>
-    <script type="text/javascript">
-    var currentPrograms = [
-    {% for current_program in current_programs %}
-        {
-            urlBase: "{{ current_program.getUrlBase }}",
-            name: "{{ current_program.niceName }}",
-            class_search: {% if current_program|hasModule:"ClassSearchModule" %}true{% else %}false{% endif %}
-        },
-    {% endfor %}
-    ];
-
-    var debug = {{ settings.DEBUG|yesno:"true,false" }};
-    </script>
-    {{ theme.toolbar_links|json_script:"toolbar-links-data" }}
-    <script type="text/javascript">
-    var rawToolbarLinks = JSON.parse(document.getElementById('toolbar-links-data').textContent);
-    var toolbarLinks = Array.isArray(rawToolbarLinks) ? rawToolbarLinks : [];
-    </script>
-    <script type="text/javascript" src="/media/scripts/admin_bar.js"> </script>
-
-    {% comment %} === Ends Admin Toolbar (includes user search) === {% endcomment %}
 
     <div id="nav_buffer">
         <div id="nav_buffer_background">{{ theme.title_text }}</div>

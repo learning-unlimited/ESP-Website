@@ -181,9 +181,11 @@ def contact(request, section='esp'):
             user_agent_str = request.META.get('HTTP_USER_AGENT', "(not specified)")
 
             email = form.cleaned_data['sender']
+            extra_headers = {}
             if not anonymous:
                 logged_in_as = request.user.username if hasattr(request, 'user') and request.user.is_authenticated else "(not authenticated)"
-                usernames = ESPUser.objects.filter(email__iexact = email).values_list('username', flat = True)
+                if email:
+                    usernames = ESPUser.objects.filter(email__iexact = email).values_list('username', flat = True)
 
                 if usernames and not form.cleaned_data['decline_password_recovery']:
                     m = 'password|account|log( ?)in'
@@ -194,16 +196,15 @@ def contact(request, section='esp'):
                         form.data = MultiValueDict(form.data)
                         form.data['decline_password_recovery'] = True
 
-                if len(form.cleaned_data['name'].strip()) > 0:
-                    email = ESPUser.email_sendto_address(email, form.cleaned_data['name'])
+                if email:
+                    if len(form.cleaned_data['name'].strip()) > 0:
+                        email = ESPUser.email_sendto_address(email, form.cleaned_data['name'])
+                    extra_headers['Reply-To'] = email
 
-                if form.cleaned_data['cc_myself']:
-                    to_email.append(email)
-            else:
-                if form.cleaned_data['cc_myself']:
-                    bcc.append(email)
-
-                email = settings.CONTACTFORM_EMAIL_ADDRESSES[form.cleaned_data['topic'].lower()]
+                    if form.cleaned_data['cc_myself']:
+                        to_email.append(email)
+            elif email and form.cleaned_data['cc_myself']:
+                bcc.append(email)
 
             to_email.append(settings.CONTACTFORM_EMAIL_ADDRESSES[form.cleaned_data['topic'].lower()])
 
@@ -220,9 +221,14 @@ def contact(request, section='esp'):
                 }
                 msgtext = t.render(Context(context))
 
+                # send_mail only accepts "From" addresses on the site's own domain
+                from_name = Tag.getTag('full_group_name') or f'{settings.INSTITUTION_NAME} {settings.ORGANIZATION_SHORT_NAME}'
+                from_email = ESPUser.email_sendto_address(f'info@{settings.SITE_INFO[1]}', from_name)
+
                 send_mail(SUBJECT_PREPEND + ' '+ form.cleaned_data['subject'],
                     msgtext,
-                    email, to_email, fail_silently = True, bcc = bcc)
+                    from_email, to_email, fail_silently = True, bcc = bcc,
+                    extra_headers = extra_headers)
 
                 return HttpResponseRedirect(request.path + '?success')
 
