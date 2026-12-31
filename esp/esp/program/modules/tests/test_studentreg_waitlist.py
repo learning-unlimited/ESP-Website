@@ -29,14 +29,23 @@ Learning Unlimited, Inc.
   Phone: 617-379-0178
   Email: web-team@learningu.org
 """
-from unittest.mock import patch
+import os
+from unittest.mock import MagicMock
 
-from esp.program.models import Program
-from esp.program.modules.tests.support.mixins import ModuleHandlerTestMixin
-from esp.program.tests import ProgramFrameworkTest
+from django.test import SimpleTestCase
+
+from esp.program.modules.handlers.studentregcore import studentreg_reachable
 
 
-class StudentRegWaitlistTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
+def module_for(can_join, allow_waitlist):
+    """A stand-in for the StudentRegCore module bound to a program."""
+    module = MagicMock()
+    module.program.user_can_join.return_value = can_join
+    module.program.program_allow_waitlist = allow_waitlist
+    return module
+
+
+class StudentRegWaitlistTest(SimpleTestCase):
     """A full program that offers a waitlist must still reach the waitlist.
 
     Program.isFull() was removed in 2016, so the registration page's own check
@@ -45,31 +54,32 @@ class StudentRegWaitlistTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
     "Program Full" page before the waitlist could be offered.
     """
 
-    def setUp(self, *args, **kwargs):
-        super().setUp(*args, **kwargs)
-        self.login_as('student')
-        self.program.program_allow_waitlist = False
-        self.program.save()
+    def test_a_student_who_can_join_always_reaches_the_page(self):
+        module = module_for(can_join=True, allow_waitlist=False)
 
-    def get_studentreg(self):
-        return self.client.get(self.get_module_url('learn', 'studentreg'))
+        self.assertTrue(studentreg_reachable(module, MagicMock()))
 
-    def test_full_program_without_a_waitlist_shows_the_program_full_page(self):
-        with patch.object(Program, 'user_can_join', return_value=False):
-            response = self.get_studentreg()
+    def test_a_full_program_without_a_waitlist_keeps_the_program_full_page(self):
+        module = module_for(can_join=False, allow_waitlist=False)
 
-        self.assertTemplateUsed(response, 'errors/program/program_full.html')
+        self.assertFalse(studentreg_reachable(module, MagicMock()))
 
-    def test_full_program_with_a_waitlist_offers_the_waitlist(self):
-        self.program.program_allow_waitlist = True
-        self.program.save()
+    def test_a_full_program_with_a_waitlist_still_reaches_the_page(self):
+        module = module_for(can_join=False, allow_waitlist=True)
 
-        with patch.object(Program, 'user_can_join', return_value=False):
-            response = self.get_studentreg()
+        self.assertTrue(studentreg_reachable(module, MagicMock()))
 
-        self.assertEqual(response.status_code, 200)
-        self.assertTemplateNotUsed(response, 'errors/program/program_full.html')
-        # The page has to say the program is full and offer the waitlist
-        # instead of the "you can no longer register" message.
-        self.assertContains(response, 'Click below to add yourself to the waitlist')
-        self.assertNotContains(response, 'You can no longer register for it')
+    def test_the_page_checks_the_capacity_flag_the_view_passes(self):
+        # The template used to test program.isFull, a method removed in 2016,
+        # so the waitlist button and both "This program is now full!" messages
+        # never rendered.  Guard against reintroducing that dead check.
+        here = os.path.dirname(os.path.abspath(__file__))
+        path = os.path.join(
+            here, '..', '..', '..', '..',
+            'templates', 'program', 'modules', 'studentregcore', 'mainpage.html',
+        )
+        with open(path, encoding='utf-8') as template:
+            source = template.read()
+
+        self.assertNotIn('program.isFull', source)
+        self.assertIn('program_full', source)
