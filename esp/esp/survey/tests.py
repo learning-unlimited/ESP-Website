@@ -1300,6 +1300,62 @@ class SurveyOutputEscapingTest(TestCase):
                 for cut_off in ('Q', 'Don', 'Say ', 'C  '):
                     self.assertNotIn(cut_off, labels)
 
+    def test_histogram_keeps_no_image_when_ghostscript_fails(self):
+        import os
+        from esp.survey.templatetags import survey as survey_tags
+        attempts = []
+
+        def failing_gs(args):
+            output = next(a for a in args if a.startswith('-sOutputFile=')).split('=', 1)[1]
+            # Ghostscript dies after writing part of the image.
+            with open(output, 'wb') as image:
+                image.write(b'\x89PNG\r\n\x1a\npartial')
+            attempts.append(output)
+            return 1
+
+        with patch('esp.survey.templatetags.survey.subprocess.call', failing_gs):
+            survey_tags.histogram(['Yes', 'No'], 'format=html')
+
+        self.assertEqual(len(attempts), 1)
+        self.assertFalse(
+            os.path.exists(attempts[0]),
+            'a failed render left a partial image behind for the next request to serve')
+
+    def test_histogram_retries_the_render_after_a_failure(self):
+        from esp.survey.templatetags import survey as survey_tags
+        attempts = []
+
+        def failing_gs(args):
+            attempts.append(args)
+            return 1
+
+        with patch('esp.survey.templatetags.survey.subprocess.call', failing_gs):
+            survey_tags.histogram(['Yes', 'No'], 'format=html')
+            survey_tags.histogram(['Yes', 'No'], 'format=html')
+
+        self.assertEqual(len(attempts), 2)
+
+    def test_histogram_moves_a_finished_image_into_place(self):
+        import os
+        from django.conf import settings
+        from esp.survey.templatetags import survey as survey_tags
+        written = []
+
+        def working_gs(args):
+            output = next(a for a in args if a.startswith('-sOutputFile=')).split('=', 1)[1]
+            with open(output, 'wb') as image:
+                image.write(b'\x89PNG\r\n\x1a\ncomplete')
+            written.append(output)
+            return 0
+
+        with patch('esp.survey.templatetags.survey.subprocess.call', working_gs):
+            markup = survey_tags.histogram(['Yes', 'No'], 'format=html')
+
+        self.assertEqual(len(written), 1)
+        self.assertFalse(os.path.exists(written[0]), 'the temporary image was left behind')
+        name = markup.split('/media/images/histograms/')[1].split('"')[0]
+        self.assertTrue(os.path.exists(os.path.join(settings.MEDIA_ROOT, 'images', 'histograms', name)))
+
     def test_histogram_image_name_changes_with_template(self):
         from io import BytesIO
         from esp.survey.templatetags import survey as survey_tags
