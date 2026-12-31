@@ -442,7 +442,7 @@ def program_deletion(run):
         run.note('The confirmation page lists protected objects that have to be deleted first')
         run.manual('Delete the protected objects listed in the screenshot, then delete the program again.')
         return
-    submit(run, run.page.locator('#content input[type=submit]').first)
+    submit(run, run.page.locator('main input[type=submit]').first)
     run.shot('After confirming the deletion')
     run.check('The program is gone', not Program.objects.filter(id=new.id).exists())
     # Tags point at programs without a foreign key, so deleting the program leaves its tags behind

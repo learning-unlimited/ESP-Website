@@ -401,7 +401,7 @@ def top_rated_classes(run):
         run.shot('After changing the minimum rating to 1 and clicking "Filter"')
         both = [(x1.emailcode(), '4.50', '2'), (h3.emailcode(), '2.00', '1')]
         run.check('"Filter" stays on this survey when the program has several, and lists H3 too', listed() == both,
-                  page.locator('#content, #divmaintext').first.inner_text()[:200])
+                  page.locator('main').first.inner_text()[:200])
         run.goto(f'/manage/{PROG}/surveys/top_classes?survey_id={survey.id}&rating_cut=1')
         run.shot('With a minimum rating of 1')
         run.check('A lower minimum lists H3 too, below X1',

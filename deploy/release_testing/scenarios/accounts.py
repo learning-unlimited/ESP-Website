@@ -34,8 +34,9 @@ def admin_links(run):
 
 
 def toggle_toolbar(run, show):
-    """Open or close the admin toolbar, a tab at the side of the page (a bar at the top on phones)."""
-    button = run.page.locator('#adminbar > button.title')
+    """Open or close the admin toolbar: a tab at the side of the page (a bar at the top on phones), or on
+    droplets a menu in the navigation bar, which closes on each new page."""
+    button = run.page.locator('#adminbar > button.title, a:text-is("Admin Toolbar")')
     if (button.get_attribute('aria-expanded') == 'true') != show:
         button.click()
         run.page.wait_for_timeout(300)  # It slides for 0.2 s
@@ -101,10 +102,9 @@ def toolbar_views(run):
     """Open the admin toolbar on a wide window, then on one the size of a phone."""
     page = run.page
     media_link = page.locator('#adminbar_content a:text-is("Manage media files")')
-    menu = page.locator('a:text-is("Admin Toolbar"):visible')
-    if menu.count():
+    if page.locator('a:text-is("Admin Toolbar"):visible').count():
         # droplets has a menu in its navigation bar instead
-        menu.click()
+        toggle_toolbar(run, True)
         run.check('Opening the admin toolbar menu shows its links', media_link.is_visible())
         run.shot('The admin toolbar menu, opened', full_page=False)
         return

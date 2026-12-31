@@ -310,10 +310,9 @@ def user_search(run):
     student = ESPUser.objects.get(username='student1')
     teacher = ESPUser.objects.get(username='teacher1')
     run.login_as('admin')
-    run.goto('/')
-    toggle_toolbar(run, True)
     for path in ('/', f'/learn/{PROG}/catalog', f'/manage/{PROG}/main'):
         run.goto(path)
+        toggle_toolbar(run, True)
         run.check(f'With the admin toolbar open, the user search box is visible on {path}',
                   run.page.locator('#usersearchform').first.is_visible())
     run.shot('The user search box in the admin toolbar', full_page=False)
@@ -325,6 +324,7 @@ def user_search(run):
     if guardian and guardian.e_mail:
         searches.append(("parent's email", guardian.e_mail))
     for label, query in searches:
+        toggle_toolbar(run, True)
         run.page.fill('#usersearchform [name=userstr]', query)
         submit(run, run.page.locator('#usersearchform [type=submit]'))
         found = 'userview' in run.page.url and student.username in run.page.url or \
@@ -355,7 +355,7 @@ def user_search(run):
     run.check('The results can be selected, copied and pasted as text', names and all(n in pasted for n in names),
               pasted[:300])
     run.goto(f'/manage/userview?username={student.username}&program={prog.id}')
-    pasted = copy_and_paste(run, run.page.locator('#content, #divmaintext').first)
+    pasted = copy_and_paste(run, run.page.locator('main').first)
     run.check("So can a user page's details", student.email in pasted and student.username in pasted, pasted[:300])
 
     run.goto(f'/manage/userview?username={student.username}&program={prog.id}')

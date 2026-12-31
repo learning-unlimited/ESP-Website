@@ -36,12 +36,12 @@ def upload_and_delete(run):
         # Since #4525 the toolbar link opens the Site Media Manager, which links to the file browser
         toggle_toolbar(run, True)
         with page.expect_navigation():
-            page.locator('#adminbar').get_by_role('link', name='Manage media files').click()
+            page.locator('#adminbar_content').get_by_role('link', name='Manage media files').click()
         run.check('The admin toolbar\'s "Manage media files" opens the Site Media Manager',
                   '/manage/site_media' in page.url, f'it opens {page.url}')
         toggle_toolbar(run, False)
         run.shot('Where "Manage media files" in the admin toolbar leads')
-        link = page.locator('#content a[href*="/admin/filebrowser/browse"]')
+        link = page.locator('main a[href*="/admin/filebrowser/browse"]')
         run.check('The Site Media Manager links to the file browser', link.count() > 0)
         run.goto('/admin/filebrowser/browse/')
         run.shot('The file browser')
@@ -63,7 +63,7 @@ def upload_and_delete(run):
         with page.expect_navigation():
             page.locator('a.deletelink, a[href*="delete"]').first.click()
         run.shot('Confirming the deletion', full_page=False)
-        submit(run, page.locator('#content form [type=submit]').first)
+        submit(run, page.locator('main form [type=submit]').first)
         run.check('Deleting removes the file', not os.path.exists(path))
         response = run.context.request.get(run.url(served))
         run.check('and it is no longer served', response.status == 404, response.status)

@@ -145,7 +145,7 @@ def send_contact_message(run, anonymous):
     submit(run, page.locator('.contact-send'))
     run.shot(f'After {who} sends the message')
     run.check(f'A message from {who} is accepted', page.url.endswith('?success'),
-              page.locator('#content, #divmaintext').first.inner_text()[:400])
+              page.locator('main').first.inner_text()[:400])
     sent = [m for m in run.emails() if subject in ' '.join((m['Subject'] or '').split())]
     to = settings.CONTACTFORM_EMAIL_ADDRESSES['esp-web']
     run.check('and emailed to the address for its topic' + ('' if anonymous else ', with a copy to the visitor'),
