@@ -32,7 +32,7 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 from argcache            import cache_function
-from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, CoreModule, main_call, aux_call, _checkDeadline_helper, meets_cap
+from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, CoreModule, main_call, aux_call, _checkDeadline_helper, meets_cap, user_passes_test
 from esp.program.modules.checklist import get_checklist_context, required_steps_still_to_open
 from esp.program.controllers.confirmation import ConfirmationEmailController
 from esp.program.controllers.studentclassregmodule import RegistrationTypeController as RTC
@@ -49,6 +49,19 @@ from django.template import Template, Context
 from esp.middleware.threadlocalrequest import AutoRequestContext
 from django.http import HttpResponse
 from django.template.loader import select_template
+
+# A student on a full program used to be bounced to the "Program Full" page
+# before the registration page rendered, which hid the waitlist the program
+# offers.  Keep the Program Full page for programs that have no waitlist.
+meets_cap_or_waitlist = user_passes_test(
+    lambda moduleObj, request: (
+        moduleObj.program.user_can_join(request.user)
+        or moduleObj.program.program_allow_waitlist
+    ),
+    error_template='errors/program/program_full.html',
+    require_login=False,
+)
+
 
 class StudentRegCore(ProgramModuleObj, CoreModule):
     doc = """Serves the main page for student registration."""
@@ -327,7 +340,7 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
     @main_call
     @needs_student_in_grade
     @meets_deadline('/MainPage')
-    @meets_cap
+    @meets_cap_or_waitlist
     def studentreg(self, request, tl, one, two, module, extra, prog):
         """ Display a student reg page """
         self.request = request
@@ -349,6 +362,9 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
         context['checklist'] = {} if onsite else checklist
 
         context['canRegToFullProgram'] = request.user.canRegToFullProgram(prog)
+        # Program.isFull() was removed in 2016, so the template's check was
+        # always false; pass the same test @meets_cap uses instead.
+        context['program_full'] = not prog.user_can_join(request.user)
 
         context['one'] = one
         context['two'] = two
