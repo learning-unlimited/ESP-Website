@@ -1302,6 +1302,7 @@ class SurveyOutputEscapingTest(TestCase):
 
     def test_histogram_keeps_no_image_when_ghostscript_fails(self):
         import os
+        from django.conf import settings
         from esp.survey.templatetags import survey as survey_tags
         attempts = []
 
@@ -1314,12 +1315,19 @@ class SurveyOutputEscapingTest(TestCase):
             return 1
 
         with patch('esp.survey.templatetags.survey.subprocess.call', failing_gs):
-            survey_tags.histogram(['Broken render', 'No'], 'format=html')
+            markup = survey_tags.histogram(['Broken render', 'No'], 'format=html')
 
         self.assertEqual(len(attempts), 1)
         self.assertFalse(
             os.path.exists(attempts[0]),
             'a failed render left a partial image behind for the next request to serve')
+        #   The markup still points at the image the page would have served, so
+        #   check that path too: a renderer that installed a non-empty partial
+        #   file would pass the temporary-path check above and fail this one.
+        name = markup.split('/media/images/histograms/')[1].split('"')[0]
+        self.assertFalse(
+            os.path.exists(os.path.join(settings.MEDIA_ROOT, 'images', 'histograms', name)),
+            'the failed render installed an image at the path the page serves')
 
     def test_histogram_retries_the_render_after_a_failure(self):
         from esp.survey.templatetags import survey as survey_tags
@@ -1359,6 +1367,10 @@ class SurveyOutputEscapingTest(TestCase):
         # other histogram tests, which would otherwise skip their own renders.
         self.addCleanup(lambda: os.path.exists(final) and os.remove(final))
         self.assertTrue(os.path.exists(final))
+        #   An empty or half-written file would satisfy the existence check, so
+        #   compare what the page would serve with what Ghostscript wrote.
+        with open(final, 'rb') as image:
+            self.assertEqual(image.read(), b'\x89PNG\r\n\x1a\ncomplete')
 
     def test_histogram_image_name_changes_with_template(self):
         from io import BytesIO
