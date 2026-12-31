@@ -956,6 +956,78 @@ class TeacherSurveyMultiSectionTest(ProgramFrameworkTest):
         self.assertIn('>2<', summary_section)
 
 
+class TopClassesFilterTest(ProgramFrameworkTest):
+    """The "Filter" form on the top classes page of a program with several student surveys."""
+
+    def setUp(self, *args, **kwargs):
+        kwargs.update({
+            'num_timeslots': 1, 'timeslot_length': 50, 'timeslot_gap': 10,
+            'num_teachers': 1, 'classes_per_teacher': 1, 'sections_per_class': 1,
+            'num_rooms': 1,
+        })
+        super().setUp(*args, **kwargs)
+        self.url = f'/manage/{self.program.getUrlBase()}/surveys/top_classes'
+        self.client.login(username=self.admins[0].username, password='password')
+
+        self.cls = self.program.classes()[0]
+        rating_type, _ = QuestionType.objects.get_or_create(
+            name='numeric rating', is_numeric=True, is_countable=True,
+            _param_names='Number of ratings|Lower text|Middle text|Upper text')
+        self.rating_survey = self._answered_survey(
+            Question(name='Overall rating', question_type=rating_type, per_class=True, seq=0,
+                     _param_values='5|Bad|Okay|Great'),
+            4, self.cls.get_sections()[0])
+        self.favorite_survey = self._answered_survey(
+            Question(name='Which class did you like best?', seq=0,
+                     question_type=QuestionType.objects.get(name='Favorite Class')),
+            self.cls.id)
+
+    def _answered_survey(self, question, answer, target=None):
+        """A student survey with one question and one response to it."""
+        question.survey = Survey.objects.create(
+            name=f'{question.question_type} survey', program=self.program, category='learn')
+        question.save()
+        Answer.objects.create(
+            survey_response=SurveyResponse.objects.create(survey=question.survey),
+            question=question, target=target, answer=str(answer))
+        return question.survey
+
+    def _filter_fields(self, response):
+        """What the browser sends when "Filter" is clicked."""
+        form = re.search(r'<form action="" method="get".*?</form>', response.content.decode(), re.DOTALL).group()
+        return {re.search(r'name="(\w+)"', field).group(1): re.search(r'value="([^"]*)"', field).group(1)
+                for field in re.findall(r'<input[^>]*>', form)}
+
+    def test_filter_stays_on_the_chosen_survey(self):
+        self.assertContains(self.client.get(self.url), 'Please Select a Survey')
+        for survey in (self.rating_survey, self.favorite_survey):
+            with self.subTest(survey=survey.name):
+                fields = self._filter_fields(self.client.get(self.url, {'survey_id': survey.id}))
+                response = self.client.get(self.url, fields)
+                self.assertNotContains(response, 'Please Select a Survey')
+                self.assertEqual(response.context['survey'], survey)
+                self.assertContains(response, f'id="class_{self.cls.emailcode()}"')
+
+    def test_filter_stays_when_no_class_meets_the_minimums(self):
+        for survey, minimum in ((self.rating_survey, {'rating_cut': '5.0'}), (self.favorite_survey, {'num_cut': '2'})):
+            with self.subTest(survey=survey.name):
+                response = self.client.get(self.url, {'survey_id': survey.id, **minimum})
+                self.assertContains(response, 'No classes meet these minimums')
+                self.assertNotContains(response, 'There are no responses')
+                fields = self._filter_fields(response)
+                self.assertEqual(fields, {**fields, 'survey_id': str(survey.id), **minimum})
+
+    def test_survey_without_responses(self):
+        SurveyResponse.objects.all().delete()
+        for survey in (self.rating_survey, self.favorite_survey):
+            for num_cut in ('1', '0'):
+                with self.subTest(survey=survey.name, num_cut=num_cut):
+                    response = self.client.get(self.url, {'survey_id': survey.id, 'num_cut': num_cut})
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(self._filter_fields(response)['num_cut'], num_cut)
+                    self.assertNotContains(response, 'No classes meet these minimums')
+
+
 # ===== View Tests (regressions for #5991) =====
 
 class SurveyReviewSingleErrorHandlingTest(ProgramFrameworkTest):

@@ -747,65 +747,6 @@ content: '*';
 }
 
 /*
- * Admin Toolbar
- */
-#adminbar {
-position: absolute;
-top: 10px; left: 10px;
-width: 200px;
-background: #eee;
-border: 1px #aaa solid;
-z-index: 100;
-}
-
-#adminbar > .title {
-padding: 2px;
-text-align: center;
-font-weight: bold;
-cursor: pointer;
-}
-
-/*#adminbar > .title:hover {
-background: #e4e4e4;
-}*/
-
-#adminbar_content .title {
-padding: 2px;
-background: #ccc;
-border-top: 1px solid #aaa;
-cursor: pointer;
-}
-
-#adminbar_content .title:hover {
-background: #bbb;
-}
-
-#adminbar_content small {
-    font-size: smaller;
-}
-
-#adminbar_content .content {
-    padding: 8px;
-}
-
-#adminbar_content form, #adminbar_content .input-append {
-    margin: 0;
-}
-
-#adminbar_content a {
-    color: #333333;
-    /* Bootswatch dark themes (e.g. Slate) set $link-color: $white, which makes
-       links invisible on the admin bar's hardcoded #eee background. Pin to dark. */
-}
-
-@media (max-width: $navbarCollapseWidth) {
-    #adminbar_content a {
-        color: #999999;
-    }
-}
-
-
-/*
  * Page elements
  */
 

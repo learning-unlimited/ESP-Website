@@ -82,9 +82,9 @@ Lotteries and Module Schedules
 While "Force show required modules" is on:
 
 - **Class lottery (two-phase registration):** students are held at the class lottery from before the module opens (seeing when it opens) until it closes on the module schedule, including after they submit their preferences, so the module no longer needs to be disabled once the class lottery is over. Its open and close times also set the ``Student/Classes/Lottery`` deadline, and closing that deadline on the deadlines page also ends the class lottery. The "Send Me a Confirmation Email" button is now "Submit my preferences".
-- **Student lottery (phase zero):** students stay on the lottery page until they are selected, even after the module closes. It is now listed in the registration checklist.
+- **Student lottery (phase zero):** students stay on the lottery page until they are selected, even after the module closes. Students who weren't selected, or didn't enter, can no longer get around this by going straight to the address of a later step (such as the class lottery or class registration). The lottery is now listed in the registration checklist.
 - **Registration checklist:** it tells students when they are waiting on a lottery, lists the steps that open after each lottery (without showing them as done while a student is still held at the class lottery), and hides the later steps (and the other registration requirements) from students who weren't selected in the student lottery.
-- **Closed modules:** required modules outside their time window on the module schedule are no longer forced on students. The checklist lists modules outside their window as "(closed)", or with the date they open.
+- **Closed modules:** required modules outside their time window on the module schedule are no longer forced on students.
 
 .. figure:: ../../images/studentreg/lottery_steps_after_lotteries.png
 
@@ -97,6 +97,17 @@ While "Force show required modules" is on:
 .. figure:: ../../images/studentreg/lottery_not_selected.png
 
    Figure 7: A student who wasn't selected in the student lottery
+
+Whether or not that setting is on:
+
+- **Student lottery winners:** running the student lottery now opens the registration main page to the winners, and each later step opens to them on its own deadline. The option to open every step to the winners at once (the ``Student/All`` deadline) is no longer checked by default, because it let them sign up for classes while the class lottery was still open. If your program relied on it, check the option, or open the deadlines of the later steps for students (such as ``Student/Classes/Lottery`` for the class lottery).
+- **Class lottery after a student lottery:** the class lottery now leaves out students who weren't selected in the student lottery or didn't enter it. Previously it gave classes to anyone who had starred or ranked classes.
+- **Closed steps:** in the student registration checklist, a step that isn't open, because of either the module schedule or its deadline, is now shown as "(closed)" or with the date it opens. It used to be a link to a page saying that registration was closed.
+- **Confirming registration:** students can now confirm only once every required step has opened and they have done it. The registration main page lists the steps that are still to open. For example, if Student Class Registration is required, students can't confirm before class registration opens, even if the class lottery has already given them classes. A required step that has closed on the module schedule no longer stops students from confirming.
+- **New programs with a lottery:** the new program form now asks for the dates of each lottery you select and when class registration opens, and sets a separate deadline for each step. Previously all of the steps opened at once. The student webapp and removing classes after registration closes aren't opened for these programs, so open ``Student/Webapp`` and ``Student/Removal`` on the deadlines page if you need them.
+- **After registration closes:** in new programs, students can still open the registration main page to see their schedule. To allow this in an existing program, open ``Student/MainPage`` for students on the deadlines page.
+
+The documentation now has step-by-step instructions for `setting up student registration <../../program_modules.rst#setting-up-student-registration>`_, with or without lotteries.
 
 The student lottery (phase zero) modules have been renamed to "Program Lottery Registration" and "Manage Program Lottery", and the headings of the student lottery pages (including the page shown when the lottery has closed) now say "Program Lottery". Other text on those pages, the confirmation email and the registration checklist still call it the student lottery.
 
@@ -119,7 +130,7 @@ Old programs will continue to enforce existing constraints. New programs will de
 
 The onsite class changes grid now reports the same notifications but can be overridden using the "Override size limits and schedule constraints" checkbox.
 
-The "autocorrect" checkbox on that page works again. When a student would otherwise be warned or blocked, they are enrolled in a lunch period in a block they still have free. If they have no free lunch block they are warned or blocked as usual.
+The "autocorrect" checkbox on that page works again, and can now only be used together with "enforce". When adding a class would otherwise break a lunch constraint, the student is enrolled in a lunch period in a block they still have free, and a message tells them which one was added. If they have no free lunch block, they are blocked as usual. Programs that already had "autocorrect" checked will keep it on, so their students may start being given lunch periods again.
 
 In terms of blocking, adding a class is refused only when it would use up their last opportunity to comply (e.g., filling their final free lunch block) and giving up a class is refused only when it breaks a requirement they were already meeting.
 
@@ -261,6 +272,27 @@ Survey Feedback for Teachers
 
 Teachers can now see the student survey feedback for every class they have taught, across all programs, on a single page (``/myesp/survey_responses``), linked from their account page. The page starts with a summary table of each class with the average score on the survey's first per-class rating question, followed by each class's full responses. Admins can use the same page to look up any teacher's feedback.
 
+Admin Toolbar
+=============
+
+The Admin Toolbar no longer covers part of the page. In every theme except droplets (where it is still a menu in the navigation bar), it now stays closed until you need it:
+
+- On computers and tablets, it is a tab on the left edge of the window. Click the tab to slide the toolbar open, and click it again (or press Esc) to close it. If you leave it open, it stays open on the next page.
+- On phones, it is a bar at the top of the page.
+
+Sites with no theme selected now have the toolbar too.
+
+Email to Site Addresses
+=======================
+
+Forwarding of email sent to addresses at your site (such as class lists, email redirects and users' ``username@`` addresses) works again, and has been improved:
+
+- Only email from someone with an account on the site is forwarded. If your chapter sends email from a shared mailbox (such as a chapter Gmail account), that email address needs its own administrator account on the site.
+- Anyone with an account can write to a teacher's or administrator's site address. Teachers and administrators can now also write to a student's site address.
+- Forwarded email now comes from the sender's site address. This keeps their personal email address private and makes the email less likely to be marked as spam.
+- Replies to email sent to a class list or redirect now go to the whole list, instead of only to the sender.
+- If an email can't be delivered, such as when the address doesn't exist, the sender gets an "undeliverable" reply (at most one a day).
+
 Website Documentation
 =====================
 
@@ -306,8 +338,6 @@ Themes
   - The login and account creation pages no longer show a second login box in the sidebar or navigation bar
 
 - Navigation bar entries with no text no longer show up as empty bullet points
-- The admin toolbar box now starts below the barebones theme's navigation bar instead of covering it
-- Sites with no theme selected now show administrators the Admin Toolbar (user search and admin links), as themed sites do
 
 Scheduling
 ~~~~~~~~~~
@@ -318,6 +348,13 @@ Scheduling
 - Fixed scheduled classes sometimes disappearing from the scheduler even though they were saved
 - Fixed hover information getting stuck on the screen
 - In the AJAX scheduler, pressing Delete while typing in a text box (such as a class filter) no longer unschedules the selected class, and typing "/" there no longer jumps to the class search box
+- The AJAX scheduler stays in sync better, especially when several admins use it at once
+
+  - The class or moderator you have selected stays selected when recent changes are loaded, unless another admin changed it
+  - If one of your changes is rejected, the class goes back to where it really is, including any move another admin has just made
+  - If another admin schedules a class that was added after you opened the scheduler, you are now asked to reload the page, instead of missing every later change without any warning
+  - The scheduler no longer gets stuck loading after a recently scheduled class is deleted
+
 - Fixed the automatic scheduling assistant sometimes failing to save a schedule or swap classes
 - Fixed several cases where out-of-date information (such as moderator assignments) was shown until the cache was cleared
 - In the AJAX scheduler, scheduling, moderator, comment and swap actions now only affect the current program's sections, and a malformed request is refused with an error message instead of crashing or partly applying a swap. The "Set Comment" dialog now warns when a comment is over its 256-character limit
@@ -348,6 +385,8 @@ Program Management
   - Importing classrooms or equipment from a previous program no longer creates furnishing and equipment types for items that weren't selected
 
 - Fixed the "Open" button on the deadlines page for expired deadlines that have no start date
+- Opening a deadline for a particular group of users on the deadlines page no longer opens that step to everyone who is logged in
+- On the Teacher Training and Interviews page, an administrator of one program can no longer view, edit, move or delete another program's events
 - Fixed an error when deleting a class, and the "Cancel" button on the delete section page now returns to the class management page
 - On the new class flag form, pressing Tab from the comment box now moves to the Save button
 
@@ -411,6 +450,10 @@ Student Registration
 - Students can now check "I do not need a paper schedule printed for me"; they are left out of batch-printed schedules and shown their check-in barcode instead
 - The error page students see when they aren't in a program's grade range now names the program session and its allowed grades and points them to current programs
 - Changing a student's grade now takes effect immediately for grade checks in registration
+- A lunch period no longer counts as signing up for a class. Students with only a lunch period saw "Sign up for Classes" as done, and could confirm their registration without any classes
+- Students who have confirmed their registration can still view their receipt if they later have a required step left to do, such as after dropping all of their classes
+- Before class registration opens, the schedule on the registration main page now says when it opens, instead of saying that registration is no longer open and telling students to click "Confirm"
+- Submitting the student application page no longer erases the answer to a question that was added after the page was opened
 - The lunch period page now shows each day's saved lunch choice correctly, and a choice that can't be saved shows its reason with that day's choices
 - Extra costs and payment fixes
 
@@ -434,9 +477,15 @@ Lotteries and Two-Phase Registration
 
   - Ranking a class that has more than one section starting in the same timeblock now saves the choice
   - Rankings for classes or sections that haven't been approved are no longer saved
+  - The save button on the starring and ranking pages no longer covers the heading
   - If the JSON Data module is disabled, the lottery pages explain how to fix it instead of loading forever
 
-- Program lottery fixes: the "% Accepted" statistics no longer show 0, moving a student to a different lottery group now says "moved", and saving a lottery record without a program shows an error
+- Program lottery fixes: the "% Accepted" statistics no longer show 0, moving a student to a different lottery group now says "moved", saving a lottery record without a program shows an error, and students who entered alone are no longer told that "your group was not selected"
+- Class lottery saving fixes
+
+  - Saving new class lottery results now also updates the schedules of students who lost a class
+  - Schedules that include another program's classes, or students who aren't in the lottery, are refused, and the page now says why when schedules can't be saved
+  - On sites that use Mailman, a class's mailing list now includes the students from all of its sections, instead of only the last one
 
 Teacher Registration
 ~~~~~~~~~~~~~~~~~~~~
@@ -522,6 +571,7 @@ Surveys
 - Survey results charts now show answer labels that contain parentheses, backslashes, apostrophes, quotation marks, "&" or "+" correctly
 - Survey questions are now checked more carefully when building a survey
 - On the survey management page, buttons that need surveys are greyed out when the program has none, and the question preview works again
+- On the "Top-Rated Classes" page, the "Filter" button now stays on the survey you chose, and a minimum of 0 ratings no longer crashes the page
 - Survey answers saved before the switch to Python 3 now show correctly: text answers no longer start with a stray ":", and answers to checkbox questions where more than one box was checked now show the boxes that were checked, instead of unreadable text
 - The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing
 - Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL
@@ -571,6 +621,7 @@ Onsite
 - Schedule printing improvements: a "Start fresh" option, a fixed automatic printer page, and ``poll_schedules.sh`` now takes the program as an argument
 - Accounts made with the bulk account creation tool now get a basic profile (student accounts default to grade 9), so they show up in onsite searches by grade and class lists
 - Fixed a crash when registering a new student onsite
+- The ``/myesp/onsite/`` page now works for onsite users who only have access to particular programs, such as the ``onsite`` user. It used to say that they weren't a valid onsite user
 - The unenroll students page no longer pre-selects past timeslots, and the mass checkout confirmation reports the right number of students
 - Timeslot labels now show AM or PM on the start time as well as the end time
 - The missing teachers page of teacher check-in no longer crashes when its link names a date or time slot that isn't part of the program: an unknown date shows all days with a warning, and an unknown time slot gives a "not found" page
@@ -600,10 +651,10 @@ Communications Panel and Email
 - Group texts no longer stop partway through when a recipient has no contact info
 - The email preview now reliably grows to fit the email, up to a maximum height
 - Director email addresses and outgoing "From" addresses now accept ``learningu.org`` at any subdomain depth
+- On sites with the contact form turned on (``contact_form_enabled``), messages are now sent whatever the visitor's email address is. Previously, most visitors got an error page and their message was lost
 - Email fixes
 
   - Emails to users whose usernames contain spaces or special characters no longer fail, and their unsubscribe links work
-  - Emails sent to a site email address that doesn't exist now get an "undeliverable" reply, if the sender has an account on the site
   - Students on a class mailing list more than once get only one copy, students who drop all their classes are removed from the program list, and class emails reach a teacher's new address right away
   - Email delivery failure notifications now go to the right senders
   - Fixed garbled text in class change emails and the sender address of grade change request emails
@@ -639,7 +690,7 @@ Accounts and Profiles
 Accessibility and Mobile
 ~~~~~~~~~~~~~~~~~~~~~~~~
 - Improved accessibility across the site: pages declare their language, images have descriptions, form fields have labels, status messages are announced, every theme has a "Skip to main content" link, and keyboard focus is clearly visible
-- Several registration pages, the circles and floaty themes, and the droplets theme's form fields now fit on phones, and the barebones and bigpicture navigation bars no longer cover the top of the page on phones
+- Several registration pages, custom forms, the volunteer sign-up page, the class archives, the circles and floaty themes, and the droplets theme's form fields now fit on phones, and the barebones and bigpicture navigation bars no longer cover the top of the page on phones
 - Many pop-up dialogs, such as the class cancellation and schedule removal confirmations, now use the site's theme styling
 - Scrolling with the mouse wheel no longer changes a selected number field
 
@@ -675,6 +726,8 @@ Development changes
 - Removed raven (Sentry), pyinotify, pylibmc, xlwt, the miniblog app and the unused bundled YUI and jsTree libraries
 - Renamed the ``default_images`` and ``default_styles`` media folders to ``images`` and ``styles``
 - The onsite webapp maps now use a ``GOOGLE_MAPS_EMBED_KEY`` setting in ``local_settings.py``
+- Rewrote the incoming mail script (``esp/mailgates/mailgate.py``) for Python 3. It forwards mail through the new ``MAILGATE_EMAIL_BACKEND`` setting, which must be an SMTP backend; sites that send through SendGrid also need to set its SMTP settings in ``local_settings.py`` (see ``docs/dev/email.rst``)
+- The admin toolbar is now in a shared template, ``elements/admin_toolbar.html``. Sites with template overrides of ``main.html``, ``sidebar/admin.html`` (barebones and bigpicture) or ``users/loginbox_content.html`` (circles) should compare them with the new versions, or the toolbar could be missing or shown twice
 - ``manage.py update`` now also flushes the cache before recompiling the theme. Data migrations save through historical models, which don't invalidate cached Tags, so the recompile could otherwise write pre-migration values back.
 - When no theme is loaded, ``theme_compiled.css`` now holds stock Bootstrap 5 instead of being missing. ``manage.py recompile_theme`` compiles it with the new ``compile_default_css()``; ``manage.py update`` runs that command, the Docker entrypoint runs the new ``manage.py ensure_theme_css`` (which creates the file only for a site with no theme, and logs a warning instead of reloading a selected theme whose stylesheet is missing), and ``ThemeController.clear_theme()`` now writes the file instead of deleting it. Sites with no theme that are not run with Docker must run ``manage.py update`` (or ``manage.py recompile_theme``) once after upgrading; until then their pages are unstyled. ``recompile_theme`` and ``ensure_theme_css`` (and so ``manage.py update`` and the Docker entrypoint) and the theme pages skip sites with ``LOCAL_THEME = True``, which manage their own stylesheet; only a direct call to ``clear_theme()`` would still overwrite their ``theme_compiled.css``. Such a site that has no theme, uses the default templates and has no ``theme_compiled.css`` can create the file by running ``from esp.themes.controllers import ThemeController; ThemeController().compile_default_css()`` in ``manage.py shell``. That command overwrites an existing ``theme_compiled.css``, so do not run it on a site that maintains its own.
 - Removed the leftover Bootstrap 2 files from ``esp/public/media/theme_editor/`` (``bootstrap_initial.css``, the BS2 ``js/`` plugins and tests, glyphicon sprites in ``img/``, and the BS2 ``Makefile``, ``README.md``, ``LICENSE`` and ``.travis.yml``).

@@ -1,8 +1,12 @@
-{% comment %} Floating admin toolbar (includes user search), as in the barebones and bigpicture themes; hidden from non-admins by user_visibility.css. {% endcomment %}
+{% comment %}
+Admin toolbar (includes user search); hidden from non-admins by user_visibility.css.
+Include it at the top of the page: it is a bar there on phones, and a tab on the left
+edge of the window on wider screens. Starts closed.
+{% endcomment %}
 {% load modules %}
 <link rel="stylesheet" type="text/css" href="/media/styles/admin_bar.css">
-<div id="adminbar" class="admin" style="position: fixed !important">
-  <div class="title" onclick="ESP.toggleDisplay('adminbar_content');">Admin Toolbar</div>
+<div id="adminbar" class="admin adminbar_page">
+  <button type="button" class="title" aria-controls="adminbar_content" aria-expanded="false" onclick="ESP.toggleToolbar();">Admin Toolbar</button>
   <div id="adminbar_content"></div>
 </div>
 {{ theme.toolbar_links|json_script:"toolbar-links-data" }}

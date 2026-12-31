@@ -85,7 +85,7 @@
 
 <section class="reg-modules">
 {% for module in modules %}
-{% if module.useTemplate and not module.checklist_only %}
+{% if module.view_only or module.useTemplate and not module.checklist_only %}
 <div class="reg-module-block" id="module-{{ module.id }}">
 {% include module.getTemplate %}
 </div>
@@ -120,14 +120,18 @@
     {% else %}
         {% if can_confirm %}
             <form action="/learn/{{one}}/{{two}}/confirmreg" method="post">
-            {# disable if (you haven't completed all requirements) OR (you can't register for the program because it's full) #}
-            {% if not completedAll or program.isFull and not canRegToFullProgram and not isConfirmed %}
+            {# unless you've already confirmed, disable if (you haven't completed all requirements) OR (you can't register for the program because it's full) #}
+            {% if not completedAll and not isConfirmed or program.isFull and not canRegToFullProgram and not isConfirmed %}
                 <button id="confirmbutton" type="submit"
                         class="btn btn-secondary btn-lg"
                         disabled="disabled" />
                     <span class="bi bi-slash-circle" aria-hidden="true"></span>
                     {{ scrmi.confirm_button_text }}
                 </button>
+                {% if still_to_open %}
+                <p class="mt-2">You can confirm your registration once every required step has opened and is done. Still to open:
+                {% for step in still_to_open %}{{ step.get_link_title }}{% if step.opens_on %} ({{ step.opens_on|date:"F j" }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+                {% endif %}
             {% else %}
                 <button id="confirmbutton" type="submit"
                         class="btn btn-primary btn-lg" />

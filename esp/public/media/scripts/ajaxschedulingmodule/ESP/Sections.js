@@ -14,6 +14,8 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
     this.categories_data = categories_data;
     this.teacher_data = teacher_data;
     this.scheduleAssignments = scheduleAssignments;
+    // The assignments as of the last fetched change, without this browser's unconfirmed ones
+    this.savedAssignments = $j.extend({}, scheduleAssignments);
     this.apiClient = apiClient;
 
     // The section that is currently selected
@@ -541,7 +543,6 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
     };
 
     this.scheduleSectionWithTimeslots = function(section, room_id, schedule_timeslots, callback = function() {}) {
-        var old_assignment = this.scheduleAssignments[section.id];
         var override = this.matrix.sectionInfoPanel.override;
         var validationOptions = this.recurringSelectionMode ? { enforceContiguous: false } : {};
 
@@ -556,6 +557,7 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         }
 
         this.scheduleSectionLocal(section, room_id, schedule_timeslots);
+        var new_assignment = this.scheduleAssignments[section.id];
         this.apiClient.schedule_section(
             section.id,
             schedule_timeslots,
@@ -563,9 +565,7 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             override,
             callback,
             function(msg) {
-                this.scheduleSectionLocal(section,
-                    old_assignment.room_id,
-                    old_assignment.timeslots);
+                this.restoreSavedAssignments([section], [new_assignment]);
                 this.matrix.messagePanel.addMessage("Error: " + msg, "error");
                 console.log(msg);
             }.bind(this)
@@ -739,7 +739,15 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         for (timeslot_index in old_assignment.timeslots) {
             var timeslot_id = old_assignment.timeslots[timeslot_index];
             var cell = this.matrix.getCell(old_assignment.room_id, timeslot_id);
-            cell.removeSection();
+            // Another section may have been moved here already
+            if(cell.section === section) {
+                var other = this.getOtherSectionAt(section, old_assignment.room_id, timeslot_id);
+                if(other) {
+                    cell.addSection(other);
+                } else {
+                    cell.removeSection();
+                }
+            }
         }
         if(this.selectedSection === section) {
             this.unselectSection();
@@ -764,6 +772,43 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         // Update cell coloring
         this.matrix.updateCells();
     }
+
+    /**
+     * Get another section that is assigned to the same room and timeslot, if there is one. That can
+     * happen while a change by this browser or another one is still on its way.
+     *
+     * @param section: The section to leave out
+     * @param room_id: The ID of the room
+     * @param timeslot_id: The ID of the timeslot
+     */
+    this.getOtherSectionAt = function(section, room_id, timeslot_id) {
+        return Object.keys(this.scheduleAssignments).map(this.getById).find(function(other) {
+            var assignment = other && this.scheduleAssignments[other.id];
+            return other && other !== section && assignment.room_id == room_id &&
+                assignment.timeslots.includes(timeslot_id);
+        }.bind(this));
+    };
+
+    /**
+     * Put sections back where the server has them, after it rejects a change to them.
+     *
+     * @param sections: A list of sections
+     * @param rejected: The sections' assignments right after the change was made locally
+     */
+    this.restoreSavedAssignments = function(sections, rejected) {
+        // Fetch any change another admin made in the meantime first
+        this.matrix.scheduler.changelogFetcher.getChanges(function() {
+            this.matrix.hideAvailability();
+            sections.forEach(function(section, i) {
+                // Leave it alone if it has been moved again since
+                if(this.scheduleAssignments[section.id] === rejected[i]) {
+                    var saved = this.savedAssignments[section.id];
+                    this.scheduleSectionLocal(section, saved.room_id, saved.timeslots);
+                }
+            }.bind(this));
+            this.matrix.showAvailability();
+        }.bind(this));
+    };
 
     /**
      * Make the selected section appear as a "ghost" on the schedule.
@@ -806,18 +851,15 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             return;
         }
 
-        var old_assignment = this.scheduleAssignments[section.id];
-        var old_room_id = old_assignment.room_id;
-        var old_schedule_timeslots = old_assignment.timeslots;
-
         // Optimistically make local changes to unschedule the class
         this.unscheduleSectionLocal(section);
+        var new_assignment = this.scheduleAssignments[section.id];
         this.apiClient.unschedule_section(
             section.id,
             callback,
             // If the server returns an error, put the class back in its original spot
             function(msg){
-                this.scheduleSectionLocal(section, old_room_id, old_schedule_timeslots);
+                this.restoreSavedAssignments([section], [new_assignment]);
                 this.matrix.messagePanel.addMessage("Error: " + msg, "error");
                 console.log(msg);
             }.bind(this)
@@ -903,8 +945,6 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             return;
         }
 
-        var old_assignments1 = _.uniq(swapping_sections1.filter(Boolean)).map(sec => ({"section": sec.id, "timeslots": this.scheduleAssignments[sec.id].timeslots, "room_id": room1}));
-        var old_assignments2 = _.uniq(swapping_sections2.filter(Boolean)).map(sec => ({"section": sec.id, "timeslots": this.scheduleAssignments[sec.id].timeslots, "room_id": room2}));
         var ignore_sections = _.uniq(_.union(swapping_sections1, swapping_sections2));
 
         // Determine new schedule for room 1 sections and validate assignments
@@ -964,20 +1004,10 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         }
 
         var override = this.matrix.sectionInfoPanel.override;
-        var swappedTo = {};
-        var touchedCells = [];
-        for(var asmt of new_assignments1.concat(new_assignments2, old_assignments1, old_assignments2)){
-            if(asmt.room_id !== null){
-                for(var timeslot of asmt.timeslots){
-                    touchedCells.push({room_id: asmt.room_id, timeslot: timeslot});
-                }
-            }
-        }
-        for(var asmt of new_assignments1.concat(new_assignments2)){
-            swappedTo[asmt.section] = asmt;
-        }
         // Make local changes (asynchronously)
         this.swapSectionsLocal(new_assignments1, new_assignments2);
+        var swapped_sections = new_assignments1.concat(new_assignments2).map(asmt => this.getById(asmt.section));
+        var swapped_assignments = swapped_sections.map(section => this.scheduleAssignments[section.id]);
         
         // Make server changes
         this.apiClient.swap_sections(
@@ -989,21 +1019,7 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
             }.bind(this),
             // If there's an error, locally reschedule the sections in their old locations
             function(msg) {
-                // A changelog update may have moved some of these sections while the
-                // swap was pending; that is the server's state, so only put back the
-                // sections that are still where this swap put them.
-                var stillSwapped = function(asmt) {
-                    var swapped = swappedTo[asmt.section];
-                    var current = this.scheduleAssignments[asmt.section];
-                    return swapped && current.room_id == swapped.room_id &&
-                        JSON.stringify(current.timeslots) == JSON.stringify(swapped.timeslots);
-                }.bind(this);
-                this.swapSectionsLocal(old_assignments1.filter(stillSwapped), old_assignments2.filter(stillSwapped));
-                // Clearing a section's old cells also clears any section a changelog
-                // update moved into them, so redraw those cells from the assignments.
-                this.redrawCells(touchedCells);
-                // Fetch any change another admin committed while this swap was pending
-                this.matrix.scheduler.changelogFetcher.getChanges();
+                this.restoreSavedAssignments(swapped_sections, swapped_assignments);
                 this.matrix.messagePanel.addMessage("Error: " + msg, "error");
                 console.log(msg);
             }.bind(this)
@@ -1011,31 +1027,6 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
 
         // Reset the availability override
         this.matrix.sectionInfoPanel.override = false;
-    };
-
-    /**
-     * Make the given cells show exactly the sections scheduleAssignments puts in them.
-     *
-     * @param cells: a list of {room_id, timeslot} objects
-     */
-    this.redrawCells = function(cells){
-        var wanted = {};
-        for(var cell of cells){
-            wanted[cell.room_id + "," + cell.timeslot] = true;
-            this.matrix.getCell(cell.room_id, cell.timeslot).removeSection();
-        }
-        $j.each(this.scheduleAssignments, function(section_id, assignment){
-            var section = this.getById(section_id);
-            if(!section || !assignment || !assignment.room_id){
-                return;
-            }
-            for(var timeslot of assignment.timeslots){
-                if(wanted[assignment.room_id + "," + timeslot]){
-                    this.matrix.getCell(assignment.room_id, timeslot).addSection(section);
-                }
-            }
-        }.bind(this));
-        this.matrix.updateCells();
     };
 
     /**
@@ -1145,7 +1136,9 @@ function Sections(sections_data, section_details_data, categories_data, teacher_
         } else {
             // if this is from the changelog, just update the appearance of the cells
             updateCells();
-            this.unselectSection();
+            if(this.selectedSection === section) {
+                this.unselectSection();
+            }
             if (onSuccess) {
                 onSuccess();
             }

@@ -341,7 +341,8 @@ i.pointer {
     resize: vertical;
 }
 
-.fancybutton {
+.survey .btn {
+  display: inline-block;
   border-radius: 1.5vh;
   background-color: black;
   color: white;
@@ -351,7 +352,7 @@ i.pointer {
   font-family: 'Josefin Sans', Helvetica, Arial, Verdana, sans-serif;
 }
 
-.fancybutton:hover {
+.survey .btn:hover {
   background-color: #efefef;
   color: black;
 }
@@ -366,10 +367,6 @@ i.pointer {
 
 .sectioninfo td {
   background-color: #efefef;
-}
-
-.btn.fancybutton.no-dec {
-  padding: .5vh;
 }
 
 .sectionroster .msg {
@@ -398,7 +395,7 @@ table.sortable tbody tr:nth-child(2n+1) td {
   color: #c50000;
 }
 
-/* Messages shown above a webapp page, e.g. a refused schedule change. */
+/* Messages shown above a webapp page, e.g. a refused or automatic schedule change. */
 .webapp_message {
     margin: 10px;
     padding: 10px 14px;
@@ -413,4 +410,10 @@ table.sortable tbody tr:nth-child(2n+1) td {
     border-left-color: #c0392b;
     background-color: #fdecea;
     color: #7b241c;
+}
+
+.webapp_message.success {
+    border-left-color: #6c9b45;
+    background-color: #eaf5e0;
+    color: #33501d;
 }

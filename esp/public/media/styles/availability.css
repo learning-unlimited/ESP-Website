@@ -116,3 +116,21 @@ tbody {
   vertical-align: middle !important;
   border-color: inherit !important;
 }
+
+/* Phones: the side columns (colour key, shift details) go above and below
+   the grid instead of beside it, and the grid's columns lose their side
+   margins, so the grid fits the screen. */
+@media (max-width: 575.98px) {
+  .wrap {
+    flex-wrap: wrap;
+  }
+
+  .wrap .side {
+    width: 100%;
+  }
+
+  td.group, table.group {
+    margin-left: 0;
+    margin-right: 0;
+  }
+}

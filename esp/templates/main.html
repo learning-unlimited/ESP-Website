@@ -5,6 +5,7 @@
 {% block body %}
 
 <a href="#main" class="skip-nav">Skip to main content</a>
+{% include "elements/admin_toolbar.html" %}
 
   {% block main %}
 
@@ -29,10 +30,5 @@
       </div>
     </div>
   {% endblock main %}
-
-  {% include "elements/admin_toolbar.html" %}
-  {#  Top right: at its default top left it covers this page's login box.  #}
-  {#  Fixed position, so scroll within the window when it is taller.       #}
-  <style>#adminbar { left: auto; right: 20px; max-height: calc(100vh - 85px); overflow-y: auto; }</style>
 
 {% endblock body %}

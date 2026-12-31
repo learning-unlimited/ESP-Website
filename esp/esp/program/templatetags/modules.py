@@ -78,11 +78,11 @@ def registration_checklist(context):
         checklist['in_theme_sidebar'] = checklist['show_list'] and _theme_has_checklist_sidebar(context)
         if checklist['show_list']:
             checklist['progress'] = get_checklist_progress(checklist, include_steps=show_steps)
-        # Until the required modules are done (and any lottery has let the
+        # Until the open required modules are done (and any lottery has let the
         # user through), findModule sends the user through them in order, so
         # the checklist shouldn't link around that.
         checklist['lock_links'] = bool(checklist.get('gate')) or (
-            not checklist['completedAll'] and forces_required_modules(checklist['program']))
+            not checklist['open_steps_done'] and forces_required_modules(checklist['program']))
 
     context.render_context['registration_checklist'] = checklist
     return checklist
@@ -113,6 +113,8 @@ def _lookup_checklist(context):
     if not request.user.is_authenticated:
         return {}
 
-    checklist = get_module_page_checklist_context(request.user, program, tl)
+    # The session flag ESPUser.updateOnsite() reads; calling that would mark the user as onsite staff
+    onsite = (getattr(request, 'session', {}).get('user_morph') or {}).get('onsite') is True
+    checklist = get_module_page_checklist_context(request.user, program, tl, onsite=onsite)
     checklist['options'] = options
     return checklist

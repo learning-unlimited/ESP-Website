@@ -6,6 +6,36 @@ ESP = (function () {
   var loaded = false;
   var queued_modules = [];
   var adminbar = document.getElementById('adminbar_content');
+  var toolbar = document.querySelector('.adminbar_page');
+
+  function setToolbarOpen(open) {
+    toolbar.classList.toggle('adminbar_open', open);
+    toolbar.querySelector('button.title').setAttribute('aria-expanded', open);
+  }
+
+  // The side tab stays open from page to page; the bar on phones always starts closed
+  function isSideTab() {
+    return window.matchMedia('(min-width: 768px)').matches;
+  }
+
+  // The browser can refuse access to localStorage; the toolbar then starts closed
+  function wasLeftOpen() {
+    try {
+      return localStorage.getItem('adminbar_open') == 'true';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  if (toolbar) {
+    setToolbarOpen(isSideTab() && wasLeftOpen());
+    toolbar.addEventListener('keydown', function (event) {
+      if (event.key == 'Escape' && toolbar.classList.contains('adminbar_open')) {
+        ESP.toggleToolbar();
+        toolbar.querySelector('button.title').focus();
+      }
+    });
+  }
 
   $j(document).ready(function () {
     loaded = true;
@@ -21,6 +51,16 @@ ESP = (function () {
         el.style.display = "block";
       } else {
         el.style.display = "none";
+      }
+    },
+    toggleToolbar: function () {
+      var open = !toolbar.classList.contains('adminbar_open');
+      toolbar.classList.add('adminbar_sliding');
+      setToolbarOpen(open);
+      if (isSideTab()) {
+        try {
+          localStorage.setItem('adminbar_open', open);
+        } catch (e) {}
       }
     },
     registerAdminModule: function (module) {
