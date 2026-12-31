@@ -108,7 +108,7 @@ Old programs will continue to enforce existing constraints. New programs will de
 
 The onsite class changes grid now reports the same notifications but can be overridden using the "Override size limits and schedule constraints" checkbox.
 
-The "autocorrect" checkbox on that page works again, and now requires the "enforce" checkbox. When adding a class would otherwise leave a student in violation of an enforced constraint, they are enrolled in a lunch period in a block they still have free. If they have no free lunch block they are blocked as usual. Programs that already had "autocorrect" checked will keep it on.
+The "autocorrect" checkbox on that page works again, and now requires the "enforce" checkbox. When adding a class would otherwise leave a student in violation of an enforced constraint, they are enrolled in a lunch period in a block they still have free, and a message says which one was added. If they have no free lunch block they are blocked as usual. Programs that already had "autocorrect" checked will keep it on.
 
 In terms of blocking, adding a class is refused only when it would use up their last opportunity to comply (e.g., filling their final free lunch block) and giving up a class is refused only when it breaks a requirement they were already meeting.
 
@@ -149,6 +149,11 @@ On the theme setup page, the icon picker now lists Bootstrap Icons with a
 preview, and labels any unmatched icon "(not a Bootstrap Icons name)" so it is
 easy to find and replace.
 
+Admin Toolbar Position
+======================
+
+In every theme except "droplets" (where it is a menu in the navbar), and on sites with no theme selected, the Admin Toolbar is now closed until you need it, instead of covering part of the page. On tablets and computers it is a tab on the left edge of the window: click the tab to slide the toolbar in, and click it again (or press Esc) to close it. If you leave it open, it stays open on the next page. On phones it is a bar above the page. The toolbar's links are now dark grey, so they are easy to read whatever the theme's link colour, and the circles theme's toolbar now includes the extra links set in the theme settings.
+
 Collapsible Management Sections
 ===============================
 
@@ -185,7 +190,6 @@ The "fruitsalad" theme now adapts to the width of the screen instead of using a 
 The optional "Bubbles" front page is now drawn with your site's own logo, name and tab colours, instead of a fixed image that said "MIT ESP". It fits on phones, and has a new "Volunteer" bubble that links to ``/volunteer/index.html``, so make sure that page exists if your site uses it. The "Remember my choice" checkbox, which did nothing, is gone.
 
 - If your site has template overrides for the fruitsalad theme's ``main.html`` or ``bubblesfront.html``, compare them with the new versions after upgrading, because the old ones won't work with the new styles.
-- The Admin Toolbar now sits above the page on screens too narrow to fit it beside the page. It starts closed there; click its title to open it.
 - The button that opens an admin's navbar editing links no longer shows for other users.
 
 Bulk and Automatic Class Flagging
@@ -243,6 +247,8 @@ Bug Fixes
 - On the statistics page (``/manage/statistics``), the "Enrollment and Attendance by # of Timeblocks" chart for the class hours query is drawn again, with each series' average in the legend. It had been blank since the site's charting library was updated to Highcharts 12. A series with no data, such as attendance before the program, is now listed without an average instead of "NaN".
 - On the big board, Shift-dragging a "popular classes" chart pans it again, up to the top of the tallest stacked column. Panning had stopped working, with a JavaScript error on every mouse move, since the site's charting library was updated to Highcharts 12.
 - In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
+- On sites with the contact form turned on (``contact_form_enabled``), messages are now sent whatever the visitor's email domain. Previously, unless the visitor's address was at the site's own domain or ``learningu.org``, they got an error page and the message was lost. Messages now come from the site's ``info@`` address instead of the visitor's. Replies still go to the visitor unless they chose to be anonymous, and the message now includes their email address.
+- ``/myesp/onsite/``, which takes onsite users to their program's onsite page, now works for users with onsite access to particular programs, such as the ``onsite`` user, which gets access to each new program. It used to tell them that they weren't a valid onsite user unless they had access to all programs.
 - While the class lottery holds a student, the registration checklist no longer shows the steps after it (such as "Sign up for Classes") as done, or counts them in its progress bar. Submitting class lottery preferences counted as signing up for classes, so students waiting on the class lottery saw a tick there and "4 of 4 registration requirements done".
 - The student registration checklist now shows steps whose deadline isn't open (such as "Financial Aid Application" or "Credit Card Payment") as "(closed)", or with the date they open. They used to stay links, which led to a page saying that student registration was closed.
 - A lunch period no longer counts as signing up for a class. Students with only a lunch period saw a tick beside "Sign up for Classes", and could confirm their registration without any classes even if that step was required.

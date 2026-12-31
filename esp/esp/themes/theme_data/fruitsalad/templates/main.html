@@ -4,7 +4,6 @@
 
 {% load getTag %}
 {% load main %} {# helpful functions #}
-{% load modules %}
 
 {% block javascript %}
 {{ block.super }}
@@ -15,30 +14,7 @@
 
 {% block body %}
 <a href="#content" class="skip-nav">Skip to main content</a>
-<link rel="stylesheet" type="text/css" href="/media/styles/admin_bar.css">
-<div id="adminbar" class="admin">
-  <div class="title" onclick="ESP.toggleDisplay('adminbar_content');">Admin Toolbar</div>
-  <div id="adminbar_content"></div>
-</div>
-<script type="text/javascript">
-  var currentPrograms = [
-    {% for current_program in current_programs %}
-  {
-    urlBase: "{{ current_program.getUrlBase }}",
-      name: "{{ current_program.niceName }}",
-        class_search: {% if current_program|hasModule:"ClassSearchModule" %}true{% else %}false{% endif %}
-  },
-  {% endfor %}
-];
-
-var debug = {{ settings.DEBUG|yesno:"true,false" }};
-</script>
-{{ theme.toolbar_links|json_script:"toolbar-links-data" }}
-<script type="text/javascript">
-var rawToolbarLinks = JSON.parse(document.getElementById('toolbar-links-data').textContent);
-var toolbarLinks = Array.isArray(rawToolbarLinks) ? rawToolbarLinks : [];
-</script>
-<script type="text/javascript" src="/media/scripts/admin_bar.js"> </script>
+{% include "elements/admin_toolbar.html" %}
 <div id="page" class="{{ request.path|extract_theme }}">
   <nav id="cross_link" aria-label="Site areas">
     {% for category in theme.nav_structure %}

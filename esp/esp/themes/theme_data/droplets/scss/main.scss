@@ -551,12 +551,6 @@ div.navbar-collapse {
     /* should match the other navbar dropdowns */
 }
 
-@media (max-width: $navbarCollapseWidth) {
-    #adminbar_content a {
-        color: #999999;
-    }
-}
-
 .admin .dropdown-menu {
     padding: 0px;
 }
