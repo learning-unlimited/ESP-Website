@@ -6,16 +6,27 @@ ESP = (function () {
   var loaded = false;
   var queued_modules = [];
   var adminbar = document.getElementById('adminbar_content');
-  var toolbarButton = document.querySelector('[aria-controls="adminbar_content"]');
+  var toolbar = document.querySelector('.adminbar_page');
 
-  // Whether the toolbar is open can also depend on the window width
-  function updateExpanded() {
-    if (toolbarButton) {
-      toolbarButton.setAttribute('aria-expanded', getComputedStyle(adminbar).display != "none");
-    }
+  function setToolbarOpen(open) {
+    toolbar.classList.toggle('adminbar_open', open);
+    toolbar.querySelector('button.title').setAttribute('aria-expanded', open);
   }
-  updateExpanded();
-  window.addEventListener('resize', updateExpanded);
+
+  // The side tab stays open from page to page; the bar on phones always starts closed
+  function isSideTab() {
+    return window.matchMedia('(min-width: 768px)').matches;
+  }
+
+  if (toolbar) {
+    setToolbarOpen(isSideTab() && localStorage.getItem('adminbar_open') == 'true');
+    toolbar.addEventListener('keydown', function (event) {
+      if (event.key == 'Escape' && toolbar.classList.contains('adminbar_open')) {
+        ESP.toggleToolbar();
+        toolbar.querySelector('button.title').focus();
+      }
+    });
+  }
 
   $j(document).ready(function () {
     loaded = true;
@@ -27,12 +38,19 @@ ESP = (function () {
   return {
     toggleDisplay: function (id) {
       var el = document.getElementById(id);
-      if (getComputedStyle(el).display == "none") {
+      if (el.style.display == "none") {
         el.style.display = "block";
       } else {
         el.style.display = "none";
       }
-      updateExpanded();
+    },
+    toggleToolbar: function () {
+      var open = !toolbar.classList.contains('adminbar_open');
+      toolbar.classList.add('adminbar_sliding');
+      setToolbarOpen(open);
+      if (isSideTab()) {
+        localStorage.setItem('adminbar_open', open);
+      }
     },
     registerAdminModule: function (module) {
       if (loaded) {

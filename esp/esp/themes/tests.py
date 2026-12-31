@@ -92,15 +92,8 @@ class ThemesTest(TestCase):
                         with open(os.path.join(dirpath, filename), encoding='utf-8') as template:
                             sources.append(template.read())
                 source = '\n'.join(sources)
-                self.assertEqual(source.count('{% include "elements/admin_toolbar.html"'), 1)
+                self.assertEqual(source.count('{% include "elements/admin_toolbar.html" %}'), 1)
                 self.assertNotIn('id="adminbar"', source)
-
-    def test_admin_toolbar_sits_beside_the_page_only_where_it_fits(self):
-        """The toolbar only moves beside the page from the width the theme gives, if any."""
-        beside = render_to_string('elements/admin_toolbar.html', {'theme': {}, 'beside_from': '1400px'})
-        self.assertIn('@media (min-width: 1400px)', beside)
-        above = render_to_string('elements/admin_toolbar.html', {'theme': {}})
-        self.assertNotIn('position: fixed', above)
 
     def test_admin_toolbar_escapes_program_names_for_javascript(self):
         """A trailing backslash or a quote in a program name can't break the toolbar's script."""

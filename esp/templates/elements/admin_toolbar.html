@@ -1,20 +1,12 @@
 {% comment %}
 Admin toolbar (includes user search); hidden from non-admins by user_visibility.css.
-Include it at the top of the page: it is a closed bar there, unless beside_from is
-given, the window width (e.g. "1400px") from which it fits to the left of the page.
+Include it at the top of the page: it is a bar there on phones, and a tab on the left
+edge of the window on wider screens. Starts closed.
 {% endcomment %}
 {% load modules %}
 <link rel="stylesheet" type="text/css" href="/media/styles/admin_bar.css">
-{% if beside_from %}
-<style>
-@media (min-width: {{ beside_from }}) {
-  #adminbar.adminbar_page { position: fixed; width: 200px; max-height: calc(100vh - 85px); overflow-y: auto; }
-  .adminbar_page #adminbar_content { display: block; }
-}
-</style>
-{% endif %}
 <div id="adminbar" class="admin adminbar_page">
-  <button type="button" class="title" aria-controls="adminbar_content" onclick="ESP.toggleDisplay('adminbar_content');">Admin Toolbar</button>
+  <button type="button" class="title" aria-controls="adminbar_content" aria-expanded="false" onclick="ESP.toggleToolbar();">Admin Toolbar</button>
   <div id="adminbar_content"></div>
 </div>
 {{ theme.toolbar_links|json_script:"toolbar-links-data" }}

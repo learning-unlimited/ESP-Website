@@ -152,7 +152,7 @@ easy to find and replace.
 Admin Toolbar Position
 ======================
 
-In every theme except "droplets" (where it is a menu in the navbar), and on sites with no theme selected, the Admin Toolbar no longer covers the page. When the window is wide enough, it sits open to the left of the page. Otherwise it is a closed bar above the page; click its title to open it. In the bigpicture theme it is always above the page, because the page header is as wide as the window. The toolbar's links are now dark grey, so they are easy to read whatever the theme's link colour, and the circles theme's toolbar now includes the extra links set in the theme settings.
+In every theme except "droplets" (where it is a menu in the navbar), and on sites with no theme selected, the Admin Toolbar is now closed until you need it, instead of covering part of the page. On tablets and computers it is a tab on the left edge of the window: click the tab to slide the toolbar in, and click it again (or press Esc) to close it. If you leave it open, it stays open on the next page. On phones it is a bar above the page. The toolbar's links are now dark grey, so they are easy to read whatever the theme's link colour, and the circles theme's toolbar now includes the extra links set in the theme settings.
 
 Collapsible Management Sections
 ===============================
