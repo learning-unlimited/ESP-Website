@@ -1,6 +1,9 @@
 from datetime import datetime, timedelta
 
-from django.test import TestCase
+from unittest.mock import patch
+
+from django.contrib.auth.models import AnonymousUser
+from django.test import RequestFactory, TestCase
 
 from esp.cal.models import Event, EventType
 from esp.program.models import Program, VolunteerOffer, VolunteerRequest
@@ -308,3 +311,51 @@ class VolunteerSignupTestCase(TestCase):
         offers = form.save()
         self.assertEqual(len(offers), 1)
         self.assertEqual(int(offers[0].request_id), self.volunteer_request.id)
+
+    def test_shifts_starting_at_the_same_time_keep_their_own_requests(self):
+        """Verify each grid cell points at its own request when two shifts share a start time."""
+        same_start = Event.objects.create(
+            program=self.program,
+            start=self.event.start,
+            end=self.event.start + timedelta(hours=1),
+            event_type=self.volunteer_event_type,
+            short_description='Check-in',
+            description='Check-in desk',
+        )
+        same_start_request = VolunteerRequest.objects.create(
+            program=self.program,
+            timeslot=same_start,
+            num_volunteers=2,
+        )
+        # Grouping is on by default, so turn it off to check the plain grid first
+        Tag.setTag('availability_group_timeslots', value='False')
+        self.assertEqual(self._grid_cells(), {
+            self.event.id: self.volunteer_request.id,
+            same_start.id: same_start_request.id,
+        })
+        Tag.setTag('availability_group_timeslots', value='True')
+        self.assertEqual(self._grid_cells(), {
+            self.event.id: self.volunteer_request.id,
+            same_start.id: same_start_request.id,
+        })
+
+    def test_grouped_grid_leaves_out_shifts_whose_request_was_deleted(self):
+        same_start = Event.objects.create(
+            program=self.program,
+            start=self.event.start,
+            end=self.event.start + timedelta(hours=1),
+            event_type=self.volunteer_event_type,
+            short_description='Check-in',
+            description='Check-in desk',
+        )
+        VolunteerRequest.objects.create(program=self.program, timeslot=same_start, num_volunteers=2).delete()
+        Tag.setTag('availability_group_timeslots', value='True')
+        self.assertEqual(self._grid_cells(), {self.event.id: self.volunteer_request.id})
+
+    def _grid_cells(self):
+        """The signup grid's cells, as {event id: volunteer request id}."""
+        request = RequestFactory().get('/volunteer/VolunteerTest/Main/signup')
+        request.user = AnonymousUser()
+        with patch('esp.program.modules.handlers.volunteersignup.render_to_response') as render:
+            VolunteerSignup.signupForm(request, 'volunteer', 'VolunteerTest', 'Main', self.program, None)
+        return {cell['slot'].id: cell['id'] for group in render.call_args[0][2]['groups'] for cell in group}

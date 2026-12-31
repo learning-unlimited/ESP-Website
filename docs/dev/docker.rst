@@ -164,7 +164,9 @@ This creates:
   this setting was added need ``--flush``, which recreates their seeded data.
 - **Users:** admin, teacher1–5, student1–15, volunteer1–3 (all password: ``password``)
 - **Teachers:** With availabilities, classes, and room assignments across both programs
-- **Students:** Enrolled in 2–3 classes each, with profiles and guardian info
+- **Students:** Enrolled in 2–3 classes per program, with profiles and guardian
+  info. Within a program, no student or teacher has two classes at once. Data
+  seeded before this was fixed may still have clashes; ``--flush`` replaces it.
 - **Volunteers:** Four volunteer shifts per program, each with sign-ups.
   Re-running the seeder removes requests seeded for class timeslots, which the
   sign-up page leaves out when it groups shifts.

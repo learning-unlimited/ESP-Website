@@ -259,12 +259,35 @@ class NeedsStudentInGradeCompositionTest(SimpleTestCase):
         moduleObj = MagicMock()
         moduleObj.program.grade_min = 9
         moduleObj.program.grade_max = 12
+        moduleObj.student_lottery_ahead.return_value = None
         request = self._make_request(is_student=True)
         request.user.getGrade.return_value = 10
         with patch('esp.program.modules.base.Permission') as MockPerm:
             MockPerm.user_has_perm.return_value = False
             result = view(moduleObj, request, 'learn')
         self.assertEqual(result, 'ok')
+
+    def test_student_not_selected_in_student_lottery_redirected(self):
+        """A student the student lottery holds is sent to the registration main page."""
+        from esp.program.modules.base import needs_student_in_grade
+
+        @needs_student_in_grade
+        def view(moduleObj, request, tl, *args, **kwargs):
+            return 'ok'
+
+        moduleObj = MagicMock()
+        moduleObj.program.grade_min = 9
+        moduleObj.program.grade_max = 12
+        moduleObj.program.getUrlBase.return_value = 'Test/2026'
+        request = self._make_request(is_student=True)
+        request.user.getGrade.return_value = 10
+        request.session = {}
+        with patch('esp.program.modules.base.Permission') as MockPerm:
+            MockPerm.user_has_perm.return_value = False
+            result = view(moduleObj, request, 'learn')
+        moduleObj.student_lottery_ahead.assert_called_once_with(request.user)
+        self.assertEqual(result.status_code, 302)
+        self.assertEqual(result['Location'], '/learn/Test/2026/studentreg')
 
     def test_method_attribute_points_to_original(self):
         """needs_student_in_grade must set .method to the original view."""

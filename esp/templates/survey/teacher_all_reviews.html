@@ -44,6 +44,12 @@ td, th { padding: 5px !important; }
 .summary-table .program-row:hover {
     background-color: #dceee4;
 }
+/* Phones: narrower cell padding, so the five columns fit the screen. */
+@media (max-width: 575.98px) {
+    .summary-table th, .summary-table td {
+        padding: 8px 5px !important;
+    }
+}
 .rating-badge {
     display: inline-block;
     padding: 3px 10px;

@@ -28,8 +28,9 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 
-from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, main_call, aux_call, meets_cap
+from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, main_call, aux_call, meets_cap, _checkDeadline_helper
 from esp.program.modules.admin_search import AdminSearchEntry, SEARCH_CATEGORY_FINANCIAL
+from esp.program.modules.checklist import get_checklist_context
 from esp.utils.web import render_to_response
 from esp.dbmail.models import send_mail
 from esp.users.models import ESPUser
@@ -98,7 +99,7 @@ class CreditCardModule_Stripe(ProgramModuleObj):
         }
         DEFAULTS.update(settings.STRIPE_CONFIG)
 
-        # Handle missing or invalid 'stripe_settings' JSON to prevent apply_settings() from crashing (see issue #5474).
+        # Handle missing, invalid or non-dictionary 'stripe_settings' JSON to prevent apply_settings() from crashing (see issue #5474).
         raw = Tag.getProgramTag('stripe_settings', self.program)
         try:
             tag_data = json.loads(raw) if raw else {}
@@ -112,6 +113,14 @@ class CreditCardModule_Stripe(ProgramModuleObj):
                 )
             tag_data = {}
 
+        if not isinstance(tag_data, dict):
+            logger.warning(
+                'stripe_settings tag for program %s (id=%s) is not a JSON dictionary. '
+                'Falling back to empty settings.',
+                self.program.url,
+                self.program.id
+            )
+            tag_data = {}
 
         self.settings = DEFAULTS.copy()
         self.settings.update(tag_data)
@@ -425,7 +434,11 @@ class CreditCardModule_Stripe(ProgramModuleObj):
 
         #   Render the success page, which doesn't do much except direct back to studentreg.
         context['amount_paid'] = totalcost_dollars
-        context['can_confirm'] = self.deadline_met('/Confirm')
+        #   Following the receipt link confirms their registration, so only show it if that would work.
+        context['can_confirm'] = prog.isConfirmed(request.user) or (
+            _checkDeadline_helper(None, '/Confirm', self, request, tl)[0] and prog.user_can_join(request.user)
+            and get_checklist_context(request.user, prog, 'learn',
+                                      onsite=getattr(request.user, 'onsite_local', False))['completedAll'])
         return render_to_response(self.baseDir() + 'success.html', request, context)
 
     def isStep(self):

@@ -41,6 +41,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 from django.db import models
+from django.db.models import Q
 from django.contrib.auth.models import Group
 from django.utils.html import format_html
 
@@ -77,6 +78,10 @@ class ProgramModuleObj(ExpirableModel):
     seq_locked = False
     conflicts_with = ()
     permission_types = ()
+    # Whether the student registration main page still shows the module outside its window, without ways to
+    # change anything. get_checklist_context() sets view_only on the modules this applies to.
+    view_only_outside_window = False
+    view_only = False
 
     def get_permission_types(self):
         """
@@ -198,6 +203,67 @@ class ProgramModuleObj(ExpirableModel):
             else:
                 self._main_view = None
         return self._main_view
+
+    def _main_view_deadlines(self):
+        """The names of the deadlines that the module's main view checks (see meets_deadline)."""
+        view = getattr(self, self.main_view) if self.main_view else None
+        while view is not None and not hasattr(view, 'deadline_extensions'):
+            view = getattr(view, 'method', None)
+        if view is None:
+            return []
+        prefix = {'learn': 'Student', 'teach': 'Teacher', 'volunteer': 'Volunteer'}[self.module.module_type]
+        return [prefix + extension for extension in view.deadline_extensions]
+
+    def _own_deadlines(self):
+        """The deadlines that its main view checks or, for modules without any (such as class registration, which is
+        on the registration main page), the ones it is scheduled with."""
+        return self._main_view_deadlines() or self.permission_types
+
+    def next_deadline(self, user):
+        """When the module's own deadlines open for the user, if they're closed now but one will."""
+        return self._deadline_state(user, self._own_deadlines())[1]
+
+    def still_to_open(self, user, onsite=False):
+        """Whether the module hasn't opened for the user yet: its window is still to start, or its own deadlines are
+        and none has been open for them before. Deadlines don't hold 'onsite' students."""
+        if self.has_ended(user):
+            return False
+        if not self.is_valid():
+            return True
+        # Some modules' is_open() also depends on their deadlines (see StudentRegTwoPhase)
+        if onsite or (self.is_open(user) and not self.next_deadline(user)):
+            return False
+        return not self._deadlines_opened_before(user)
+
+    def _deadlines_opened_before(self, user):
+        """Whether the module's own deadlines were open for the user at some point, but have closed since."""
+        for name in self._own_deadlines():
+            ends = Permission.q_permissions_on_program(
+                Q(user=user) | Q(user=None), name, self.program, is_valid=False,
+            ).filter(end_date__lt=datetime.now()).values_list('end_date', flat=True).distinct()
+            if any(_deadline_open(user, name, self.program, when=end) for end in ends):
+                return True
+        return False
+
+    def main_view_deadline_state(self, user):
+        """Whether the deadlines that the module's main view checks (see meets_deadline) let the user open it:
+        'open', 'upcoming' or 'closed', and when it opens if it's upcoming."""
+        return self._deadline_state(user, self._main_view_deadlines())
+
+    def _deadline_state(self, user, names):
+        if not names or any(_deadline_open(user, name, self.program) for name in names):
+            return 'open', None
+        opens = []
+        for name in names:
+            starts = Permission.q_permissions_on_program(
+                Q(user=user) | Q(user=None), name, self.program, is_valid=False,
+            ).filter(start_date__gt=datetime.now())
+            if self.end_date:
+                #   The module will have closed by then
+                starts = starts.filter(start_date__lt=self.end_date)
+            starts = starts.order_by('start_date').values_list('start_date', flat=True).distinct()
+            opens += [start for start in starts if _deadline_open(user, name, self.program, when=start)][:1]
+        return ('upcoming', min(opens)) if opens else ('closed', None)
 
     def main_view_fn(self, request, tl, one, two, call_txt, extra, prog):
         return getattr(self, self.main_view)(request, tl, one, two, call_txt, extra, prog)
@@ -588,6 +654,24 @@ class ProgramModuleObj(ExpirableModel):
         request.tl = tl
         return render_to_response('program/modules/gate_not_open.html', request, {'program': prog, 'module': self})
 
+    def student_lottery_ahead(self, user):
+        """The student lottery (a 'completed' gate) listed before this module, or at the same seq, that hasn't
+        selected the user, if registration holds students at it.
+
+        Until the student lottery selects them, students (including those who didn't enter) can only open
+        the student registration pages listed before it. findModule holds them at the lottery on the
+        registration main page and the core module's other pages, but not on other modules' pages.
+        """
+        from esp.program.modules.checklist import forces_required_modules
+        if (self.gate_lifts == 'completed' or isinstance(self, CoreModule) or self.module.module_type != 'learn'
+                or not forces_required_modules(self.program)):
+            return None
+        for m in self.program.getModules(tl='learn'):
+            # A tie in seq leaves the order undefined, so a lottery at the same seq counts as before this module
+            if m.gate_lifts == 'completed' and m.isRequired() and m.seq <= self.seq and m.gate_status(user) != 'passed':
+                return m
+        return None
+
     def inModulesList(self):
         return self.isStep()
 
@@ -681,6 +765,7 @@ def usercheck_usetl(method):
         else:
             return render_to_response(errorpage, request, {})
 
+    _checkUser.method = method
     _checkUser.has_auth_check = True
     return _checkUser
 
@@ -784,14 +869,41 @@ needs_student = user_passes_test(
     call_tl='learn',
 )
 
+def _onsite_staff_for(program, user_id):
+    """Whether the user with id user_id, the staff member behind an onsite morph, is onsite staff or an
+    administrator for program."""
+    staff = ESPUser.objects.filter(id=user_id).first()
+    return bool(staff and (staff.isOnsite(program) or staff.isAdmin(program)))
+
+
+def selected_in_student_lottery(method):
+    """Send students whom the student lottery hasn't selected from the pages after it to the registration
+    main page, which holds them at the lottery (see ProgramModuleObj.student_lottery_ahead). Onsite staff
+    of this program registering a student (an onsite morph) pass."""
+    from esp.program.modules.checklist import MAINPAGE_VIEWS
+
+    @wraps(method)
+    def _check(moduleObj, request, tl, *args, **kwargs):
+        # The session flag ESPUser.updateOnsite() reads; calling that would mark the user as onsite staff.
+        # It doesn't say which program's staff started the morph, so check that they're staff for this one.
+        morph = request.session.get('user_morph') or {}
+        onsite = morph.get('onsite') is True and _onsite_staff_for(moduleObj.program, morph.get('olduser_id'))
+        if not onsite and moduleObj.student_lottery_ahead(request.user) is not None:
+            return HttpResponseRedirect(f'/learn/{moduleObj.program.getUrlBase()}/{MAINPAGE_VIEWS["learn"]}')
+        return method(moduleObj, request, tl, *args, **kwargs)
+    return _check
+
+
 def needs_student_in_grade(method):
-    """Require that the user is a logged-in student within the program grade range.
+    """Require that the user is a logged-in student within the program grade range, whom the program's
+    student lottery has selected if registration comes after one.
 
     Combines needs_student (login + student/admin check) with meets_grade
     (grade range check) so that each failure renders the appropriate error
-    page (notastudent.html or wronggrade.html respectively).
+    page (notastudent.html or wronggrade.html respectively), then
+    selected_in_student_lottery.
     """
-    decorated = needs_student(meets_grade(method))
+    decorated = needs_student(meets_grade(selected_in_student_lottery(method)))
     # Override .method to point to the original unwrapped function.
     # Without this, .method would point to the meets_grade wrapper (which is
     # the "view_method" from needs_student's perspective).  Other code (e.g.
@@ -873,6 +985,18 @@ needs_account = user_passes_test(
     require_login=True,
 )
 
+def _deadline_open(user, perm_name, program, when=None):
+    """Whether the deadline perm_name is open for the user, now or at the time 'when'."""
+    if Permission.user_has_perm(user, perm_name, program=program, when=when):
+        return True
+    #   For now, allow an exception if the user is of the wrong type
+    #   This is because we are used to UserBits having a null user affecting everyone, regardless of user type.
+    #   Only user-type roles count, so a deadline for another group (such as lottery winners) or a user filter stays theirs.
+    return Permission.valid_objects(when).filter(
+        Q(role__isnull=True) | Q(role__name__in=ESPUser.getTypes()),
+        permission_type=perm_name, program=program, user__isnull=True,
+        user_filter__isnull=True).exists()
+
 def _checkDeadline_helper(method, extension, moduleObj, request, tl, *args, **kwargs):
     """
     Decide if a user can view a requested page; if not, offer a redirect.
@@ -899,13 +1023,7 @@ def _checkDeadline_helper(method, extension, moduleObj, request, tl, *args, **kw
         request.mod_required = moduleObj.isRequired() and moduleObj.gate_status(user) == 'todo'
         request.tl = tl
         if not canView:
-            canView = Permission.user_has_perm(user,
-                                               perm_name,
-                                               program=program)
-            #   For now, allow an exception if the user is of the wrong type
-            #   This is because we are used to UserBits having a null user affecting everyone, regardless of user type.
-            if not canView and Permission.valid_objects().filter(permission_type=perm_name, program=program, user__isnull=True).exists():
-                canView = True
+            canView = _deadline_open(user, perm_name, program)
 
             #   Give administrators additional information
             if user.isAdministrator(program=program):
@@ -987,6 +1105,7 @@ def meets_any_deadline(extensions=None):
             else:
                 return render_deadline_for_tl(tl, request,
                         {'extension': list_extensions(tl, extensions, 'and') , 'moduleObj': moduleObj})
+        _checkDeadline.deadline_extensions = tuple(extensions)
         return _checkDeadline
     return meets_deadline
 

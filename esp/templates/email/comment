@@ -6,6 +6,7 @@ Someone filled a form out on {{ domain }}:
 
 {% else %}
 Name: {{ form.cleaned_data.name }}
+Email: {{ form.cleaned_data.sender }}
 Usernames with this email address: {{ usernames|join:', ' }}
 Logged in as: {{ logged_in_as }}
 {% endif %}

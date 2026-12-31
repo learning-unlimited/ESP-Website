@@ -14,7 +14,7 @@ reg-layout.css keeps it open (and hides the toggle) everywhere else.
   <section class="card reg-panel reg-checklist">
 
     {% with progress=checklist.progress gate=checklist.gate %}
-    {% if progress.total or gate %}
+    {% if progress.total or gate or progress.missed %}
     <div class="reg-progress">
       {% if progress.total and checklist.gate_status != 'refused' %}
       <div class="reg-progress-label">
@@ -36,6 +36,11 @@ reg-layout.css keeps it open (and hides the toggle) everywhere else.
         {{ gate.get_link_title }} opens{% if gate.opens_at %} on {{ gate.opens_at|date:"F j" }}{% else %} soon{% endif %}.
         {% elif progress.next_step %}
         {% with step=progress.next_step %}
+        {% if step.schedule_state == 'upcoming' %}
+        {{ step.get_link_title }} opens{% if step.opens_on %} on {{ step.opens_on|date:"F j" }}{% else %} later{% endif %}.
+        {% elif step.schedule_state == 'closed' %}
+        {{ step.get_link_title }} is closed.
+        {% else %}
         Next:
         {% if checklist.lock_links %}
         {{ step.get_link_title }}
@@ -46,9 +51,16 @@ reg-layout.css keeps it open (and hides the toggle) everywhere else.
         {% else %}
         <a href="#module-{{ step.id }}">{{ step.module.link_title }}</a>
         {% endif %}
+        {% endif %}
         {% endwith %}
         {% elif progress.next_record %}
         Next: {{ progress.next_record.full_event }}
+        {% elif checklist.still_to_open %}
+        {% with step=checklist.still_to_open.0 %}
+        {{ step.get_link_title }} opens{% if step.opens_on %} on {{ step.opens_on|date:"F j" }}{% else %} later{% endif %}.
+        {% endwith %}
+        {% elif progress.missed %}
+        {% if progress.total %}The required steps that haven't closed are done. {% endif %}Closed before you did them: {% for step in progress.missed %}{{ step.get_link_title }}{% if not forloop.last %}, {% endif %}{% endfor %}.
         {% else %}
         All registration requirements are done.
         {% endif %}

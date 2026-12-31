@@ -1251,6 +1251,8 @@ class ClassSection(models.Model):
 
             #   If specified, remove the class's time and room assignment.
             if unschedule:
+                from esp.program.modules.program_settings import AJAXChangeLog
+                AJAXChangeLog.lock_for_program(self.parent_program)
                 self.clearRooms()
                 self.meeting_times.clear()
                 # add a scheduler log entry to make the change occur if anyone currently has the scheduler open

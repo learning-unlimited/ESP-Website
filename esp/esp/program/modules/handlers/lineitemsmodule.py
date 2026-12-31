@@ -115,7 +115,8 @@ class LineItemsModule(ProgramModuleObj, CoreModule):
                     raise ESPError("Invalid or missing Program ID.")
                 past_lineitems = past_program.lineitemtype_set.exclude(text__in=exclude_line_items)
                 for past_lineitem in past_lineitems:
-                    old_options = past_lineitem.lineitemoptions_set.all()
+                    # Evaluate now: the lazy queryset would filter by the new pk after the save below
+                    old_options = list(past_lineitem.lineitemoptions_set.all())
                     past_lineitem.pk = None
                     past_lineitem.program = prog
                     past_lineitem.save()

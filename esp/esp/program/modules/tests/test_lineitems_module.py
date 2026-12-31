@@ -285,6 +285,38 @@ class LineItemsModuleViewTest(ProgramFrameworkTest):
         self.assertIn('lineitem', response.context)
         self.assertEqual(response.context['lineitem'].id, lineitem.id)
 
+    def test_import_copies_lineitem_options(self):
+        """Importing line items from a past program should copy their options too (#6384)."""
+        self.client.login(username='lineitemsadmin', password='password')
+        past_program = Program.objects.create(
+            url='Past/2098_Spring', name='Past Program', grade_min=7, grade_max=12,
+        )
+        past_shirt = LineItemType.objects.create(
+            text='T-shirt', amount_dec=Decimal('10.00'), program=past_program,
+        )
+        LineItemOptions.objects.create(lineitem_type=past_shirt, description='Small')
+        LineItemOptions.objects.create(
+            lineitem_type=past_shirt, description='Large', amount_dec=Decimal('12.00'), is_custom=True,
+        )
+        LineItemType.objects.create(text='Parking', amount_dec=Decimal('5.00'), program=past_program)
+
+        response = self.client.post(self.url, {'command': 'reallyimport', 'program': past_program.id})
+        self.assertEqual(response.status_code, 200)
+
+        new_shirt = self.program.lineitemtype_set.get(text='T-shirt')
+        self.assertNotEqual(new_shirt.id, past_shirt.id)
+        self.assertEqual(
+            sorted(new_shirt.lineitemoptions_set.values_list('description', 'amount_dec', 'is_custom')),
+            [('Large', Decimal('12.00'), True), ('Small', None, False)],
+        )
+        self.assertFalse(self.program.lineitemtype_set.get(text='Parking').lineitemoptions_set.exists())
+        # The past program keeps its own line items and options
+        self.assertEqual(past_program.lineitemtype_set.count(), 2)
+        self.assertEqual(
+            sorted(past_shirt.lineitemoptions_set.values_list('description', flat=True)),
+            ['Large', 'Small'],
+        )
+
 
 class LineItemsModuleProgramScopingTest(ProgramFrameworkTest):
     """An admin of one program cannot view, edit or delete another program's line items (#6374)."""

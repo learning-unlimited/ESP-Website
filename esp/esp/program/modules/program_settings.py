@@ -37,7 +37,7 @@ from datetime import timedelta
 import time
 
 from django.core.validators import RegexValidator, validate_comma_separated_integer_list
-from django.db import models
+from django.db import models, transaction
 
 from esp.db.fields import AjaxForeignKey
 from esp.program.models import Program, RegistrationType, ClassSection
@@ -357,20 +357,39 @@ class AJAXChangeLog(models.Model):
         self.program = program
         self.age = time.time()
 
+    @classmethod
+    def for_program(cls, program):
+        """Return the program's change log, creating it if needed.
+        Picks the lowest id so every caller uses the same row if duplicates exist."""
+        change_log = cls.objects.filter(program=program).order_by('id').first()
+        if change_log is None:
+            change_log = cls()
+            change_log.update(program)
+            change_log.save()
+        return change_log
+
+    @classmethod
+    def lock_for_program(cls, program):
+        """Return the program's change log, row-locked until the transaction ends.
+        Call before a transaction's first section write so concurrent writers can't deadlock."""
+        return cls.objects.select_for_update().get(pk=cls.for_program(program).pk)
+
     def prune(self):
         max_time = time.time() - self.max_log_age
         self.entries.filter(time__lte=max_time).delete()
         self.save()
 
     def append(self, entry, user=None):
-        entry.index = self.get_latest_index() + 1
-        if user:
-            entry.user = user
+        with transaction.atomic():
+            AJAXChangeLog.objects.select_for_update().filter(pk=self.pk).exists()
+            entry.index = self.get_latest_index() + 1
+            if user:
+                entry.user = user
 
-        entry.save()
-        self.save()
-        self.entries.add(entry)
-        self.save()
+            entry.save()
+            self.save()
+            self.entries.add(entry)
+            self.save()
 
     def appendScheduling(self, timeslots, room_name, cls_id, user=None):
         entry = AJAXChangeLogEntry()

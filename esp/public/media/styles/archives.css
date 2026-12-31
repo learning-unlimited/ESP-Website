@@ -1,5 +1,5 @@
 #archives td.classheading {font-family: Arial, sans-serif; font-size: 12px}
-#archives td.classdesc {font-family: Arial, sans-serif; font-size: 12px}
+#archives td.classdesc {font-family: Arial, sans-serif; font-size: 12px; overflow-wrap: anywhere}
 #archives a.returntotop {font-family: Arial, sans-serif; font-size: 12px}
 #archives p {font-size: 12px}
 #archives h2 {
@@ -17,4 +17,19 @@
   color: #000000;
   margin-top: 0px;
   margin-bottom: 0px;
+}
+
+/* Phones: stack each viewing option's label above its field, and let the
+   fields shrink to the screen, instead of a two-column table wider than it. */
+@media (max-width: 575.98px) {
+  table.fullwidth, table.fullwidth > tbody, table.fullwidth > tbody > tr,
+  table.fullwidth > tbody > tr > th, table.fullwidth > tbody > tr > td {
+    display: block;
+    width: auto;
+  }
+
+  table.fullwidth input[type="text"], table.fullwidth select {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
 }

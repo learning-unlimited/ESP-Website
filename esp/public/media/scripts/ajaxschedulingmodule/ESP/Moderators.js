@@ -137,6 +137,10 @@ function ModeratorDirectory(el, moderators) {
         $j.each(this.filtered_moderators(), function (id, moderator) {
             var row = new ModeratorRow(moderator, $j("<tr/>"), this);
             row.render();
+            if (this.selectedModerator === moderator) {
+                this.selectedModeratorCell = row.moderatorCell;
+                this.selectedModeratorCell.el.addClass("selected-moderator");
+            }
             row.el.appendTo(table);
         }.bind(this))
         table.appendTo(this.el);
@@ -298,8 +302,8 @@ function ModeratorDirectory(el, moderators) {
             this.selectedModerator.id,
             override,
             function () {
-                // If successful, update moderator info
-                this.assignModeratorLocal(section);
+                // If successful, update moderator info, including any later change by another admin
+                this.matrix.scheduler.changelogFetcher.getChanges();
             }.bind(this),
             function (msg) {
                 // If unsuccessful, report the error message
@@ -312,9 +316,10 @@ function ModeratorDirectory(el, moderators) {
         this.matrix.sectionInfoPanel.override = false;
     };
 
-    this.assignModeratorLocal = function (section) {
-        var moderator = this.selectedModerator;
-        this.unselectModerator();
+    this.assignModeratorLocal = function (section, moderator) {
+        if (this.selectedModerator === moderator) {
+            this.unselectModerator();
+        }
         if (!section.moderators.includes(moderator.id)) {
             moderator.sections.push(section.id);
             section.moderators.push(moderator.id);
@@ -335,8 +340,8 @@ function ModeratorDirectory(el, moderators) {
             section.id,
             this.selectedModerator.id,
             function () {
-                // If successful, update moderator info
-                this.unassignModeratorLocal(section);
+                // If successful, update moderator info, including any later change by another admin
+                this.matrix.scheduler.changelogFetcher.getChanges();
             }.bind(this),
             function (msg) {
                 // If unsuccessful, report the error message
@@ -348,9 +353,10 @@ function ModeratorDirectory(el, moderators) {
         this.matrix.sectionInfoPanel.override = false;
     };
 
-    this.unassignModeratorLocal = function (section) {
-        var moderator = this.selectedModerator;
-        this.unselectModerator();
+    this.unassignModeratorLocal = function (section, moderator) {
+        if (this.selectedModerator === moderator) {
+            this.unselectModerator();
+        }
         if (section.moderators.includes(moderator.id)) {
             moderator.sections.splice(moderator.sections.indexOf(section.id), 1);
             section.moderators.splice(section.moderators.indexOf(moderator.id), 1);

@@ -84,6 +84,7 @@ from esp.program.modules.tests.test_accountingmodule import AccountingModuleTest
 from esp.program.modules.tests.lotteryfrontendmodule import LotteryFrontendModuleTest
 from esp.program.modules.tests.test_student_reg_phase_zero import StudentRegPhaseZeroTestCase
 from esp.program.modules.tests.test_teacher_review_apps import TeacherReviewAppsTest
+from esp.program.modules.tests.test_admissionsdashboard_access import AdmissionsDashboardAccessTest
 from esp.program.modules.tests.schedulingcheckmodule import SchedulingCheckModuleTest
 from esp.program.modules.tests.test_scheduling_check import (
     SchedulingCheckHelpersTest,
@@ -100,6 +101,7 @@ from esp.program.modules.tests.test_teachereventsmanage_module import (
     TeacherEventsManageModuleAvailabilityRoleTest,
     TeacherEventsManageModuleIsCompletedTest,
     TeacherEventsManageModuleViewTest,
+    TeacherEventsManageProgramScopingTest,
 )
 from esp.program.modules.tests.studentregtwophase import StudentRegTwoPhaseTest, StudentRegTwoPhaseMisconfiguredTest
 from esp.program.modules.tests.test_onsiteattendance import TestTimesAttendingClass, TestTimesCheckedIn
