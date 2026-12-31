@@ -774,6 +774,16 @@ class LotteryImportProgramScopingTest(LotteryTestBase):
         ctrl.save_assignments(try_mailman=False)
         self.assertEqual(self._enrolled(self.program), self.assigned)
 
+    def test_import_keeps_students_who_withdrew_their_stars(self):
+        # A student who only starred classes has no StudentRegistration to be recognized by
+        withdrawn = int(self.ctrl.student_ids[self.ctrl.student_sections.any(axis=1)][0])
+        StudentRegistration.objects.filter(user_id=withdrawn).delete()
+        StudentSubjectInterest.objects.create(
+            user_id=withdrawn, subject=self.program.classes()[0], end_date=datetime.now())
+        ctrl = self._make_controller()
+        self.assertNotIn(withdrawn, ctrl.lotteried_students)
+        ctrl.import_assignments(self.data)
+
     def test_import_refuses_student_outside_lottery(self):
         outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')
         self.assertNotIn(outsider.id, self.ctrl.student_ids.tolist())
@@ -787,6 +797,17 @@ class LotteryImportProgramScopingTest(LotteryTestBase):
         ctrl = self._make_controller()
         with self.assertRaises(LotteryException):
             ctrl.import_assignments(self._data_with_student(outsider.id))
+
+    def test_lottery_save_refuses_unreadable_data(self):
+        self.assertTrue(self.client.login(username='lotteryprogadmin', password='password'))
+        mismatched = self._export(self.ctrl.student_ids[1:], self.ctrl.section_ids)
+        for data in ('', 'not lottery data', self.data[:-20], mismatched):
+            with self.subTest(data=data[:20]):
+                response = self.client.post(self._save_url(), {'lottery_data': data})
+                self.assertEqual(response.status_code, 200)
+                result = json.loads(response.content)['response'][0]
+                self.assertEqual(result['success'], 'no')
+                self.assertIn("couldn't be read", result['error_msg'])
 
     def test_lottery_save_refuses_student_outside_lottery(self):
         outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')

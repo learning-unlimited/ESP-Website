@@ -1015,22 +1015,29 @@ class LotteryAssignmentController(object):
         return base64.b64encode(zlib.compress(student_sections + b'|' + student_ids + b'|' + section_ids)).decode()
 
     def import_assignments(self, data):
-        data_parts = zlib.decompress(base64.b64decode(data.encode())).split(b'|')
-
-        if len(data_parts) != 3:
-            raise ValueError('provided lottery_data is corrupted (doesn\'t contain three parts)')
-
-        # ndmin is for corner cases where one of the array dimensions is 1.  If you don't include the ndmin parameter,
-        # then "mono-dimensional axes will be squeezed" (see the numpy documentation), and the resulting array
-        # would not have the right shape.
         # This program's lottery students. Not self.student_ids: __init__ can return before setting it
         lottery_student_ids = self.lotteried_students
         if hasattr(lottery_student_ids, 'values_list'):
             lottery_student_ids = lottery_student_ids.values_list('id', flat=True)
         lottery_student_ids = set(lottery_student_ids)
-        self.student_sections = numpy.loadtxt(BytesIO(data_parts[0]), ndmin=2)
-        self.student_ids = numpy.loadtxt(BytesIO(data_parts[1]), ndmin=1)
-        self.section_ids = numpy.loadtxt(BytesIO(data_parts[2]), ndmin=1)
+
+        try:
+            data_parts = zlib.decompress(base64.b64decode(data.encode())).split(b'|')
+
+            if len(data_parts) != 3:
+                raise ValueError('provided lottery_data is corrupted (doesn\'t contain three parts)')
+
+            # ndmin is for corner cases where one of the array dimensions is 1.  If you don't include the ndmin parameter,
+            # then "mono-dimensional axes will be squeezed" (see the numpy documentation), and the resulting array
+            # would not have the right shape.
+            self.student_sections = numpy.loadtxt(BytesIO(data_parts[0]), ndmin=2)
+            self.student_ids = numpy.loadtxt(BytesIO(data_parts[1]), ndmin=1)
+            self.section_ids = numpy.loadtxt(BytesIO(data_parts[2]), ndmin=1)
+            if self.student_sections.shape != (len(self.student_ids), len(self.section_ids)):
+                raise ValueError('provided lottery_data is corrupted (its parts don\'t match in size)')
+        except (ValueError, zlib.error) as e:
+            raise LotteryException("These schedules couldn't be read, so they weren't saved. "
+                                   "Generate the student schedules again.") from e
         # Assignments generated before the student lottery ran may include students it didn't select; refuse them
         # rather than save something other than what the admin reviewed. Only selection counts here, not whether
         # a student still has preferences
@@ -1050,7 +1057,8 @@ class LotteryAssignmentController(object):
         # The data comes back from the page, so refuse sections of other programs before anything is saved
         program_sections = set(ClassSection.objects.filter(parent_class__parent_program=self.program).values_list('id', flat=True))
         if not set(self.section_ids.tolist()) <= program_sections:
-            raise LotteryException("These schedules include class sections that aren't in this program, so they weren't saved.")
+            raise LotteryException("These schedules include class sections that aren't in this program, so they weren't saved. "
+                                   "Generate the student schedules again.")
         others = [int(i) for i in set(self.student_ids.tolist()) - lottery_student_ids]
         if others:
             # Students who withdrew their preferences since the schedules were generated aren't lotteried any more, but
@@ -1060,7 +1068,8 @@ class LotteryAssignmentController(object):
             lottery_student_ids |= set(StudentSubjectInterest.objects.filter(
                 user__in=others, subject__parent_program=self.program).values_list('user', flat=True))
             if not set(others) <= lottery_student_ids:
-                raise LotteryException("These schedules include students who aren't in this program's lottery, so they weren't saved.")
+                raise LotteryException("These schedules include students who aren't in this program's lottery, so they weren't saved. "
+                                       "Generate the student schedules again.")
 
     def clear_mailman_list(self, list_name):
         contents = list_contents(list_name)
