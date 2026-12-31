@@ -10,11 +10,14 @@ Note: save_assignments() creates only 'Enrolled' SRs — no waitlist records.
 Refs: #3780, #794
 """
 
-import base64
 import json
-import zlib
+from datetime import datetime
+from unittest.mock import patch
 
 import numpy
+from django.contrib.auth.models import Group
+from django.db.models import Q
+from django.test import override_settings
 
 from esp.program.controllers.lottery import LotteryAssignmentController, LotteryException
 from esp.program.models import (
@@ -28,7 +31,8 @@ from esp.program.models import (
 )
 from esp.program.models.class_ import ClassCategories
 from esp.program.tests import ProgramFrameworkTest
-from esp.users.models import ESPUser, Permission, StudentInfo
+from esp.tagdict.models import Tag
+from esp.users.models import ESPUser, Permission, PersistentQueryFilter, StudentInfo
 
 
 # ---------------------------------------------------------------------------
@@ -344,6 +348,30 @@ class LotterySaveTest(LotteryTestBase):
         ).count()
         self.assertEqual(remaining, 0)
 
+    def test_no_open_sections_is_reported(self):
+        ClassSection.objects.filter(parent_class__parent_program=self.program).update(registration_status=10)
+        with self.assertRaises(LotteryException):
+            self._make_controller()
+        LotteryAssignmentController(self.program, require_preferences=False)
+
+    def test_mailman_class_list_gets_every_sections_students(self):
+        ctrl = self._make_controller()
+        first = ctrl.sections[0]
+        second = first.parent_class.add_section()
+        ctrl.section_ids = numpy.array([first.id, second.id])
+        ctrl.student_ids = numpy.array([self.students[0].id, self.students[1].id])
+        ctrl.student_sections = numpy.array([[True, False], [False, True]])
+        with override_settings(USE_MAILMAN=True), \
+                patch('esp.program.controllers.lottery.list_contents', return_value=[]), \
+                patch('esp.program.controllers.lottery.add_list_members') as add_members:
+            ctrl.update_mailman_lists()
+        lists = {call.args[0]: {u.id for u in call.args[1]} for call in add_members.call_args_list}
+        self.assertEqual(len(add_members.call_args_list), len(lists), 'each list should be filled once')
+        self.assertEqual(lists[f'{first.parent_class.emailcode()}-students'],
+                         {self.students[0].id, self.students[1].id})
+        self.assertEqual(lists[f'{first.emailcode()}-students'], {self.students[0].id})
+        self.assertEqual(lists[f'{second.emailcode()}-students'], {self.students[1].id})
+
     def test_clear_does_not_delete_records(self):
         """clear_saved_assignments() expires SRs but does not delete them."""
         ctrl = self._run_lottery()
@@ -470,11 +498,195 @@ class LotteryStatsTest(LotteryTestBase):
 
 
 # ---------------------------------------------------------------------------
+# LotteryStudentLotteryTest
+# ---------------------------------------------------------------------------
+
+class LotteryStudentLotteryTest(LotteryTestBase):
+    """Once a student lottery (phase zero) has run, only the students it selected take part."""
+
+    def _select(self, winners, individually):
+        group = Group.objects.create(name='%s Winner' % self.program)
+        group.user_set.add(*winners)
+        Permission.objects.create(role=group, permission_type='OverridePhaseZero', program=self.program)
+        for student in individually:
+            Permission.objects.create(user=student, permission_type='OverridePhaseZero', program=self.program)
+        Tag.setTag('student_lottery_run', target=self.program, value='True')
+
+    def test_students_the_student_lottery_didnt_select_are_left_out(self):
+        self._select(self.students[:4], individually=self.students[4:5])
+        ctrl = self._make_controller()
+        self.assertEqual(set(ctrl.lotteried_students), {s.id for s in self.students[:5]})
+        ctrl.compute_assignments()
+        ctrl.save_assignments(try_mailman=False)
+        enrolled = set(StudentRegistration.valid_objects().filter(
+            relationship=self.enrolled_rt, section__parent_class__parent_program=self.program,
+        ).values_list('user_id', flat=True))
+        self.assertTrue(enrolled)
+        self.assertLessEqual(enrolled, {s.id for s in self.students[:5]})
+
+    def test_everyone_with_preferences_takes_part_without_a_student_lottery(self):
+        ctrl = self._make_controller()
+        self.assertEqual(set(ctrl.lotteried_students), {s.id for s in self.students})
+
+    def test_no_selected_students_with_preferences_is_reported(self):
+        self._select([], individually=[])
+        with self.assertRaises(LotteryException):
+            self._make_controller()
+
+    def test_selected_students_with_only_enrollments_left_is_reported(self):
+        """Selected students stay listed for an earlier enrollment after withdrawing every preference, which
+        doesn't count as having preferences."""
+        self._select(self.students[:4], individually=[])
+        ctrl = self._make_controller()
+        ctrl.compute_assignments()
+        ctrl.save_assignments(try_mailman=False)
+        self.assertTrue(self._enrolled(), 'the fixture should enroll a selected student')
+        StudentRegistration.objects.filter(user__in=self.students[:4], relationship=self.priority_rt).delete()
+        with self.assertRaises(LotteryException):
+            self._make_controller()
+        self.assertTrue(LotteryAssignmentController(self.program, require_preferences=False).lotteried_students)
+
+    def test_saving_leaves_unassigned_students_the_student_lottery_didnt_select_off_the_program_list(self):
+        before = self._make_controller()
+        before.compute_assignments()
+        selected = {s.id for s in self.students[:4]}
+        for row, student_id in enumerate(before.student_ids):
+            if int(student_id) not in selected:
+                before.student_sections[row, :] = False
+        data = before.export_assignments()
+
+        self._select(self.students[:4], individually=[])
+        saving = self._make_controller()
+        saving.import_assignments(data)
+        self.assertLessEqual({int(i) for i in saving.student_ids}, selected)
+        with override_settings(USE_MAILMAN=True), \
+                patch('esp.program.controllers.lottery.list_contents', return_value=[]), \
+                patch('esp.program.controllers.lottery.add_list_members') as add_members:
+            saving.save_assignments()
+        program_list = f'{self.program.program_type}_{self.program.program_instance}-students'
+        lists = {call.args[0]: {u.id for u in call.args[1]} for call in add_members.call_args_list}
+        self.assertLessEqual(lists[program_list], selected)
+
+    def _enrolled(self):
+        return set(StudentRegistration.valid_objects().filter(
+            relationship=self.enrolled_rt, section__parent_class__parent_program=self.program,
+        ).values_list('user_id', 'section_id'))
+
+    def test_saving_refuses_assignments_of_students_the_student_lottery_didnt_select(self):
+        """Assignments generated before the student lottery ran aren't saved if they give classes to students it
+        didn't select, and the saved schedules stay as they were."""
+        before = self._make_controller()
+        before.compute_assignments()
+        data = before.export_assignments()
+        selected = {s.id for s in self.students[:4]}
+        assigned = {int(before.student_ids[r]) for r in numpy.nonzero(before.student_sections)[0]}
+        self.assertTrue(assigned - selected, 'the fixture should give an unselected student an assignment')
+
+        self._select(self.students[:4], individually=[])
+        saved = self._make_controller()
+        saved.compute_assignments()
+        saved.save_assignments(try_mailman=False)
+        enrolled = self._enrolled()
+
+        stale = self._make_controller()
+        with self.assertRaises(LotteryException):
+            stale.import_assignments(data)
+        self.assertEqual(self._enrolled(), enrolled)
+
+    def test_saving_after_the_student_lottery_keeps_the_reviewed_assignments(self):
+        self._select(self.students[:4], individually=[])
+        ctrl = self._make_controller()
+        ctrl.compute_assignments()
+        rows, cols = numpy.nonzero(ctrl.student_sections)
+        exported = {(int(ctrl.student_ids[r]), int(ctrl.section_ids[c])) for r, c in zip(rows, cols)}
+        self.assertTrue(exported)
+        data = ctrl.export_assignments()
+
+        imported = self._make_controller()
+        imported.import_assignments(data)
+        imported.save_assignments(try_mailman=False)
+        self.assertEqual(self._enrolled(), exported)
+
+    def test_saving_keeps_selected_students_who_withdrew_their_preferences(self):
+        self._select(self.students[:4], individually=[])
+        ctrl = self._make_controller()
+        ctrl.compute_assignments()
+        rows, cols = numpy.nonzero(ctrl.student_sections)
+        exported = {(int(ctrl.student_ids[r]), int(ctrl.section_ids[c])) for r, c in zip(rows, cols)}
+        withdrawn = next(iter(exported))[0]
+        data = ctrl.export_assignments()
+        StudentRegistration.objects.filter(user_id=withdrawn, relationship=self.priority_rt).delete()
+
+        imported = self._make_controller()
+        self.assertNotIn(withdrawn, imported.lotteried_students)
+        imported.import_assignments(data)
+        imported.save_assignments(try_mailman=False)
+        self.assertEqual(self._enrolled(), exported)
+
+    def test_saving_when_every_selected_student_withdrew_their_preferences(self):
+        self._select(self.students[:1], individually=[])
+        ctrl = self._make_controller()
+        ctrl.compute_assignments()
+        rows, cols = numpy.nonzero(ctrl.student_sections)
+        exported = {(int(ctrl.student_ids[r]), int(ctrl.section_ids[c])) for r, c in zip(rows, cols)}
+        self.assertTrue(exported)
+        data = ctrl.export_assignments()
+        StudentRegistration.objects.filter(user=self.students[0], relationship=self.priority_rt).delete()
+
+        with self.assertRaises(LotteryException):
+            self._make_controller()
+        saving = LotteryAssignmentController(self.program, require_preferences=False)
+        saving.import_assignments(data)
+        with override_settings(USE_MAILMAN=True), \
+                patch('esp.program.controllers.lottery.list_contents', return_value=[]), \
+                patch('esp.program.controllers.lottery.add_list_members') as add_members:
+            saving.save_assignments()
+        self.assertEqual(self._enrolled(), exported)
+        lists = {call.args[0]: {u.id for u in call.args[1]} for call in add_members.call_args_list}
+        for student_id, section_id in exported:
+            section = ClassSection.objects.get(id=section_id)
+            self.assertIn(student_id, lists[f'{section.emailcode()}-students'])
+            self.assertIn(student_id, lists[f'{section.parent_class.emailcode()}-students'])
+
+    def test_selected_students_without_grades_dont_break_the_lottery(self):
+        self._select(self.students[:2], individually=[])
+        StudentInfo.objects.filter(user__in=self.students[:2]).update(graduation_year=None)
+        self._make_controller().compute_assignments()
+
+    def test_global_administrators_take_part(self):
+        Permission.objects.create(user=self.students[5], permission_type='Administer', program=None)
+        self._select(self.students[:2], individually=[])
+        self.assertIn(self.students[5].id, self._make_controller().lotteried_students)
+
+    def test_role_selection_with_a_user_filter_only_counts_the_filter_members(self):
+        # Like Permission.user_has_perm: a role permission that also has a user filter applies only to the filter's members
+        group = Group.objects.create(name='%s Winner' % self.program)
+        group.user_set.add(*self.students[:4])
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(id__in=[s.id for s in self.students[:2]]), ESPUser)
+        Permission.objects.create(role=group, user_filter=pqf, permission_type='OverridePhaseZero', program=self.program)
+        Tag.setTag('student_lottery_run', target=self.program, value='True')
+        self.assertFalse(self.students[2].can_skip_phase_zero(self.program))
+        ctrl = self._make_controller()
+        self.assertEqual(set(ctrl.lotteried_students), {s.id for s in self.students[:2]})
+
+    def test_administrator_role_with_a_user_filter_only_counts_the_filter_members(self):
+        # Like ESPUser.isAdministrator: an Administer role permission with a user filter covers only the filter's members
+        group = Group.objects.create(name='%s Filtered Admins' % self.program)
+        group.user_set.add(self.students[5], self.students[6])
+        pqf = PersistentQueryFilter.getFilterFromQ(Q(id=self.students[5].id), ESPUser)
+        Permission.objects.create(role=group, user_filter=pqf, permission_type='Administer', program=self.program)
+        self._select(self.students[:2], individually=[])
+        self.assertFalse(self.students[6].isAdministrator(program=self.program))
+        self.assertEqual(set(self._make_controller().lotteried_students),
+                         {s.id for s in self.students[:2]} | {self.students[5].id})
+
+
+# ---------------------------------------------------------------------------
 # LotteryImportProgramScopingTest
 # ---------------------------------------------------------------------------
 
 class LotteryImportProgramScopingTest(LotteryTestBase):
-    """Only lottery data that this program's lottery exported can be saved (#6399)."""
+    """Saved lottery data naming another program's sections is refused (#6399)."""
 
     def setUp(self):
         super().setUp()
@@ -502,34 +714,26 @@ class LotteryImportProgramScopingTest(LotteryTestBase):
         self.assertTrue(self.progAdmin.isAdmin(self.program))
         self.assertFalse(self.progAdmin.isAdmin(self.other_program))
 
-    def _tampered(self, part, old_id, new_id):
-        """The generated data with an ID in one of its parts (1: students, 2: sections) swapped, keeping the signature."""
-        encoded, signature = self.data.rsplit(':', 1)
-        parts = zlib.decompress(base64.b64decode(encoded)).split(b'|')
-        ids = parts[part].decode().split()
-        ids[[float(i) for i in ids].index(old_id)] = str(new_id)
-        parts[part] = '\n'.join(ids).encode()
-        return base64.b64encode(zlib.compress(b'|'.join(parts))).decode() + ':' + signature
-
     def _data_with_section(self, section_id):
         """The generated data with the first assigned section swapped for section_id, as a hand-made POST could."""
-        return self._tampered(2, self._assigned_section_id(), section_id)
+        column = int(numpy.nonzero(self.ctrl.student_sections.any(axis=0))[0][0])
+        section_ids = self.ctrl.section_ids.copy()
+        section_ids[column] = section_id
+        return self._export(self.ctrl.student_ids, section_ids)
 
     def _data_with_student(self, student_id):
         """The generated data with the first assigned student swapped for student_id."""
-        return self._tampered(1, self._assigned_student_id(), student_id)
+        row = int(numpy.nonzero(self.ctrl.student_sections.any(axis=1))[0][0])
+        student_ids = self.ctrl.student_ids.copy()
+        student_ids[row] = student_id
+        return self._export(student_ids, self.ctrl.section_ids)
 
-    def _assigned_section_id(self):
-        return int(self.ctrl.section_ids[self.ctrl.student_sections.any(axis=0)][0])
-
-    def _assigned_student_id(self):
-        return int(self.ctrl.student_ids[self.ctrl.student_sections.any(axis=1)][0])
-
-    def _save(self, data):
-        self.assertTrue(self.client.login(username='lotteryprogadmin', password='password'))
-        response = self.client.post(self._save_url(), {'lottery_data': data})
-        self.assertEqual(response.status_code, 200)
-        return json.loads(response.content)['response'][0]
+    def _export(self, student_ids, section_ids):
+        crafted = self._make_controller()
+        crafted.student_sections = self.ctrl.student_sections
+        crafted.student_ids = student_ids
+        crafted.section_ids = section_ids
+        return crafted.export_assignments()
 
     def _enrolled(self, program):
         return StudentRegistration.valid_objects().filter(
@@ -550,66 +754,68 @@ class LotteryImportProgramScopingTest(LotteryTestBase):
         with self.assertRaises(LotteryException):
             ctrl.import_assignments(self._data_with_section(self.other_section.id))
 
-    def test_import_refuses_data_exported_for_another_program(self):
+    def test_import_refuses_unknown_section(self):
+        missing_id = ClassSection.objects.order_by('-id').values_list('id', flat=True)[0] + 1000
         ctrl = self._make_controller()
-        ctrl.program = self.other_program
-        with self.assertRaisesMessage(LotteryException, "weren't generated by this program's lottery"):
-            ctrl.import_assignments(self.data)
+        with self.assertRaises(LotteryException):
+            ctrl.import_assignments(self._data_with_section(missing_id))
 
-    def test_lottery_save_refuses_malformed_data(self):
-        for data in ('', 'not lottery data', self.data.rsplit(':', 1)[0]):
-            with self.subTest(data=data[:20]):
-                self.assertEqual(self._save(data)['success'], 'no')
+    def test_import_keeps_students_who_withdrew_their_preferences(self):
+        # Without a student lottery. Withdrawing expires a student's stars and priorities (StudentRegTwoPhase)
+        row = int(numpy.nonzero(self.ctrl.student_sections.any(axis=1))[0][0])
+        withdrawn = int(self.ctrl.student_ids[row])
+        StudentRegistration.valid_objects().filter(
+            user_id=withdrawn, section__parent_class__parent_program=self.program).update(end_date=datetime.now())
+        StudentSubjectInterest.valid_objects().filter(
+            user_id=withdrawn, subject__parent_program=self.program).update(end_date=datetime.now())
+        ctrl = self._make_controller()
+        self.assertNotIn(withdrawn, ctrl.lotteried_students)
+        ctrl.import_assignments(self.data)
+        ctrl.save_assignments(try_mailman=False)
+        self.assertEqual(self._enrolled(self.program), self.assigned)
+
+    def test_import_refuses_student_outside_lottery(self):
+        outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')
+        self.assertNotIn(outsider.id, self.ctrl.student_ids.tolist())
+        ctrl = self._make_controller()
+        with self.assertRaises(LotteryException):
+            ctrl.import_assignments(self._data_with_student(outsider.id))
+
+    def test_import_refuses_student_only_in_another_program(self):
+        outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')
+        StudentRegistration.objects.create(user=outsider, section=self.other_section, relationship=self.priority_rt)
+        ctrl = self._make_controller()
+        with self.assertRaises(LotteryException):
+            ctrl.import_assignments(self._data_with_student(outsider.id))
 
     def test_lottery_save_refuses_student_outside_lottery(self):
         outsider, _ = ESPUser.objects.get_or_create(username='lotteryoutsider')
-        result = self._save(self._data_with_student(outsider.id))
+        self.assertTrue(self.client.login(username='lotteryprogadmin', password='password'))
+        response = self.client.post(self._save_url(), {'lottery_data': self._data_with_student(outsider.id)})
+        result = json.loads(response.content)['response'][0]
         self.assertEqual(result['success'], 'no')
-        self.assertIn("weren't generated by this program's lottery", result['error_msg'])
+        self.assertIn("aren't in this program's lottery", result['error_msg'])
         self.assertFalse(StudentRegistration.objects.filter(user=outsider).exists())
         self.assertEqual(self._enrolled(self.program), 0)
 
     def test_lottery_save_refuses_other_program_section(self):
         self.ctrl.save_assignments(try_mailman=False)
-        result = self._save(self._data_with_section(self.other_section.id))
+        self.assertTrue(self.client.login(username='lotteryprogadmin', password='password'))
+        response = self.client.post(self._save_url(), {
+            'lottery_data': self._data_with_section(self.other_section.id),
+        })
+        self.assertEqual(response.status_code, 200)
+        result = json.loads(response.content)['response'][0]
         self.assertEqual(result['success'], 'no')
-        self.assertIn("weren't generated by this program's lottery", result['error_msg'])
+        self.assertIn("aren't in this program", result['error_msg'])
         # Nothing written in the other program, and this program's saved enrollments are left as they were
         self.assertFalse(StudentRegistration.objects.filter(section=self.other_section).exists())
         self.assertEqual(self._enrolled(self.program), self.assigned)
 
-    def _assert_section_refused(self):
-        result = self._save(self.data)
-        self.assertEqual(result['success'], 'no')
-        self.assertIn("aren't in this program", result['error_msg'])
-        self.assertEqual(self._enrolled(self.program), 0)
-        self.assertEqual(self._enrolled(self.other_program), 0)
-
-    def test_lottery_save_refuses_section_deleted_since(self):
-        ClassSection.objects.get(id=self._assigned_section_id()).delete()
-        self._assert_section_refused()
-
-    def test_lottery_save_refuses_section_moved_to_another_program_since(self):
-        ClassSubject.objects.filter(sections=self._assigned_section_id()).update(parent_program=self.other_program)
-        self._assert_section_refused()
-
-    def test_lottery_save_reports_sections_that_cant_take_part(self):
-        """Creating the controller fails when a section students ranked is no longer approved."""
-        ClassSection.objects.filter(id=self._assigned_section_id()).update(status=0)
-        result = self._save(self.data)
-        self.assertEqual(result['success'], 'no')
-        self.assertIn('is not approved', result['error_msg'])
-
-    def test_lottery_save_keeps_students_who_withdrew_their_preferences(self):
-        """A student withdrawing after the schedules were generated doesn't block saving them."""
-        student_id = self._assigned_student_id()
-        for registration in StudentRegistration.valid_objects().filter(user_id=student_id):
-            registration.expire()
-        self.assertNotIn(student_id, self._make_controller().student_ids.tolist())
-        self.assertEqual(self._save(self.data)['success'], 'yes')
-        self.assertEqual(self._enrolled(self.program), self.assigned)
-
     def test_lottery_save_still_saves_own_program_data(self):
-        self.assertEqual(self._save(self.data)['success'], 'yes')
+        self.assertTrue(self.client.login(username='lotteryprogadmin', password='password'))
+        response = self.client.post(self._save_url(), {'lottery_data': self.data})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.content)['response'][0]['success'], 'yes')
         self.assertEqual(self._enrolled(self.program), self.assigned)
         self.assertEqual(self._enrolled(self.other_program), 0)

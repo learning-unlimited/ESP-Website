@@ -70,7 +70,7 @@ While "Force show required modules" is on:
 - **Class lottery (two-phase registration):** students are held at the class lottery from before the module opens (seeing when it opens) until it closes on the module schedule, including after they submit their preferences, so the module no longer needs to be disabled once the class lottery is over. Its open and close times also set the ``Student/Classes/Lottery`` deadline, and closing that deadline on the deadlines page also ends the class lottery. The "Send Me a Confirmation Email" button is now "Submit my preferences".
 - **Student lottery (phase zero):** students stay on the lottery page until they are selected, even after the module closes. It is now listed in the registration checklist. Students it hasn't selected, including those who didn't enter, can no longer open the pages of the steps after it (such as the class lottery or class registration pages) by typing their addresses: they are sent back to the registration main page. Previously only the main page held them back, and the class lottery enrolled students who had reached its pages this way. Running the lottery now gives the winners ``Student/MainPage`` for the registration main page, and the option to also give them ``Student/All`` ("Also open all student registration deadlines for lottery winners") is no longer checked by default: ``Student/All`` opens every step at any time, which let winners sign up for classes first come, first served while the class lottery was still open. Winners now reach the two-phase class lottery while its own deadline (``Student/Classes/Lottery``) is open for students; programs that relied on the winners' ``Student/All`` for this should open that deadline for students or check the option.
 - **Registration checklist:** it tells students when they are waiting on a lottery, lists the steps that open after each lottery, and hides the later steps (and the other registration requirements) from students who weren't selected in the student lottery.
-- **Closed modules:** required modules outside their time window on the module schedule are no longer forced on students. The checklist lists modules outside their window as "(closed)", or with the date they open.
+- **Closed modules:** required modules outside their time window on the module schedule are no longer forced on students. The checklist lists modules outside their window as "(closed)", or with the date they open. Once the other required steps are done, it also names any that closed before the user did them.
 
 .. figure:: ../../images/studentreg/lottery_steps_after_lotteries.png
 
@@ -83,6 +83,10 @@ While "Force show required modules" is on:
 .. figure:: ../../images/studentreg/lottery_not_selected.png
 
    Figure 7: A student who wasn't selected in the student lottery
+
+Regardless of that setting:
+
+- **New programs:** selecting a lottery on the new program form (``/manage/newprogram``) now also asks for that lottery's dates and for when class registration opens. The new program gets a deadline for each of these stages, and for each other registration step, instead of ``Student/All``, which opened every step (including class registration) for all of student registration. ``Student/Removal`` and the student webapp (``Student/Webapp``) are therefore not opened for these programs until you open them on the deadlines page. New programs without a lottery still get ``Student/All``. All new programs also get ``Student/MainPage`` with no end date, so students can still open the registration main page after registration closes. Existing programs are not changed: to keep theirs open, open ``Student/MainPage`` on the deadlines page.
 
 Scheduling Check Legends
 ========================
@@ -180,6 +184,8 @@ The class search page has a new "Add Flag to All" button. Its popup lets you add
 Bug Fixes
 =========
 
+- Once a program has run its student lottery (phase zero), the class lottery ("Generate Student Schedules") now leaves out students the student lottery didn't select, or who didn't enter. Previously it assigned classes to everyone who had starred or ranked classes, including those students.
+- When Mailman is enabled, saving class lottery schedules now puts the students of every section of a class on that class's mailing list. Previously a class with more than one section ended up listing only its last section's students.
 - On the volunteer sign-up page, two shifts that start at the same time now each sign volunteers up for their own shift. Previously both grid cells pointed at the same shift, so picking either one signed the volunteer up for only one of them. When timeslots are grouped (``availability_group_timeslots``), a volunteer shift whose request was deleted no longer appears on the grid or breaks the page.
 - Sites with no theme selected now show administrators the Admin Toolbar (user search and admin links), as themed sites do.
 - The teacher custom form, teacher quiz and student custom form module pages now check required fields and field formats in the browser before submitting, as standalone custom forms do. The date check on all custom forms now also accepts the format the site re-displays saved dates in (such as "2026-11-14"). Phone numbers are no longer checked in the browser, which rejected international numbers the site accepts; the server still checks them.
@@ -224,13 +230,25 @@ Bug Fixes
 - On the big board, Shift-dragging a "popular classes" chart pans it again, up to the top of the tallest stacked column. Panning had stopped working, with a JavaScript error on every mouse move, since the site's charting library was updated to Highcharts 12.
 - In two-phase student registration, ranking a class that has more than one section starting in the same timeblock now saves the choice on one of those sections.
 - While the class lottery holds a student, the registration checklist no longer shows the steps after it (such as "Sign up for Classes") as done, or counts them in its progress bar. Submitting class lottery preferences counted as signing up for classes, so students waiting on the class lottery saw a tick there and "4 of 4 registration requirements done".
+- The student registration checklist now shows steps whose deadline isn't open (such as "Financial Aid Application" or "Credit Card Payment") as "(closed)", or with the date they open. They used to stay links, which led to a page saying that student registration was closed.
+- A lunch period no longer counts as signing up for a class. Students with only a lunch period saw a tick beside "Sign up for Classes", and could confirm their registration without any classes even if that step was required.
+- Students who have confirmed their registration can still view their receipt if they later have a required step left to do, such as after dropping all of their classes.
+- When class registration has an opening date that is still to come, the schedule on the student registration main page now shows that date. It used to say "Student registration is no longer open", for instance to students looking at their class lottery results.
+- The default text above that schedule, which links to the catalog and tells students to click "Confirm", is now left out until that date, and after the "Sign up for Classes" module's end date. Text you have written there still shows.
+- When registration is closed, the note above that schedule now names the button that shows students their receipt or confirms their registration, and only if the button is on the page. It used to call it "Save".
+- Saving the class lottery's results again now also updates pages for students who lost a class and got nothing in its place. They could still be shown as enrolled in it.
+- Students who entered the student lottery alone are no longer told that "your group was not selected". That page also no longer causes a JavaScript error when students can't change groups.
+- On the class lottery's starring and ranking pages, the save button no longer covers the heading.
+- Student application questions for the whole program (rather than for a class) now have to be answered before "Extra Application Info" counts as done, and students' answers to them are saved. The step was marked done without them, and the answers were lost.
+- Submitting a copy of the student application page that was opened before a question was added to it (for instance, by signing up for a class with its own question in another tab) no longer erases the student's saved answer to that question.
 - The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing.
 - Teachers reviewing survey results can no longer view the results for another teacher's classes by changing the teacher, class or section ID in the URL.
 - The comm panel now warns you when embedded (pasted) images are removed from an email.
 - On the admissions dashboard, teachers can now only see and update approved applications for their own classes. Program administrators can also no longer open or update another program's applications there. Saving also now finishes properly, and shows an error if some changes weren't saved.
 - On the survey management pages, program administrators can no longer view, edit, move or delete another program's surveys and questions, add questions to another program's survey, or view its individual survey responses. Importing a survey from another program still works. Saving a survey or question that no longer exists now shows an error instead of creating a new one.
 - Survey results charts now show answer labels that contain parentheses, backslashes, apostrophes, quotation marks, "&" or "+" correctly.
-- Saving lottery schedules on the Lottery Frontend page now only accepts schedules that the program's own lottery generated, and refuses them if any of their class sections have since left the program, so a program administrator can no longer change enrollments or class mailing lists in another program with a hand-made request. When a save is refused, the page now says so instead of reporting that the schedules were saved.
+- On the Teacher Training and Interviews management page, program administrators can no longer view, edit, move or delete another program's events, or this program's class time blocks and other events that aren't teacher training or interviews, by posting their ID. Deleting another program's interview or training session no longer removes its teacher sign-ups, and deleting a class time block no longer removes its classrooms.
+- Saving lottery schedules on the Lottery Frontend page now refuses schedules that name class sections outside the program or students outside its lottery, so a program administrator can no longer change enrollments or class mailing lists in another program with a hand-made request. When a save is refused, the page now says so instead of reporting that the schedules were saved.
 
 Developer Notes
 ===============

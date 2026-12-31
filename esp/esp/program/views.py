@@ -70,7 +70,7 @@ from django import forms
 from esp.program.modules.program_settings import ClassRegModuleInfo, StudentClassRegModuleInfo
 from esp.program.models import Program, TeacherBio, RegistrationType, ClassSection, ClassSubject, StudentRegistration, VolunteerOffer, RegistrationProfile, ClassCategories, ClassFlagType, StudentSubjectInterest
 from esp.program.forms import ProgramCreationForm, StatisticsQueryForm, TagSettingsForm, CategoryForm, FlagTypeForm, RecordTypeForm, RedirectForm, PlainRedirectForm
-from esp.program.setup import prepare_program, commit_program
+from esp.program.setup import prepare_program, commit_program, LOTTERY_STAGES
 from esp.program.controllers.confirmation import ConfirmationEmailController
 from esp.program.controllers.studentclassregmodule import RegistrationTypeController as RTC
 from esp.program.modules.handlers.studentregcore import StudentRegCore
@@ -746,6 +746,14 @@ def newprogram(request):
 
             template_prog["student_reg_start"] = oldest_bit.start_date
             template_prog["student_reg_end"] = newest_bit.end_date
+
+        for perm_type, start, end in LOTTERY_STAGES:
+            stage = Permission.objects.filter(permission_type=perm_type, program=template_prog_id,
+                                              role__name='Student', user_filter=None).order_by('id').first()
+            if stage is not None:
+                template_prog[start] = stage.start_date
+                if perm_type != 'Student/Classes': # which closes when student registration does
+                    template_prog[end] = stage.end_date
 
         teacher_reg_bits = list(Permission.objects.filter(permission_type__startswith='Teacher', program=template_prog_id).order_by('-start_date'))
         if len(teacher_reg_bits) > 0:
