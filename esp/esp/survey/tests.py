@@ -1314,7 +1314,7 @@ class SurveyOutputEscapingTest(TestCase):
             return 1
 
         with patch('esp.survey.templatetags.survey.subprocess.call', failing_gs):
-            survey_tags.histogram(['Yes', 'No'], 'format=html')
+            survey_tags.histogram(['Broken render', 'No'], 'format=html')
 
         self.assertEqual(len(attempts), 1)
         self.assertFalse(
@@ -1330,8 +1330,8 @@ class SurveyOutputEscapingTest(TestCase):
             return 1
 
         with patch('esp.survey.templatetags.survey.subprocess.call', failing_gs):
-            survey_tags.histogram(['Yes', 'No'], 'format=html')
-            survey_tags.histogram(['Yes', 'No'], 'format=html')
+            survey_tags.histogram(['Retried render', 'No'], 'format=html')
+            survey_tags.histogram(['Retried render', 'No'], 'format=html')
 
         self.assertEqual(len(attempts), 2)
 
@@ -1349,12 +1349,16 @@ class SurveyOutputEscapingTest(TestCase):
             return 0
 
         with patch('esp.survey.templatetags.survey.subprocess.call', working_gs):
-            markup = survey_tags.histogram(['Yes', 'No'], 'format=html')
+            markup = survey_tags.histogram(['Moved into place', 'No'], 'format=html')
 
         self.assertEqual(len(written), 1)
         self.assertFalse(os.path.exists(written[0]), 'the temporary image was left behind')
         name = markup.split('/media/images/histograms/')[1].split('"')[0]
-        self.assertTrue(os.path.exists(os.path.join(settings.MEDIA_ROOT, 'images', 'histograms', name)))
+        final = os.path.join(settings.MEDIA_ROOT, 'images', 'histograms', name)
+        # The image is cached by path, so leave the directory as it was for the
+        # other histogram tests, which would otherwise skip their own renders.
+        self.addCleanup(lambda: os.path.exists(final) and os.remove(final))
+        self.assertTrue(os.path.exists(final))
 
     def test_histogram_image_name_changes_with_template(self):
         from io import BytesIO
