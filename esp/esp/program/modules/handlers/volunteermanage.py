@@ -112,12 +112,12 @@ class VolunteerManage(ProgramModuleObj):
             form = VolunteerRequestForm(program=prog)
         elif request.GET.get('op') == 'edit':
             form = VolunteerRequestForm(program=prog)
-            form.load(get_by_id_or_404(VolunteerRequest, request.GET['id']))
+            form.load(get_by_id_or_404(VolunteerRequest, request.GET.get('id'), timeslot__program=prog))
         elif request.method == 'POST':
             form = VolunteerRequestForm(request.POST, program=prog)
             if form.is_valid():
                 if form.cleaned_data['vr_id']:
-                    form.save(VolunteerRequest.objects.get(id=form.cleaned_data['vr_id']))
+                    form.save(get_by_id_or_404(VolunteerRequest, form.cleaned_data['vr_id'], timeslot__program=prog))
                 else:
                     form.save()
                 form = VolunteerRequestForm(program=prog)
