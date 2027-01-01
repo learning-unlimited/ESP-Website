@@ -192,19 +192,31 @@ file browser. The file browser (``/admin/filebrowser/browse/``) still manages al
 of the site's media files, including folders such as ``images``, and is linked
 from the Site Media Manager page.
 
-Droplets Content Background
-===========================
-
-The "Scaffolding" section of the theme editor (``/themes/customize``) now has a "Content Background (main content)" colour for the droplets theme, separate from its page "Background". When the two colours differ, the main content area is drawn as a panel in the content colour. With a Bootswatch theme, the content background stays the Bootswatch theme's background until it is changed.
-
-Droplets sites that had already changed the page Background will show their main content on a white panel the next time the theme is compiled. To keep the old look, set Content Background to the same colour as Background.
-
 Bootstrap 5 and Bootswatch Themes
 =================================
 
 The site's styling has been upgraded from Bootstrap 2 to Bootstrap 5, in all of the bundled themes and across the site's pages, and icons now use Bootstrap Icons. Some pages may look slightly different after the upgrade; please let us know if anything looks broken.
 
 The theme editor (``/themes/customize``) has a new "Bootswatch Theme" section where you can pick a `Bootswatch <https://bootswatch.com/>`_ theme as the base look for your site. When a Bootswatch theme is selected, the colour and font fields show that theme's defaults, and you can still change any of them to customize it further.
+
+Themes on Phones and Tablets
+============================
+
+Most of the themes now fit properly on phones and tablets:
+
+- **Circles and floaty:** every page now fits the screen. These themes used to have a fixed width, so you had to scroll sideways to see the whole page. On phones, the sidebar of the circles theme is tucked under a bar that opens when you tap it. In the floaty theme, tapping a tab now shows its links, which used to need a mouse.
+- **Bigpicture:** on phones, the login bar is now above the header instead of floating over the logo, and the header takes up less space.
+- **Barebones:** on phones, the page's content now comes before the sidebar.
+- **Droplets:** text boxes, menus and buttons now fit the screen, and buttons are wider on phones so that they are easier to tap.
+
+Many pages also fit on phones better in every theme, including the class registration form, teacher biography, profile, catalog, class documents, section attendance, custom forms, volunteer sign-up and class archives. The fruitsalad theme still has a fixed width.
+
+Droplets Content Background
+===========================
+
+The "Scaffolding" section of the theme editor (``/themes/customize``) now has a "Content Background (main content)" colour for the droplets theme, separate from its page "Background". When the two colours differ, the main content area is drawn as a panel in the content colour. With a Bootswatch theme, the content background stays the Bootswatch theme's background until it is changed.
+
+Droplets sites that had already changed the page Background will show their main content on a white panel the next time the theme is compiled. To keep the old look, set Content Background to the same colour as Background.
 
 Program Management Page
 =======================
@@ -310,23 +322,13 @@ Themes
 - Buttons on many management pages now use the site theme's button styling
 - Theme editor improvements
 
-  - Applying colours no longer saves unchanged colours as overrides
-  - The "Headings" colour now takes effect when no Bootswatch theme is selected
   - In the bigpicture theme, the heading sizes and the homepage banner's padding and text size can now be changed
   - The droplets theme now has separate footer background, text and link colours
   - Fixed the layout of the theme editor for the circles theme
-  - In the barebones theme, the navigation bar, sidebar and homepage "Hero Unit Background" colours now take effect (they previously changed nothing)
-  - In the bigpicture theme, edited accent colours now also apply when a Bootswatch theme is selected
-  - The circles theme no longer offers the sidebar "Active" colours, which had no effect
 
 - Fixed an error when selecting, setting up or updating a theme while the site's theme images folder contains a subfolder
 - Fixed the navigation structure and contact links on the theme setup page (``/themes/setup``) not saving when setting up a theme for the first time, and they now keep text with an apostrophe (for example "Parents' night")
-- Droplets theme fixes
-
-  - Saving the theme editor no longer turns the navigation bar's group name black ("Group Name Color" now defaults to ``#999``; sites whose group name already turned black can use "Reset Color" and save)
-  - The admin toolbar now includes the "Website Documentation" link, like the other themes
-  - Fixed the shortcuts box on the missing teachers page being hidden behind the navigation bar
-
+- In the droplets theme, the shortcuts box on the missing teachers page is no longer hidden behind the navigation bar
 - Fixed text overflowing the "Email Status" button on the "Manage a Program" page (``/manage/programs/``)
 - In the fruitsalad theme, navigation tabs now show the right colour for the current page, and the default green has been darkened so white navigation text is easier to read
 - Login box fixes
@@ -424,7 +426,6 @@ Admin Tools
 
 - Deleting a program, user or other record that custom form responses link to no longer fails after a custom form has been changed
 - The inline page editor no longer breaks on pages containing certain HTML comments, and the alignment buttons in rich-text editors now align only the selected paragraph
-- User lookup fields no longer request a missing search icon image
 
 Statistics and Big Board
 ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -544,7 +545,7 @@ Custom Forms
   - The teacher custom form, teacher quiz and student custom form module pages now check required fields and formats in the browser before submitting, as standalone custom forms do; phone numbers are no longer checked in the browser
   - The "First Step" and "Prev Step" buttons no longer require the current page to be filled in correctly
   - Pressing Enter on a later page now goes to the next page instead of back a page
-  - Error messages on custom forms filled in during registration are readable again
+  - Error messages on custom forms filled in during registration are now readable
   - Custom forms can no longer be saved without a title
 
 - Questions linked to contact information now show and save the user's own contact information instead of a parent's or emergency contact's, and linked questions can be added to an existing form without breaking its saved responses
@@ -560,7 +561,7 @@ Custom Forms
   - The permissions "Filter" dropdown is hidden again when the program is set back to None
   - Fixed the alignment of the minimum and maximum fields
 
-- The custom forms page no longer crashes when a form is linked to a deleted program, and responses to anonymous forms can be viewed and exported again
+- The custom forms page no longer crashes when a form is linked to a deleted program, and responses to anonymous forms can now be viewed and exported
 - Spreadsheet exports of custom form responses and survey results are now .xlsx files instead of .xls files
 
 Surveys
@@ -570,7 +571,7 @@ Surveys
 - Survey results now show correct averages (previously rounded down) and a true standard deviation, and histograms are sharper and sort numeric answers in order
 - Survey results charts now show answer labels that contain parentheses, backslashes, apostrophes, quotation marks, "&" or "+" correctly
 - Survey questions are now checked more carefully when building a survey
-- On the survey management page, buttons that need surveys are greyed out when the program has none, and the question preview works again
+- On the survey management page, buttons that need surveys are greyed out when the program has none
 - On the "Top-Rated Classes" page, the "Filter" button now stays on the survey you chose, and a minimum of 0 ratings no longer crashes the page
 - Survey answers saved before the switch to Python 3 now show correctly: text answers no longer start with a stray ":", and answers to checkbox questions where more than one box was checked now show the boxes that were checked, instead of unreadable text
 - The survey results pages (review, PDF and spreadsheet dump) now ignore a malformed teacher, class or section ID in the URL instead of crashing
@@ -607,7 +608,6 @@ Onsite
 
   - It refreshes every 30 seconds instead of every 5 minutes (see ``onsite_classchange_grid_refresh``)
   - A new "Download schedule PDF" button opens the selected student's schedule as a PDF
-  - Checking in a student while changing their schedule works again
 
 - The "Onsite Scheduling for Students" page now has a search-as-you-type box for finding a student
 - Onsite webapp improvements: a class search box, a navigation bar that fits better on phones, and maps that no longer need a Google Cloud API key from each chapter (the ``google_cloud_api_key`` tag has been removed; the map is shown when ``program_center`` is set and the server has a Google Maps key)
@@ -687,10 +687,9 @@ Accounts and Profiles
 - The privacy policy link on the "Manage Your Account" page now looks like a link
 - The year choices for the date of birth on the student profile (and the graduation year on the UChicago profile form) now move on at New Year, instead of keeping the previous year's range until the site is restarted
 
-Accessibility and Mobile
-~~~~~~~~~~~~~~~~~~~~~~~~
+Accessibility
+~~~~~~~~~~~~~
 - Improved accessibility across the site: pages declare their language, images have descriptions, form fields have labels, status messages are announced, every theme has a "Skip to main content" link, and keyboard focus is clearly visible
-- Several registration pages, custom forms, the volunteer sign-up page, the class archives, the circles and floaty themes, and the droplets theme's form fields now fit on phones, and the barebones and bigpicture navigation bars no longer cover the top of the page on phones
 - Many pop-up dialogs, such as the class cancellation and schedule removal confirmations, now use the site's theme styling
 - Scrolling with the mouse wheel no longer changes a selected number field
 
