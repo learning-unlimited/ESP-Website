@@ -184,6 +184,19 @@ function fill_status_row(clsid, classes_data) {
       if (class_info.comments) comments_div.append(make_attrib_para("Comments", class_info.comments));
       status_wrapper.append(comments_div);
   }
+  if (class_info.flag_details && class_info.flag_details.length) {
+      var flags_div = $j("<div/>").addClass("mt-3").append($j("<strong/>").text("Class flags"));
+      class_info.flag_details.forEach(function(flag) {
+          var detail = $j("<div/>").addClass("border rounded p-2 mt-2");
+          detail.append($j("<strong/>").text(flag.name + (flag.resolved ? " (Resolved)" : " (Open)")));
+          if (flag.comment) detail.append($j("<div/>").css("white-space", "pre-wrap").text(flag.comment));
+          detail.append(make_attrib_para("Created", [flag.created_by, flag.created_time].filter(Boolean).join(" — ")));
+          detail.append(make_attrib_para("Last modified", [flag.modified_by, flag.modified_time].filter(Boolean).join(" — ")));
+          if (flag.resolved) detail.append(make_attrib_para("Resolved", [flag.resolved_by, flag.resolved_time].filter(Boolean).join(" — ")));
+          flags_div.append(detail);
+      });
+      status_wrapper.append(flags_div);
+  }
   status_wrapper.append(
     $j("<div/>")
       .css("padding-top", "10px")
@@ -280,6 +293,8 @@ function fillClasses(data)
     // Now loop through and render each class row
     for (var i in classes) {
         var cls = classes[i];
+        var flagEntry = (data.dashboard_flags || {})[cls.id];
+        cls.dashboard_flags = flagEntry ? flagEntry.flags : [];
         $j("#classes_anchor").append(createClassRow(cls));
     }
 
@@ -300,7 +315,7 @@ function createClassIdTd(clsObj) {
 function createClassTitleTd(clsObj) {
     var status_details = getStatusDetails(clsObj.status);
     var title_css_class = status_details.classes.join(" ");
-    return $j('<td/>', {
+    var td = $j('<td/>', {
       'class': 'clsleft classname',
       'style': 'word-wrap: break-word; max-width: 35%;',
       'title': clsObj.title,
@@ -308,6 +323,10 @@ function createClassTitleTd(clsObj) {
         $j('<span/>', {'class': title_css_class})
             .text(clsObj.title)
     ).attr("data-st-key", clsObj.title);
+    (clsObj.dashboard_flags || []).forEach(function(name) {
+        td.append(' ', $j('<span/>').addClass('badge bg-secondary').text(name));
+    });
+    return td;
 }
 
 function createClassStatusTd(clsObj) {

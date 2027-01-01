@@ -42,7 +42,7 @@ from datetime import datetime
 from esp.cal.models import Event, EventType
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.modules.base import ProgramModule, ProgramModuleObj
-from esp.program.models import ClassSubject
+from esp.program.models import ClassSubject, ClassFlag, ClassFlagType
 from esp.resources.models import ResourceType
 
 class JSONDataModuleTest(ProgramFrameworkTest):
@@ -337,6 +337,42 @@ class JSONDataModuleTest(ProgramFrameworkTest):
             self.assertLessEqual(cls_data['grade_max'], prog_max,
                                  "grade_max above program maximum for class id=%s" % cid)
 
+
+    def test_dashboard_flags_are_private_and_up_to_date(self):
+        cls = self.program.classes().first()
+        other = self.program.classes().exclude(id=cls.id).first()
+        shown = ClassFlagType.objects.create(name='Dashboard flag', show_in_dashboard=True)
+        hidden = ClassFlagType.objects.create(name='Private flag', show_in_dashboard=False)
+        admin = self.admins[0]
+        self.program.flag_types.add(shown, hidden)
+        flag = ClassFlag.objects.create(subject=cls, flag_type=shown, comment='Check room',
+                                        created_by=admin, modified_by=admin)
+        ClassFlag.objects.create(subject=cls, flag_type=hidden, comment='Private detail',
+                                 created_by=admin, modified_by=admin)
+        ClassFlag.objects.create(subject=other, flag_type=shown, resolved=True,
+                                 created_by=admin, modified_by=admin)
+        base = '/json/%s/' % self.program.getUrlBase()
+        list_url = base + 'dashboard_flags'
+        detail_url = base + 'class_admin_info?class_id=%d' % cls.id
+
+        response = self.client.get(list_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['dashboard_flags'], [{'id': cls.id, 'flags': [shown.name]}])
+        details = self.client.get(detail_url).json()['classes'][0]['flag_details']
+        self.assertEqual({f['name']: f['comment'] for f in details},
+                         {shown.name: 'Check room', hidden.name: 'Private detail'})
+        flag.resolved = True
+        flag.save()
+        self.assertEqual(self.client.get(list_url).json()['dashboard_flags'], [])
+        details = self.client.get(detail_url).json()['classes'][0]['flag_details']
+        self.assertTrue(next(f for f in details if f['name'] == shown.name)['resolved'])
+
+        self.client.login(username=self.students[0].username, password='password')
+        for url in (list_url, detail_url, base + 'class_subjects',
+                    base + 'class_info?class_id=%d' % cls.id):
+            response = self.client.get(url)
+            self.assertNotContains(response, 'Private detail', status_code=response.status_code)
+            self.assertNotContains(response, 'Dashboard flag', status_code=response.status_code)
 
     def testClassInfoExcludesRoomAndLocation(self):
         """class_info endpoint must NOT expose per-section room or top-level location."""
