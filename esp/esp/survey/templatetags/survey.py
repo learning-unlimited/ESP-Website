@@ -41,6 +41,7 @@ from django.template import loader
 from esp.program.models import Program, ClassSubject, ClassSection
 from esp.utils.cache_inclusion_tag import cache_inclusion_tag
 
+import logging
 import math
 import os
 import subprocess
@@ -49,6 +50,8 @@ try:
     import pickle
 except ImportError:
     import pickle
+
+logger = logging.getLogger(__name__)
 
 register = template.Library()
 
@@ -357,7 +360,11 @@ def histogram(answer_list, args='format=html'):
                 file_name
             ])
             if returncode == 0 and os.path.getsize(temporary_path) > 0:
+                #   mkstemp files are private, but the web server serves this one.
+                os.chmod(temporary_path, 0o644)
                 os.replace(temporary_path, image_path)
+            else:
+                logger.warning('Ghostscript did not draw %s (exit status %s)', image_path, returncode)
         finally:
             if os.path.exists(temporary_path):
                 os.remove(temporary_path)

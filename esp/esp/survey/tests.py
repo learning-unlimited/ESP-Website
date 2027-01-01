@@ -1443,6 +1443,8 @@ class SurveyOutputEscapingTest(TestCase):
         #   compare what the page would serve with what Ghostscript wrote.
         with open(final, 'rb') as image:
             self.assertEqual(image.read(), b'\x89PNG\r\n\x1a\ncomplete')
+        #   The web server may run as a different user than the site.
+        self.assertEqual(os.stat(final).st_mode & 0o777, 0o644)
 
     def test_histogram_image_name_changes_with_template(self):
         from io import BytesIO
