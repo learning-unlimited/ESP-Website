@@ -361,18 +361,23 @@ class JSONDataModuleTest(ProgramFrameworkTest):
         details = self.client.get(detail_url).json()['classes'][0]['flag_details']
         self.assertEqual({f['name']: f['comment'] for f in details},
                          {shown.name: 'Check room', hidden.name: 'Private detail'})
+
+        # Check student access while the dashboard still has a visible flag.
+        self.assertTrue(self.client.login(username=self.students[0].username, password='password'))
+        for url in (list_url, detail_url, base + 'class_subjects',
+                    base + 'class_info?class_id=%d' % cls.id):
+            response = self.client.get(url)
+            if url in (list_url, detail_url):
+                self.assertTemplateUsed(response, 'errors/program/notanadmin.html')
+            self.assertNotContains(response, 'Private detail', status_code=response.status_code)
+            self.assertNotContains(response, 'Dashboard flag', status_code=response.status_code)
+
+        self.assertTrue(self.client.login(username=admin.username, password='password'))
         flag.resolved = True
         flag.save()
         self.assertEqual(self.client.get(list_url).json()['dashboard_flags'], [])
         details = self.client.get(detail_url).json()['classes'][0]['flag_details']
         self.assertTrue(next(f for f in details if f['name'] == shown.name)['resolved'])
-
-        self.client.login(username=self.students[0].username, password='password')
-        for url in (list_url, detail_url, base + 'class_subjects',
-                    base + 'class_info?class_id=%d' % cls.id):
-            response = self.client.get(url)
-            self.assertNotContains(response, 'Private detail', status_code=response.status_code)
-            self.assertNotContains(response, 'Dashboard flag', status_code=response.status_code)
 
     def testClassInfoExcludesRoomAndLocation(self):
         """class_info endpoint must NOT expose per-section room or top-level location."""
