@@ -336,16 +336,31 @@ def histogram(answer_list, args='format=html'):
     elif args_dict.get('format') == 'html':
         image_path = os.path.join(HISTOGRAM_DIR, png_filename)
     if not os.path.exists(image_path):
-        subprocess.call([
-            'gs',
-            '-dBATCH', '-dNOPAUSE', '-dTextAlphaBits=4',
-            f"-dDEVICEWIDTHPOINTS={context['bb_width']}",
-            f"-dDEVICEHEIGHTPOINTS={context['bb_height']}",
-            '-sDEVICE=png16m',
-            f'-r{HISTOGRAM_DPI}',
-            '-sOutputFile=' + image_path,
-            file_name
-        ])
+        #   Draw into a temporary file beside the final one and move it into
+        #   place only once Ghostscript has finished successfully. Writing
+        #   straight to image_path left a half-drawn PNG behind whenever gs
+        #   failed or was interrupted, and every later request then served that
+        #   broken chart, because the file existed.
+        image_dir = os.path.dirname(image_path)
+        os.makedirs(image_dir, exist_ok=True)
+        handle, temporary_path = tempfile.mkstemp(suffix='.png', dir=image_dir)
+        os.close(handle)
+        try:
+            returncode = subprocess.call([
+                'gs',
+                '-dBATCH', '-dNOPAUSE', '-dTextAlphaBits=4',
+                f"-dDEVICEWIDTHPOINTS={context['bb_width']}",
+                f"-dDEVICEHEIGHTPOINTS={context['bb_height']}",
+                '-sDEVICE=png16m',
+                f'-r{HISTOGRAM_DPI}',
+                '-sOutputFile=' + temporary_path,
+                file_name
+            ])
+            if returncode == 0 and os.path.getsize(temporary_path) > 0:
+                os.replace(temporary_path, image_path)
+        finally:
+            if os.path.exists(temporary_path):
+                os.remove(temporary_path)
     if args_dict.get('format') == 'tex':
         return f'\\includegraphics[width={image_width}in]{{{image_path}}}'
     if args_dict.get('format') == 'html':
