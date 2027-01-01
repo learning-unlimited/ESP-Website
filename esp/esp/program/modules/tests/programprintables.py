@@ -32,6 +32,7 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 from django.test.client import RequestFactory
+from unittest.mock import patch
 
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.models  import ClassSubject
@@ -131,6 +132,63 @@ class ProgramPrintablesModuleTest(ProgramFrameworkTest):
             pdf_resp = ProgramPrintables.get_student_schedules(req, students, self.program, 'pdf', False)
             self.assertEqual(pdf_resp.status_code, 200)
             self.assertTrue(pdf_resp['Content-Type'].startswith('application/pdf'))
+
+    def test_student_schedule_sort_by_first_class(self):
+        students = sorted(self.students)
+        StudentRegistration.objects.filter(
+            user__in=students, section__parent_class__parent_program=self.program
+        ).delete()
+        early, late = list(self.program.sections().order_by('id')[:2])
+        slots = list(self.program.getTimeSlots().order_by('start'))
+        early.meeting_times.set([slots[0]])
+        late.meeting_times.set([slots[-1]])
+        for section in (early, late):
+            section.status = ClassStatus.ACCEPTED
+            section.save()
+        late.preregister_student(students[0], prereg_verb='Enrolled', fast_force_create=True)
+        early.preregister_student(students[2], prereg_verb='Enrolled', fast_force_create=True)
+
+        req = self.factory.get('/', {'sort_by': 'first_class'})
+        req.user = self.admins[0]
+        req.session = {}
+        handler = 'esp.program.modules.handlers.programprintables'
+        for file_type, renderer, context_index in (
+            ('html', 'render_to_response', 2),
+            ('pdf', 'render_to_latex', 1),
+        ):
+            with self.subTest(file_type=file_type):
+                with patch(handler + '.' + renderer, return_value=HttpResponse()) as render:
+                    ProgramPrintables.get_student_schedules(req, students, self.program, file_type)
+                    order = render.call_args.args[context_index]['students']
+                    self.assertEqual(order, [students[2], students[0], students[1]])
+
+        # Equal start times are ordered by name, and empty schedules remain last.
+        early.preregister_student(students[0], prereg_verb='Enrolled', fast_force_create=True)
+        with patch(handler + '.render_to_response', return_value=HttpResponse()) as render:
+            ProgramPrintables.get_student_schedules(req, list(reversed(students)), self.program, 'html')
+            self.assertEqual(render.call_args.args[2]['students'], [students[0], students[2], students[1]])
+
+        req.GET = {}
+        with patch(handler + '.render_to_response', return_value=HttpResponse()) as render:
+            ProgramPrintables.get_student_schedules(req, students, self.program, 'html')
+            self.assertEqual(render.call_args.args[2]['students'], students)
+
+    def test_student_schedule_pdf_job_keeps_sort_option(self):
+        with patch('esp.program.modules.handlers.programprintables.printable_job_executor.submit') as submit:
+            self.get_response('studentschedules?sort_by=first_class', 'students', 'enrolled', allow_redirect=True)
+        submit.assert_called_once()
+        self.assertEqual(submit.call_args.args[-1], 'first_class')
+
+    def test_active_schedule_jobs_are_separate_by_sort_order(self):
+        with patch('esp.program.modules.handlers.programprintables.printable_job_executor.submit') as submit:
+            by_name = self.get_response('studentschedules', 'students', 'enrolled', allow_redirect=True)
+            by_time = self.get_response('studentschedules?sort_by=first_class', 'students', 'enrolled',
+                                        allow_redirect=True)
+            repeated = self.get_response('studentschedules?sort_by=first_class', 'students', 'enrolled',
+                                         allow_redirect=True)
+        self.assertNotEqual(by_name['Location'], by_time['Location'])
+        self.assertEqual(by_time['Location'], repeated['Location'])
+        self.assertEqual(submit.call_count, 2)
 
     def testCatalogHandlesUnicode(self):
         self._login_admin()
