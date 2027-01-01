@@ -373,8 +373,13 @@ class JSONDataModuleTest(ProgramFrameworkTest):
             self.assertNotContains(response, 'Dashboard flag', status_code=response.status_code)
 
         self.assertTrue(self.client.login(username=admin.username, password='password'))
-        flag.resolved = True
-        flag.save()
+        response = self.client.post(
+            '/manage/%s/resolveflag/%d/' % (self.program.url, flag.id),
+            {'action': 'resolve'},
+        )
+        self.assertEqual(response.status_code, 200)
+        flag.refresh_from_db()
+        self.assertEqual(flag.resolved_by, admin)
         self.assertEqual(self.client.get(list_url).json()['dashboard_flags'], [])
         details = self.client.get(detail_url).json()['classes'][0]['flag_details']
         self.assertTrue(next(f for f in details if f['name'] == shown.name)['resolved'])
