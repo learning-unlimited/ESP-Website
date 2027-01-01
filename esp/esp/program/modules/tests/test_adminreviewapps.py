@@ -10,12 +10,13 @@ Refs: #3780, #3773
 from urllib.parse import urlencode
 
 from esp.program.models import (
-    ClassSubject, RegistrationType, StudentApplication, StudentAppReview,
+    ClassSubject, Program, RegistrationType, StudentApplication, StudentAppReview,
     StudentRegistration,
 )
 from esp.program.modules.handlers.adminreviewapps import AdminReviewApps
 from esp.program.modules.tests.support import ModuleHandlerTestMixin
 from esp.program.tests import ProgramFrameworkTest
+from esp.users.models import ESPUser, Permission
 
 
 class AdminReviewAppsTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
@@ -401,3 +402,68 @@ class AdminReviewAppsViewsTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
 
         self.assertTrue(scheduled_row.endswith('|%s' % room.name))
         self.assertIn(self.section.friendly_times()[0], scheduled_row)
+
+
+class AdminReviewAppsProgramScopingTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
+    """accept_student and reject_student only act on this program's classes."""
+
+    def setUp(self):
+        super().setUp()
+        self.student = self.students[0]
+        self.cls = ClassSubject.objects.filter(parent_program=self.program).first()
+        self.accepted_rt, _ = RegistrationType.objects.get_or_create(
+            name='Accepted', defaults={'category': 'student'}
+        )
+
+        #   An administrator of this program only, not of every program
+        self.progAdmin, _ = ESPUser.objects.get_or_create(username='reviewappsprogadmin')
+        self.progAdmin.set_password('password')
+        self.progAdmin.save()
+        Permission.objects.create(user=self.progAdmin, permission_type='Administer', program=self.program)
+
+        other_program = Program.objects.create(
+            url='Other/2099_Spring', name='Other Program', grade_min=7, grade_max=12,
+        )
+        self.other_cls = ClassSubject.objects.create(
+            title='Other Program Class', category=self.program.class_categories.first(),
+            grade_min=7, grade_max=12, parent_program=other_program, class_size_max=30,
+        )
+        self.other_cls.accept()
+        self.other_section = self.other_cls.add_section(duration=50 / 60.0)
+        self.assertTrue(self.progAdmin.isAdmin(self.program))
+        self.assertFalse(self.progAdmin.isAdmin(other_program))
+        self.assertTrue(self.client.login(username='reviewappsprogadmin', password='password'))
+
+    def _url(self, view, cls):
+        return self.get_module_url('manage', view) +                f'/{self.cls.id}?cls={cls.id}&student={self.student.id}'
+
+    def assert_esp_error(self, response, message):
+        self.assertEqual(response.status_code, 500)
+        self.assertTemplateUsed(response, 'error.html')
+        self.assertIn(message, str(response.context['error']))
+
+    def test_accept_student_in_other_program_class_is_refused(self):
+        response = self.client.get(self._url('accept_student', self.other_cls))
+        self.assert_esp_error(response, 'Student or class not found.')
+        self.assertFalse(StudentRegistration.objects.filter(
+            user=self.student, section=self.other_section).exists())
+
+    def test_reject_student_in_other_program_class_is_refused(self):
+        accepted = StudentRegistration.objects.create(
+            user=self.student, section=self.other_section, relationship=self.accepted_rt)
+        response = self.client.get(self._url('reject_student', self.other_cls))
+        self.assert_esp_error(response, 'Student or class not found.')
+        self.assertTrue(StudentRegistration.valid_objects().filter(id=accepted.id).exists())
+
+    def test_accept_and_reject_student_in_own_class(self):
+        section = self.cls.get_sections()[0]
+
+        def accepted():
+            return StudentRegistration.valid_objects().filter(
+                user=self.student, section=section, relationship=self.accepted_rt).exists()
+
+        self.client.get(self._url('accept_student', self.cls))
+        self.assertTrue(accepted())
+
+        self.client.get(self._url('reject_student', self.cls))
+        self.assertFalse(accepted())
