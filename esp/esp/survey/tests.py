@@ -20,7 +20,7 @@ from django.test import RequestFactory
 from unittest.mock import MagicMock, patch
 
 from esp.program.class_status import ClassStatus
-from esp.program.models import ClassSection, Program
+from esp.program.models import ClassCategories, ClassSection, ClassSubject, Program
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.modules.base import ProgramModuleObj
 from esp.survey.models import (
@@ -1445,6 +1445,53 @@ class SurveyOutputEscapingTest(TestCase):
             self.assertEqual(image.read(), b'\x89PNG\r\n\x1a\ncomplete')
         #   The web server may run as a different user than the site.
         self.assertEqual(os.stat(final).st_mode & 0o777, 0o644)
+
+    def test_results_redraw_a_chart_after_a_failure(self):
+        import os
+        from django.conf import settings
+        from django.template import Context, Template
+        question_type, _ = QuestionType.objects.get_or_create(name='Yes-No Response', defaults={'_param_names': ''})
+        question_type.is_countable = True
+        question_type.save()
+        section = ClassSection.objects.create(parent_class=ClassSubject.objects.create(
+            title='Charted', category=ClassCategories.objects.create(category='Charted', symbol='C'),
+            grade_min=7, grade_max=12, parent_program=self.program))
+        for per_class, target in ((False, self.program), (True, section)):
+            question = Question.objects.create(
+                survey=self.survey, name='Was it fun?', question_type=question_type, _param_values='',
+                per_class=per_class, seq=3)
+            #   Different answers give each question its own chart.
+            for answer in ['Yes', 'No'] if per_class else ['Yes']:
+                Answer.objects.create(
+                    survey_response=SurveyResponse.objects.create(survey=self.survey), question=question,
+                    content_type=ContentType.objects.get_for_model(target), object_id=target.id,
+                    value=answer, value_type="<class 'str'>")
+        statuses = []
+
+        def fake_gs(args):
+            output = next(a for a in args if a.startswith('-sOutputFile=')).split('=', 1)[1]
+            with open(output, 'wb') as image:
+                image.write(b'image')
+            return statuses.pop(0)
+
+        for tag in ('render_responses_for_program survey', 'render_responses_for_program_pdf survey',
+                    'render_responses_for_section section survey "manage"',
+                    'render_responses_for_section_pdf section survey'):
+            with self.subTest(tag=tag), patch('esp.survey.templatetags.survey.subprocess.call', fake_gs):
+                page = Template('{% load survey %}{% ' + tag + ' %}')
+                context = {'survey': self.survey, 'section': section}
+                statuses[:] = [1, 0]
+                failed = page.render(Context(context))
+                chart = re.search(r'(?:/media/|\{)([^\s{}"]*[0-9a-f]{64}\.png)', failed).group(1)
+                path = os.path.join(settings.MEDIA_ROOT, chart)
+                self.addCleanup(lambda path=path: os.path.exists(path) and os.remove(path))
+                self.assertFalse(os.path.exists(path))
+                page.render(Context(context))
+                self.assertEqual(statuses, [], 'the second request did not try the chart again')
+                self.assertTrue(os.path.exists(path))
+                #   Once the chart is drawn, the output is served from the cache.
+                with self.assertNumQueries(0):
+                    page.render(Context(context))
 
     def test_histogram_image_name_changes_with_template(self):
         from io import BytesIO

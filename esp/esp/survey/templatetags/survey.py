@@ -33,6 +33,7 @@ Learning Unlimited, Inc.
 """
 
 from django import template
+from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
 from django.http import QueryDict
@@ -41,9 +42,11 @@ from django.template import loader
 from esp.program.models import Program, ClassSubject, ClassSection
 from esp.utils.cache_inclusion_tag import cache_inclusion_tag
 
+import functools
 import logging
 import math
 import os
+import re
 import subprocess
 
 try:
@@ -55,12 +58,37 @@ logger = logging.getLogger(__name__)
 
 register = template.Library()
 
+def redraw_missing_charts(tag):
+    """ Drop a cache_inclusion_tag's cached output if any chart image in it is
+    missing, so the next request draws the chart again. """
+    compile_tag = register.tags[tag.__name__]
+
+    @functools.wraps(compile_tag)
+    def compile_func(parser, token):
+        node = compile_tag(parser, token)
+        cached_render = node.render
+
+        def render(context):
+            output = cached_render(context)
+            #   Web paths are relative to MEDIA_ROOT; PDF paths are absolute.
+            charts = re.findall(r'(?:/media/|\{)([^\s{}"]*[0-9a-f]{64}\.png)', output)
+            if not all(os.path.exists(os.path.join(settings.MEDIA_ROOT, chart)) for chart in charts):
+                tag_args, _ = node.get_resolved_arguments(context)
+                tag.cached_function.delete(tag_args)
+            return output
+        node.render = render
+        return node
+    register.tag(tag.__name__, compile_func)
+    return tag
+
+@redraw_missing_charts
 @cache_inclusion_tag(register, 'inclusion/survey/responses_for_program.html')
 def render_responses_for_program(survey):
     """Render the survey responses for admin review."""
     return _render_responses_for_program_helper(survey)
 render_responses_for_program.cached_function.depend_on_row('survey.Answer', lambda ans: {'survey': ans.question.survey}, filter=lambda ans: (ans.content_type == ContentType.objects.get_for_model(Program)))
 
+@redraw_missing_charts
 @cache_inclusion_tag(register, 'inclusion/survey/responses_for_program.tex')
 def render_responses_for_program_pdf(survey):
     """Render the survey responses for admin review."""
@@ -73,12 +101,14 @@ def _render_responses_for_program_helper(survey):
     display_data = [ { 'question': y, 'answers': y.answer_set.all() } for y in questions ]
     return {'display_data': display_data, 'survey': survey, 'tl': 'manage'}
 
+@redraw_missing_charts
 @cache_inclusion_tag(register, 'inclusion/survey/responses_for_section.html')
 def render_responses_for_section(sec, survey, tl):
     """Render the survey responses for teacher review in HTML."""
     return _render_responses_for_section_helper(sec, survey, tl)
 render_responses_for_section.cached_function.depend_on_row('survey.Answer', lambda ans: {'survey': ans.question.survey, 'sec': ClassSection.objects.get(id=ans.object_id)}, filter=lambda ans: (ans.content_type == ContentType.objects.get_for_model(ClassSection)))
 
+@redraw_missing_charts
 @cache_inclusion_tag(register, 'inclusion/survey/responses_for_section.tex')
 def render_responses_for_section_pdf(sec, survey):
     """Render the survey responses for teacher review in LaTeX."""
@@ -177,7 +207,6 @@ def histogram_options(options):
 @register.filter
 def histogram(answer_list, args='format=html'):
     """ Generate Postscript code for a histogram of the provided results, save it and return a string pointing to it. """
-    from django.conf import settings
     HISTOGRAM_PATH = 'images/histograms/'
     HISTOGRAM_DIR = settings.MEDIA_ROOT + HISTOGRAM_PATH
     import tempfile
