@@ -53,7 +53,7 @@
 <h1>Student registration for {{program.niceName}} </h1>
 {% if not request.user.onsite_local %}
 {% if not request.user.onsite_local and not isConfirmed and coremodule.deadline_met %}
-{% if program.isFull %}{% if program.program_allow_waitlist %}
+{% if program_full %}{% if program.program_allow_waitlist %}
 <div class="alert alert-danger" role="alert">This program is now full!  Click below to add yourself to the waitlist.</div>
 {% else %}{% if not canRegToFullProgram %}
 <div class="alert alert-danger" role="alert">This program is now full!  You can no longer register for it; you may only use this page to update currently-existing registrations.</div>
@@ -96,7 +96,7 @@
 {% if not request.user.onsite_local and not isConfirmed and coremodule.deadline_met %}
 <center>
 
-{% if program.isFull %}{% if program.program_allow_waitlist %}
+{% if program_full %}{% if program.program_allow_waitlist %}
 <div class="alert alert-danger" role="alert">This program is now full!  Click below to add yourself to the waitlist.</div>
 {% else %}{% if not canRegToFullProgram %}
 <div class="alert alert-danger" role="alert">This program is now full!  You can no longer register for it; you may only use this page to update currently-existing registrations.</div>
@@ -113,7 +113,7 @@
 {% if not request.user.onsite_local and not no_confirm %}
     <center>
     <a name="confirmreg"></a>
-    {% if program.isFull and program.program_allow_waitlist and not isConfirmed %}
+    {% if program_full and program.program_allow_waitlist and not isConfirmed %}
         <form action="/learn/{{one}}/{{two}}/waitlist_subscribe" method="post">
         <input class="button" type="submit" value="Join Waiting List"/>
         </form>
@@ -121,7 +121,7 @@
         {% if can_confirm %}
             <form action="/learn/{{one}}/{{two}}/confirmreg" method="post">
             {# unless you've already confirmed, disable if (you haven't completed all requirements) OR (you can't register for the program because it's full) #}
-            {% if not completedAll and not isConfirmed or program.isFull and not canRegToFullProgram and not isConfirmed %}
+            {% if not completedAll and not isConfirmed or program_full and not canRegToFullProgram and not isConfirmed %}
                 <button id="confirmbutton" type="submit"
                         class="btn btn-secondary btn-lg"
                         disabled="disabled" />
