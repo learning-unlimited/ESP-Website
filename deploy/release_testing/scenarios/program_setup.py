@@ -9,6 +9,7 @@ import time
 from datetime import timedelta
 
 from scenarios import cleanup, scenario
+from scenarios.program_management import flush_cache
 from scenarios.support import tags_set
 
 TEMPLATE_URL = 'SplashDev/2026'
@@ -40,6 +41,7 @@ def remove_template_additions():
         StudentClassRegModuleInfo.objects.filter(program=old).update(priority_limit=saved['priority_limit'])
         ProgramModuleObj.objects.filter(id=saved['module']).update(seq=saved['seq'], required_label=saved['label'])
     Tag.objects.filter(key='release_check_marker').delete()
+    flush_cache()
 
 
 def new_program(run):
@@ -414,7 +416,7 @@ def catsflagsrecs(run):
     run.shot('The categories, flags and record types page')
     cat = run.page.locator('form:has(input[value="Add Class Category"])')
     run.reveal(cat)
-    cat.locator('[name=category]').fill('Release Check Category')
+    cat.locator('[name=category]').fill('Release Check Category ' + STAMP)
     cat.locator('[name=symbol]').fill('Q')
     submit(run, cat.locator('input[value="Add Class Category"]'))
     flag = run.page.locator('form:has([name=show_in_scheduler])').last
@@ -427,7 +429,8 @@ def catsflagsrecs(run):
     rec.locator('[name=description]').fill('Release check record type ' + STAMP)
     submit(run, rec.locator('input[value="Add Record Type"]'))
     run.shot('After adding a category, a flag type and a record type')
-    run.check('The class category was added', ClassCategories.objects.filter(category='Release Check Category').exists())
+    run.check('The class category was added',
+              ClassCategories.objects.filter(category='Release Check Category ' + STAMP).exists())
     run.check('The flag type was added', ClassFlagType.objects.filter(name='Release check flag ' + STAMP).exists())
     run.check('The record type was added', RecordType.objects.filter(name='release_check_' + STAMP).exists())
 

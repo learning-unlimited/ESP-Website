@@ -1,6 +1,7 @@
 """Program management on the seeded Splash Dev program: classes, scheduling, users."""
 
 import json
+from email.utils import getaddresses
 
 from scenarios import scenario
 from scenarios.accounts import toggle_toolbar, welcome_name
@@ -660,8 +661,8 @@ def commpanel(run):
     run.check('dbmail_cron.py runs without errors', cron.returncode == 0 and 'Traceback' not in cron.stderr,
               (cron.stderr or cron.stdout)[-500:])
     sent = [m for m in run.emails(since) if m.get('Subject') == subject]
-    run.check(f'Every teacher got the email ({teachers.count()})', len(sent) == teachers.count(),
-              sorted(m.get('To') for m in sent))
+    to = sorted(address for _, address in getaddresses([m.get('To', '') for m in sent]))
+    run.check(f'Every teacher got the email once ({teachers.count()})', to == sorted(t.email for t in teachers), to)
     teacher = teachers.order_by('username').first()
     mine = next((m for m in sent if teacher.email in m.get('To', '')), None)
     if mine:
