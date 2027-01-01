@@ -46,7 +46,7 @@ from django.contrib.auth.models import Group
 from django.utils.html import format_html
 
 from esp.program.models import Program, ProgramModule
-from esp.users.models import ESPUser, Permission
+from esp.users.models import ESPUser, Permission, Record
 from esp.utils.expirable_model import ExpirableModel
 from esp.utils.web import render_to_response
 from argcache import cache_function
@@ -69,7 +69,8 @@ class CoreModule(object):
     """
     All core modules should derive from this.
     """
-    pass
+    # Views that users can open before completing the required modules; see findModule.
+    views_before_required_modules = ()
 
 class ProgramModuleObj(ExpirableModel):
     # Class-level attributes that subclasses can override.
@@ -344,6 +345,9 @@ class ProgramModuleObj(ExpirableModel):
                 if not_logged_in(request):
                     return _login_redirect(request)
                 for m in moduleobj.findRequiredModules():
+                    # Only a student lottery ('completed' gate) still holds these views
+                    if call_txt in moduleobj.views_before_required_modules and m.gate_lifts != 'completed':
+                        continue
                     m.request = request
                     if request.user.updateOnsite(request) and not isinstance(m, (StudentRegProfileModule, TeacherRegProfileModule)):
                         continue
@@ -1109,9 +1113,16 @@ def meets_any_deadline(extensions=None):
         return _checkDeadline
     return meets_deadline
 
+def _meets_cap_extra_context(moduleObj, request):
+    """Extra template context for the program_full error page."""
+    prog = moduleObj.program
+    return {'on_waitlist': prog.program_allow_waitlist and Record.user_completed(request.user, 'waitlist', prog)}
+
+
 meets_cap = user_passes_test(
     lambda moduleObj, request: moduleObj.program.user_can_join(request.user),
     error_template='errors/program/program_full.html',
+    extra_context_func=_meets_cap_extra_context,
     require_login=False,
 )
 

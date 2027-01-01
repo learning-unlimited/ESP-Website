@@ -861,7 +861,7 @@ Without a lottery
 
 1. When you create the program, enter the dates student registration opens and closes. This opens the ``Student/All`` deadline, which covers every step, between those dates. It also sets the Active Window of some of the modules, including Student Class Registration, to the same dates.
 2. On the module management page (/manage/[program]/[instance]/modules), check the order of the student modules and which are required. Students complete the required ones, in order, before they reach the registration main page.
-3. To limit the number of students, set "Program size max" on the settings page (/manage/[program]/[instance]/settings), or the ``program_size_by_grade`` tag for a separate limit for each grade or range of grades. The tag overrides the setting. Once the limit is reached, other students see "Program Full".
+3. To limit the number of students, set "Program size max" on the settings page (/manage/[program]/[instance]/settings), or the ``program_size_by_grade`` tag for a separate limit for each grade or range of grades. The tag overrides the setting. Once the limit is reached, other students see "Program Full". If "Program allow waitlist" is checked on the settings page, they can join the waitlist from there; to email them, use the "Students on the program's waitlist" user list.
 
 To change the dates later, change both ``Student/All`` on the deadlines page (/manage/[program]/[instance]/deadlines) and the modules' Active Windows.
 

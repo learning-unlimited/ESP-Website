@@ -29,57 +29,102 @@ Learning Unlimited, Inc.
   Phone: 617-379-0178
   Email: web-team@learningu.org
 """
-import os
-from unittest.mock import MagicMock
-
-from django.test import SimpleTestCase
-
-from esp.program.modules.handlers.studentregcore import studentreg_reachable
+from esp.program.modules.base import ProgramModule, ProgramModuleObj
+from esp.program.tests import ProgramFrameworkTest
+from esp.users.models import Record
 
 
-def module_for(can_join, allow_waitlist):
-    """A stand-in for the StudentRegCore module bound to a program."""
-    module = MagicMock()
-    module.program.user_can_join.return_value = can_join
-    module.program.program_allow_waitlist = allow_waitlist
-    return module
+class StudentRegWaitlistTest(ProgramFrameworkTest):
+    """Students who can't join a full program can reach its waitlist, whichever page the cap stops them on."""
 
+    def setUp(self):
+        super().setUp(
+            num_students=2, num_teachers=1, classes_per_teacher=1,
+            sections_per_class=1, num_timeslots=1, room_capacity=30,
+            modules=ProgramModule.objects.filter(handler__in=[
+                'StudentRegCore', 'StudentClassRegModule', 'StudentLunchSelection', 'StudentRegPhaseZero']))
+        self.add_user_profiles()
+        self.schedule_randomly()
+        self.program.program_size_max = 1
+        self.program.program_allow_waitlist = True
+        self.program.save()
 
-class StudentRegWaitlistTest(SimpleTestCase):
-    """A full program that offers a waitlist must still reach the waitlist.
+        # The first student takes the program's only spot
+        self.enrolled, self.blocked = self.students
+        self.program.sections()[0].preregister_student(self.enrolled)
+        self.assertFalse(self.program.user_can_join(self.blocked))
 
-    Program.isFull() was removed in 2016, so the registration page's own check
-    for a full program was always false and the waitlist was unreachable.  The
-    page also carried @meets_cap, which sent a student on a full program to the
-    "Program Full" page before the waitlist could be offered.
-    """
+        self.set_required('StudentLunchSelection', False)
+        self.set_required('StudentRegPhaseZero', False)
+        self.studentreg_url = '/learn/%s/studentreg' % self.program.getUrlBase()
+        self.waitlist_url = '/learn/%s/waitlist_subscribe' % self.program.getUrlBase()
+        self.login(self.blocked)
 
-    def test_a_student_who_can_join_always_reaches_the_page(self):
-        module = module_for(can_join=True, allow_waitlist=False)
+    def login(self, user):
+        self.assertTrue(self.client.login(username=user.username, password='password'))
 
-        self.assertTrue(studentreg_reachable(module, MagicMock()))
+    def set_required(self, handler, required):
+        module = ProgramModuleObj.objects.get(program=self.program, module__handler=handler)
+        module.required = required
+        module.save()
 
-    def test_a_full_program_without_a_waitlist_keeps_the_program_full_page(self):
-        module = module_for(can_join=False, allow_waitlist=False)
+    def waitlist_records(self):
+        return Record.objects.filter(user=self.blocked, program=self.program, event__name='waitlist')
 
-        self.assertFalse(studentreg_reachable(module, MagicMock()))
+    def assertOffersWaitlist(self, response):
+        self.assertContains(response, 'action="%s"' % self.waitlist_url)
+        self.assertContains(response, 'Join Waiting List')
 
-    def test_a_full_program_with_a_waitlist_still_reaches_the_page(self):
-        module = module_for(can_join=False, allow_waitlist=True)
+    def assertNoWaitlistOffer(self, response):
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'waitlist_subscribe')
 
-        self.assertTrue(studentreg_reachable(module, MagicMock()))
+    def test_full_program_offers_waitlist(self):
+        response = self.client.get(self.studentreg_url)
+        self.assertTemplateUsed(response, 'errors/program/program_full.html')
+        self.assertOffersWaitlist(response)
+        self.assertContains(response, 'csrfmiddlewaretoken')
 
-    def test_the_page_checks_the_capacity_flag_the_view_passes(self):
-        # The template used to test program.isFull, a method removed in 2016,
-        # so the waitlist button and both "This program is now full!" messages
-        # never rendered.  Guard against reintroducing that dead check.
-        here = os.path.dirname(os.path.abspath(__file__))
-        path = os.path.join(
-            here, '..', '..', '..', '..',
-            'templates', 'program', 'modules', 'studentregcore', 'mainpage.html',
-        )
-        with open(path, encoding='utf-8') as template:
-            source = template.read()
+    def test_offered_with_priority_registration(self):
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.use_priority = True
+        scrmi.save()
+        self.assertOffersWaitlist(self.client.get(self.studentreg_url))
 
-        self.assertNotIn('program.isFull', source)
-        self.assertIn('program_full', source)
+    def test_offered_and_joinable_from_a_required_step(self):
+        # Lunch selection checks the program cap itself
+        self.set_required('StudentLunchSelection', True)
+        self.assertOffersWaitlist(self.client.get(self.studentreg_url))
+
+        response = self.client.post(self.waitlist_url)
+        self.assertTemplateUsed(response, 'program/modules/studentregcore/waitlist.html')
+        self.assertEqual(self.waitlist_records().count(), 1)
+
+    def test_student_lottery_comes_before_the_waitlist(self):
+        self.set_required('StudentRegPhaseZero', True)
+        response = self.client.post(self.waitlist_url)
+        self.assertTemplateNotUsed(response, 'program/modules/studentregcore/waitlist.html')
+        self.assertFalse(self.waitlist_records().exists())
+
+    def test_waitlisted_student_is_told_so(self):
+        self.client.post(self.waitlist_url)
+        response = self.client.get(self.studentreg_url)
+        self.assertNoWaitlistOffer(response)
+        self.assertContains(response, 'You are on the waitlist')
+
+    def test_no_waitlist(self):
+        self.program.program_allow_waitlist = False
+        self.program.save()
+
+        response = self.client.get(self.studentreg_url)
+        self.assertTemplateUsed(response, 'errors/program/program_full.html')
+        self.assertNoWaitlistOffer(response)
+
+        self.assertRedirects(self.client.post(self.waitlist_url), self.studentreg_url)
+        self.assertFalse(self.waitlist_records().exists())
+
+    def test_enrolled_student_still_gets_main_page(self):
+        self.login(self.enrolled)
+        response = self.client.get(self.studentreg_url)
+        self.assertTemplateUsed(response, 'program/modules/studentregcore/mainpage.html')
+        self.assertNoWaitlistOffer(response)

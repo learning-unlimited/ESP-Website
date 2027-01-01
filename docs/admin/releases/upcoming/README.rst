@@ -261,6 +261,11 @@ Bug Fixes
 - On the Teacher Training and Interviews management page, program administrators can no longer view, edit, move or delete another program's events, or this program's class time blocks and other events that aren't teacher training or interviews, by posting their ID. Deleting another program's interview or training session no longer removes its teacher sign-ups, and deleting a class time block no longer removes its classrooms.
 - Saving lottery schedules on the Lottery Frontend page now refuses schedules that name class sections outside the program or students outside its lottery, so a program administrator can no longer change enrollments or class mailing lists in another program with a hand-made request. When a save is refused, the page now says so instead of reporting that the schedules were saved.
 
+Program Waitlist
+================
+
+Students can join a full program's waitlist again. If "Program allow waitlist" is checked in the program settings, the "Program Full" page now has a "Join Waiting List" button, or tells students that they are already on the waitlist. Administrators can find them in user lists as "Students on the program's waitlist". They are not registered automatically when a spot opens.
+
 Developer Notes
 ===============
 

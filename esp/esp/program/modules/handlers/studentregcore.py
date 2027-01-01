@@ -32,7 +32,7 @@ Learning Unlimited, Inc.
   Email: web-team@learningu.org
 """
 from argcache            import cache_function
-from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, CoreModule, main_call, aux_call, _checkDeadline_helper, meets_cap, user_passes_test
+from esp.program.modules.base import ProgramModuleObj, needs_student_in_grade, meets_deadline, CoreModule, main_call, aux_call, _checkDeadline_helper, meets_cap
 from esp.program.modules.checklist import get_checklist_context, required_steps_still_to_open
 from esp.program.controllers.confirmation import ConfirmationEmailController
 from esp.program.controllers.studentclassregmodule import RegistrationTypeController as RTC
@@ -50,28 +50,10 @@ from esp.middleware.threadlocalrequest import AutoRequestContext
 from django.http import HttpResponse
 from django.template.loader import select_template
 
-def studentreg_reachable(moduleObj, request):
-    """Whether a student may open the student registration page.
-
-    A full program normally sends the student to the "Program Full" page, but
-    a program that offers a waitlist still needs its registration page so the
-    student can join the waitlist.
-    """
-    return (
-        moduleObj.program.user_can_join(request.user)
-        or moduleObj.program.program_allow_waitlist
-    )
-
-
-meets_cap_or_waitlist = user_passes_test(
-    studentreg_reachable,
-    error_template='errors/program/program_full.html',
-    require_login=False,
-)
-
-
 class StudentRegCore(ProgramModuleObj, CoreModule):
     doc = """Serves the main page for student registration."""
+    # Required modules may check the program cap, so they can't come before the waitlist
+    views_before_required_modules = ('waitlist_subscribe',)
 
     @classmethod
     def module_properties(cls):
@@ -160,7 +142,7 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
         """ Add this user to the waitlist """
         self.request = request
 
-        if prog.user_can_join(request.user):
+        if not prog.program_allow_waitlist or prog.user_can_join(request.user):
             return self.goToCore(tl)
 
         waitlist = Record.objects.filter(event__name="waitlist",
@@ -347,7 +329,7 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
     @main_call
     @needs_student_in_grade
     @meets_deadline('/MainPage')
-    @meets_cap_or_waitlist
+    @meets_cap
     def studentreg(self, request, tl, one, two, module, extra, prog):
         """ Display a student reg page """
         self.request = request
@@ -367,11 +349,6 @@ class StudentRegCore(ProgramModuleObj, CoreModule):
         context.update(checklist)
         # Onsite registration shows no checklist.
         context['checklist'] = {} if onsite else checklist
-
-        context['canRegToFullProgram'] = request.user.canRegToFullProgram(prog)
-        # Program.isFull() was removed in 2016, so the template's check was
-        # always false; pass the same test @meets_cap uses instead.
-        context['program_full'] = not prog.user_can_join(request.user)
 
         context['one'] = one
         context['two'] = two

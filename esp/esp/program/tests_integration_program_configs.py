@@ -303,14 +303,14 @@ class WaitlistToggleIntegrationTest(ProgramFrameworkTest):
 
     def setUp(self):
         # Only StudentRegCore + StudentClassRegModule: ProgramModuleObj.findModule()
-        # routes *any* aux_call on a CoreModule (StudentRegCore is one) to the main
+        # routes most aux_calls on a CoreModule (StudentRegCore is one) to the main
         # view of any other required, not-yet-completed module in the same
         # ProgramFrameworkTest default set (e.g. StudentRegPhaseZero, RegProfileModule)
-        # before honoring the requested call -- so a request for waitlist_subscribe
-        # can silently render an unrelated module's page instead (still HTTP 200,
-        # so a status-code-only assertion would not catch it). Restricting to just
-        # the two modules this test actually exercises means findRequiredModules()
-        # has nothing else to redirect to.
+        # before honoring the requested call. waitlist_subscribe is only held by
+        # StudentRegPhaseZero, but that would silently render the lottery page
+        # instead (still HTTP 200, so a status-code-only assertion would not catch
+        # it). Restricting to just the two modules this test actually exercises means
+        # findRequiredModules() has nothing else to redirect to.
         modules = ProgramModule.objects.filter(
             handler__in=['StudentRegCore', 'StudentClassRegModule'])
         # A distinct instance_name, for the same reason as FCFSPipelineIntegrationTest.
