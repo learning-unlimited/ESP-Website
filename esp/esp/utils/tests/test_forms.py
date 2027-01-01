@@ -5,6 +5,8 @@ from esp.utils.forms import BootstrapFormMixin
 
 
 class SampleForm(BootstrapFormMixin, forms.Form):
+    half_width_fields = ('name',)
+
     name = forms.CharField(help_text='Your name')
     agree = forms.BooleanField(required=False)
     token = forms.CharField(required=False, widget=forms.HiddenInput)
@@ -20,6 +22,7 @@ class BootstrapFormMixinTest(TestCase):
         self.assertInHTML('<label class="form-check-label" for="id_agree">Agree</label>', html)
         self.assertInHTML('<div class="form-text" id="id_name_helptext">Your name</div>', html)
         self.assertEqual(html.count('name="token"'), 1)
+        self.assertEqual(html.count('col-md-6'), 1)
 
     def test_shows_field_and_form_errors(self):
         html = str(SampleForm({'name': ''}))

@@ -1,5 +1,9 @@
 {% include "django/forms/bootstrap_errors.html" %}
 {% for field in hidden_fields %}{{ field }}{% endfor %}
+<div class="row">
 {% for field, field_errors in fields %}
+<div class="{% if field.name in form.half_width_fields %}col-md-6{% else %}col-12{% endif %}">
 {% include "django/forms/bootstrap_field.html" %}
+</div>
 {% endfor %}
+</div>

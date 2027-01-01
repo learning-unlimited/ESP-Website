@@ -13,6 +13,8 @@ from esp.utils.widgets import DateTimeWidget, DateWidget
 from esp.tagdict.models import Tag
 
 class TimeslotForm(BootstrapFormMixin, forms.Form):
+    half_width_fields = ('hours', 'minutes', 'openclass', 'compulsory')
+
     id = forms.IntegerField(required=False, widget=forms.HiddenInput)
     name = forms.CharField(help_text='Approximate timeslot (e.g. "Sat 9 - 10 AM")')
     description = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 3}), help_text='Include the exact times here (e.g. "First class period: Sat 9:05 - 9:55 AM")')
@@ -88,6 +90,8 @@ class TimeslotForm(BootstrapFormMixin, forms.Form):
         slot.save()
 
 class ResourceTypeForm(BootstrapFormMixin, forms.Form):
+    half_width_fields = ('only_one', 'is_global', 'hidden')
+
     id = forms.IntegerField(required=False, widget=forms.HiddenInput)
     name = forms.CharField()
     description = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 3}))
@@ -149,6 +153,9 @@ def setup_timeslots(program):
     return ((str(e.id), e.short_description) for e in program.getTimeSlots())
 
 class EquipmentForm(BootstrapFormMixin, forms.Form):
+    field_order = ['name', 'num_items', 'resource_type', 'choice', 'times_available']
+    half_width_fields = ('name', 'num_items', 'resource_type', 'choice')
+
     id = forms.IntegerField(required=False, widget=forms.HiddenInput)
     name = forms.CharField()
     times_available = forms.MultipleChoiceField()
@@ -191,6 +198,9 @@ class EquipmentForm(BootstrapFormMixin, forms.Form):
             r.delete()
 
 class ClassroomForm(BootstrapFormMixin, forms.Form):
+    field_order = ['room_number', 'num_students', 'times_available']
+    half_width_fields = ('room_number', 'num_students')
+
     id = forms.IntegerField(required=False, widget=forms.HiddenInput)
     orig_room_number = forms.CharField(required=False, widget=forms.HiddenInput)
     room_number = forms.CharField(widget=forms.TextInput(attrs={'size':'15'}))
@@ -315,6 +325,8 @@ def FurnishingFormForProgram(prog):
     return FurnishingForm
 
 class ClassroomImportForm(BootstrapFormMixin, forms.Form):
+    half_width_fields = ('complete_availability', 'import_furnishings')
+
     program = forms.ModelChoiceField(queryset=None)
     complete_availability = forms.BooleanField(required=False, help_text='Check this box if you would like the new classrooms to be available at all times during the program, rather than attempting to replicate their availability from the previous program.')
     import_furnishings = forms.BooleanField(required=False, help_text='Check this box if you would like the new classrooms to have the same furnishings as they did for the previous program.')
@@ -329,6 +341,8 @@ class ClassroomImportForm(BootstrapFormMixin, forms.Form):
         self.fields['program'].queryset = qs
 
 class TimeslotImportForm(BootstrapFormMixin, forms.Form):
+    half_width_fields = ('program', 'start_date')
+
     program = forms.ModelChoiceField(queryset=None)
     start_date = forms.DateField(label='First Day of New Program', widget=DateWidget)
 

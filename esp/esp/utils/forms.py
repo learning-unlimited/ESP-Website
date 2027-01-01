@@ -81,8 +81,10 @@ def _bootstrap_widget_class(widget):
 class BootstrapFormMixin:
     """ Adds Bootstrap 5 control classes to every widget, and is-invalid to fields with errors.
         Put it first in the bases so it runs after the other forms have set up their widgets.
-        {{ form }} then renders stacked <div>s, so don't put it inside a <table>. """
+        {{ form }} then renders stacked <div>s, so don't put it inside a <table>.
+        Fields named in half_width_fields share a row, two at a time, on wider screens. """
     template_name = 'django/forms/bootstrap_form.html'
+    half_width_fields = ()
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

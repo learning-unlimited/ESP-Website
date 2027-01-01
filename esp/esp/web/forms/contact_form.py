@@ -60,6 +60,8 @@ hear_about = (
     )
 
 class ContactForm(BootstrapFormMixin, forms.Form):
+    half_width_fields = ('name', 'person_type', 'hear_about', 'topic')
+
     anonymous = forms.BooleanField(label=_("Anonymous"), required = False,
                                    help_text=_("(By checking this, we will make your submission anonymous by removing all identifying information from your submission.)") )
 
