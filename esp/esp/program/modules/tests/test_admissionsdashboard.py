@@ -1,7 +1,10 @@
 import json
 from unittest.mock import patch
 
-from esp.application.models import StudentProgramApp, StudentClassApp
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+
+from esp.application.models import FormstackStudentProgramApp, StudentProgramApp, StudentClassApp
 from esp.program.modules.tests.support.mixins import ModuleHandlerTestMixin
 from esp.program.tests import ProgramFrameworkTest
 
@@ -109,15 +112,113 @@ class AdmissionsDashboardTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
             subject=self.other_class,
             student_preference=2,
         )
+        second_waitlisted_app = StudentClassApp.objects.create(
+            app=admitted_app.app,
+            subject=self.teacher.getTaughtClassesFromProgram(self.program)[1],
+            student_preference=3,
+        )
         admitted_app.admit()
         waitlisted_app.waitlist()
+        second_waitlisted_app.waitlist()
 
         self.login_as('admin')
         apps = self.get_apps('manage')
-        self.assertEqual(
-            apps[admitted_app.id]['decision_status'],
-            f'Admitted: {self.teacher_class.title}\nWaitlisted: {self.other_class.title}',
+        expected = (f'Admitted: {self.teacher_class.title}\nWaitlisted: {self.other_class.title}\n'
+                    f'Waitlisted: {second_waitlisted_app.subject.title}')
+        for class_app in (admitted_app, waitlisted_app, second_waitlisted_app):
+            self.assertEqual(apps[class_app.id]['decision_status'], expected)
+
+        # Decisions belonging to the same application remain visible even
+        # when the other class choices are excluded from the listing.
+        filtered_apps = self.get_apps('manage', self.other_class.id)
+        self.assertEqual(filtered_apps, {waitlisted_app.id: apps[waitlisted_app.id]})
+
+    def test_filtered_apps_ignore_invalid_decisions_on_unlisted_applications(self):
+        listed_app = self.create_class_app(self.students[0], self.teacher_class)
+        unlisted_app = self.create_class_app(self.students[1], self.other_class)
+        StudentClassApp.objects.filter(pk=unlisted_app.pk).update(admission_status=StudentClassApp.ADMITTED)
+        StudentClassApp.objects.create(
+            app=unlisted_app.app,
+            subject=self.teacher.getTaughtClassesFromProgram(self.program)[1],
+            student_preference=2,
+            admission_status=StudentClassApp.ADMITTED,
         )
+
+        self.login_as('admin')
+        apps = self.get_apps('manage', self.teacher_class.id)
+        self.assertEqual(set(apps), {listed_app.id})
+        self.assertEqual(apps[listed_app.id]['decision_status'], '')
+        # Keep the existing assertion for inconsistent decisions on an app
+        # that is actually included in the listing.
+        with self.assertRaises(AssertionError):
+            self.get_apps('manage', self.other_class.id)
+
+    def test_formstack_apps_response_fields_are_preserved(self):
+        student = self.students[0]
+        student.first_name = 'Ada'
+        student.last_name = ''
+        student.save(update_fields=['first_name', 'last_name'])
+        program_app = FormstackStudentProgramApp.objects.create(
+            user=student, program=self.program, admin_status=StudentProgramApp.APPROVED,
+            admin_comment='Approved by admin',
+        )
+        class_app = StudentClassApp.objects.create(
+            app=program_app, subject=self.teacher_class, student_preference=1,
+            teacher_rating=StudentClassApp.GREEN, teacher_ranking=2, teacher_comment='Reviewed',
+        )
+        expected = {
+            'id': class_app.id,
+            'user': {'id': student.id, 'name': student.name()},
+            'subject': {'id': self.teacher_class.id, 'title': self.teacher_class.title},
+            'teacher_rating': StudentClassApp.GREEN,
+            'teacher_ranking': 2,
+            'teacher_comment': 'Reviewed',
+            'student_preference': 1,
+        }
+        self.login_as('teacher')
+        self.assertEqual(self.get_apps('teach'), {class_app.id: expected})
+
+        self.login_as('admin')
+        expected.update(admin_status=StudentProgramApp.APPROVED,
+                        admin_comment='Approved by admin', decision_status='')
+        self.assertEqual(self.get_apps('manage'), {class_app.id: expected})
+
+    def test_apps_query_count_does_not_grow_with_application_count(self):
+        def add_application(student):
+            class_app = self.create_class_app(student, self.teacher_class)
+            StudentClassApp.objects.create(
+                app=class_app.app, subject=self.other_class, student_preference=2,
+                admission_status=StudentClassApp.WAITLIST,
+            )
+
+        def measure(role, tl):
+            self.login_as(role)
+            self.get_apps(tl)  # Warm up session, permissions and module caches.
+            with CaptureQueriesContext(connection) as queries:
+                apps = self.get_apps(tl)
+            tables = (StudentClassApp._meta.db_table, StudentProgramApp._meta.db_table)
+            app_queries = sum(any(table in query['sql'] for table in tables)
+                              for query in queries.captured_queries)
+            return len(apps), len(queries), app_queries
+
+        add_application(self.students[0])
+        cases = [('teacher', 'teach', 1, 1), ('admin', 'manage', 2, 2)]
+        small = {}
+        for role, tl, rows_per_app, _ in cases:
+            count, total_queries, app_queries = measure(role, tl)
+            self.assertEqual(count, rows_per_app)
+            small[role] = (total_queries, app_queries)
+
+        for student in self.students[1:]:
+            add_application(student)
+
+        for role, tl, rows_per_app, query_budget in cases:
+            with self.subTest(role=role):
+                count, total_queries, app_queries = measure(role, tl)
+                self.assertEqual(count, len(self.students) * rows_per_app)
+                self.assertLessEqual(total_queries, small[role][0] + 2)
+                self.assertLessEqual(app_queries, small[role][1])
+                self.assertLessEqual(app_queries, query_budget)
 
     def test_update_apps_skips_unauthorized_class_applications(self):
         """Teachers can only update applications to their own classes."""
