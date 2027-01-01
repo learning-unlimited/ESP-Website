@@ -9,6 +9,7 @@ from esp.program.models import Program, VolunteerOffer, VolunteerRequest
 from esp.program.modules.handlers.volunteermanage import VolunteerManage
 from esp.program.modules.tests.support import ModuleHandlerTestMixin
 from esp.program.tests import ProgramFrameworkTest
+from esp.users.models import ESPUser, Permission
 
 
 class VolunteerManageTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
@@ -299,3 +300,82 @@ class VolunteerManageTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
             context['import_error'],
             "The selected program has no volunteer shifts to import."
         )
+
+
+class VolunteerManageProgramScopingTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
+    """Editing and saving a shift only find this program's shifts."""
+
+    def setUp(self, *args, **kwargs):
+        kwargs.update({'num_students': 1, 'num_teachers': 1, 'num_admins': 1})
+        super().setUp(*args, **kwargs)
+        vol_type = EventType.get_from_desc('Volunteer')
+
+        #   An administrator of this program only, not of every program
+        self.progAdmin, _ = ESPUser.objects.get_or_create(username='volunteerprogadmin')
+        self.progAdmin.set_password('password')
+        self.progAdmin.save()
+        Permission.objects.create(user=self.progAdmin, permission_type='Administer', program=self.program)
+
+        self.other_program = Program.objects.create(
+            url='Other/2099_Spring', name='Other Program', grade_min=7, grade_max=12,
+        )
+        self.own_vr = VolunteerRequest.objects.create(
+            program=self.program, num_volunteers=3, timeslot=Event.objects.create(
+                program=self.program, event_type=vol_type,
+                start=datetime(2222, 7, 7, 9, 0), end=datetime(2222, 7, 7, 11, 0),
+                short_description='Own Desk', description='Own Desk',
+            ),
+        )
+        self.other_vr = VolunteerRequest.objects.create(
+            program=self.other_program, num_volunteers=3, timeslot=Event.objects.create(
+                program=self.other_program, event_type=vol_type,
+                start=datetime(2222, 8, 8, 9, 0), end=datetime(2222, 8, 8, 11, 0),
+                short_description='Other Desk', description='Other Desk',
+            ),
+        )
+        self.assertTrue(self.progAdmin.isAdmin(self.program))
+        self.assertFalse(self.progAdmin.isAdmin(self.other_program))
+        self.assertTrue(self.client.login(username='volunteerprogadmin', password='password'))
+        self.url = self.get_module_url('manage', 'volunteering')
+
+    def save_data(self, vr_id):
+        return {
+            'vr_id': str(vr_id),
+            'start_time': '01/01/2223 10:00',
+            'end_time': '01/01/2223 12:00',
+            'num_volunteers': '8',
+            'description': 'Changed',
+        }
+
+    def test_edit_other_program_shift_is_not_loaded(self):
+        response = self.client.get(self.url + '?op=edit&id=%s' % self.other_vr.id)
+        self.assertEqual(response.status_code, 404)
+
+    def test_edit_without_id_is_not_found(self):
+        response = self.client.get(self.url + '?op=edit')
+        self.assertEqual(response.status_code, 404)
+
+    def test_save_other_program_shift_is_refused(self):
+        response = self.client.post(self.url, self.save_data(self.other_vr.id))
+        self.assertEqual(response.status_code, 404)
+        self.other_vr.refresh_from_db()
+        self.assertEqual(self.other_vr.program, self.other_program)
+        self.assertEqual(self.other_vr.num_volunteers, 3)
+        self.assertEqual(self.other_vr.timeslot.description, 'Other Desk')
+        self.assertEqual(self.other_vr.timeslot.start, datetime(2222, 8, 8, 9, 0))
+
+    def test_save_unknown_shift_is_refused(self):
+        response = self.client.post(self.url, self.save_data(999999))
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(VolunteerRequest.objects.filter(timeslot__description='Changed').exists())
+
+    def test_own_shift_can_be_loaded_and_saved(self):
+        response = self.client.get(self.url + '?op=edit&id=%s' % self.own_vr.id)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['shift_form'].initial.get('vr_id'), self.own_vr.id)
+
+        response = self.client.post(self.url, self.save_data(self.own_vr.id))
+        self.assertEqual(response.status_code, 200)
+        self.own_vr.refresh_from_db()
+        self.assertEqual(self.own_vr.num_volunteers, 8)
+        self.assertEqual(self.own_vr.timeslot.description, 'Changed')
