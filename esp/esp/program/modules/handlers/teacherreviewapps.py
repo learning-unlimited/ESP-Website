@@ -41,7 +41,7 @@ from datetime import datetime
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from esp.middleware.threadlocalrequest import get_current_request
-from esp.utils.ids import get_by_id_or_404
+from esp.utils.ids import get_by_id_or_404, parse_id
 from django.http import Http404
 
 __all__ = ['TeacherReviewApps']
@@ -110,8 +110,8 @@ class TeacherReviewApps(ProgramModuleObj):
         students = list(students)
         students.sort(key=lambda s: s.added_class or datetime.min)
 
-        if 'prev' in request.GET:
-            prev_id = int(request.GET.get('prev'))
+        prev_id = parse_id(request.GET.get('prev'))
+        if prev_id is not None and students:
             prev = students[0]
             current = None
             for current in students[1:]:
@@ -204,8 +204,8 @@ class TeacherReviewApps(ProgramModuleObj):
             student = request.POST.get('student', '')
 
         try:
-            student = ESPUser.objects.get(id = int(student))
-        except ESPUser.DoesNotExist:
+            student = get_by_id_or_404(ESPUser, student)
+        except Http404:
             raise ESPError(f'Cannot find student, {student}', log=False)
 
         not_registered = not StudentRegistration.valid_objects().filter(section__parent_class = cls, user = student).exists()
