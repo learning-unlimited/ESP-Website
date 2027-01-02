@@ -272,7 +272,24 @@ The AJAX scheduler has a new "Recurring scheduling mode" (in a section's info pa
 Teacher Events
 ==============
 
-Teachers now sign up for teacher training and interview times using a weekly calendar instead of dropdown menus. Admins can also create teacher event types beyond interviews and trainings: any event type marked as a teacher event type in the admin panel (``/admin/cal/eventtype/``) can be added on the teacher events management page. (Note: the teacher sign-up calendar currently only shows interview and training events.)
+Teachers now sign up for teacher training, interviews and other teacher events on a weekly calendar, instead of with dropdown menus. Clicking an event opens a pop-up with its details and a button to sign up or cancel, which saves right away. A "Your sign-ups" list above the calendar shows what the teacher is signed up for.
+
+- Teachers now get a confirmation email whenever they sign up for or cancel an event.
+- Teachers can have one upcoming sign-up of each type, so signing up for another event of the same type replaces the earlier one.
+- Sign-ups for events that have already started can't be changed. Previously, changing an interview could remove a teacher's sign-up for a training they had already attended, which made the step incomplete again.
+- Directors are now emailed about an interview only when a teacher signs up for it, instead of every time the teacher saves the page.
+
+.. figure:: ../../images/teacherreg/teacher_events_signup.png
+   :width: 60 %
+
+   Figure 8: The teacher event sign-up page
+
+.. figure:: ../../images/teacherreg/teacher_events_popup.png
+   :width: 40 %
+
+   Figure 9: The pop-up for an interview slot
+
+Admins can also create other types of teacher events, in addition to interviews and trainings. Any event type marked as a teacher event type in the admin panel (``/admin/cal/eventtype/``) can be added on the teacher events management page, and appears on the sign-up calendar. If the type's name includes "interview", only one teacher can sign up for each time slot.
 
 Teacher Registration Main Page
 ==============================
