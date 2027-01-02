@@ -169,3 +169,36 @@ class TeacherReviewAppsTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         self.app.reviews.add(review)
 
         self.assertEqual(ESPUser.getRankInClass(self.student, self.cls_a, default=7), 7)
+
+    def assert_esp_error(self, response, message):
+        self.assertEqual(response.status_code, 500)
+        self.assertTemplateUsed(response, 'error.html')
+        self.assertIn(message, str(response.context['error']))
+
+    def test_review_student_without_a_valid_student_shows_an_error(self):
+        """A missing, non-numeric or unknown student id is an error page, not a crash (#6426)."""
+        self.login_as('teacher')
+        url = self.get_module_url('teach', 'review_student') + f'/{self.cls_a.id}'
+        for params in ({}, {'student': ''}, {'student': 'abc'}, {'student': '999999'}):
+            with self.subTest(params=params):
+                self.assert_esp_error(self.client.get(url, params), 'Cannot find student')
+
+    def test_roster_ignores_a_non_numeric_prev(self):
+        """?prev=abc shows the roster instead of crashing (#6426)."""
+        self.login_as('teacher')
+        url = self.get_module_url('teach', 'review_students') + f'/{self.cls_a.id}'
+        response = self.client.get(url, {'prev': 'abc'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([s.id for s in response.context['students']], [self.student.id])
+
+    def test_roster_with_prev_and_no_students_shows_the_empty_roster(self):
+        """?prev= on a class with no students shows the empty roster (#6426)."""
+        StudentRegistration.objects.filter(section__parent_class=self.cls_b).delete()
+
+        self.login_as('teacher')
+        url = self.get_module_url('teach', 'review_students') + f'/{self.cls_b.id}'
+        response = self.client.get(url, {'prev': self.student.id})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(response.context['students']), [])
