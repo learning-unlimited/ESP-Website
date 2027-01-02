@@ -1,0 +1,13 @@
+<!-- login -->
+<div class="not_logged_in">
+  <form name="login_form" id="login_form" method="post" action="/myesp/login/">
+    <input type="hidden" name="next" value="{{ request.path }}" />
+    <input type="text" id="login_user" name="username" placeholder="Username" aria-label="Username" autocomplete="username" autocapitalize="none" />
+    <input type="password" id="login_pswd" name="password" placeholder="Password" aria-label="Password" autocomplete="current-password" />
+    <div id="login_buttons">
+      <input type="submit" id="login_submit" name="login_submit" value="Log in" />
+      <a href="/myesp/register" id="login_signup">Sign up</a>
+    </div>
+    <a href="/myesp/loginhelp.html" id="login_help">need help?</a>
+  </form>
+</div>

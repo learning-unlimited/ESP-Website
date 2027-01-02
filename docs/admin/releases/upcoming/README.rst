@@ -182,6 +182,17 @@ The "Scaffolding" section of the theme editor (``/themes/customize``) now has a 
 
 Droplets sites that had already changed the page Background will show their main content on a white panel the next time the theme is compiled. To keep the old look, set Content Background to the same colour as Background.
 
+Responsive Fruitsalad Theme
+===========================
+
+The "fruitsalad" theme now adapts to the width of the screen instead of using a fixed 730-pixel layout. It keeps its tabs and colours, but the page is wider on computers. On phones, the side tabs become a strip above the page title (with arrow buttons when there are more tabs than fit), and search, login and contact details move into a menu. Text on the tabs, title bar and buttons is now black or white, whichever is easier to read on that tab's colour. A "Content Page Titles" colour you have set in the theme editor is still used.
+
+The optional "Bubbles" front page is now drawn with your site's own logo, name and tab colours, instead of a fixed image that said "MIT ESP". It fits on phones, and has a new "Volunteer" bubble that links to ``/volunteer/index.html``, so make sure that page exists if your site uses it. The "Remember my choice" checkbox, which did nothing, is gone.
+
+- If your site has template overrides for the fruitsalad theme's ``main.html`` or ``bubblesfront.html``, compare them with the new versions after upgrading, because the old ones won't work with the new styles.
+- The button that opens an admin's navbar editing links no longer shows for other users.
+- When a page is linked from more than one section of the nav structure, its tab in the section being shown is now the one highlighted. Previously a different tab could be.
+
 Bulk and Automatic Class Flagging
 =================================
 
