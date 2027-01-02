@@ -152,6 +152,64 @@ class ResourceControllerClassroomEquipmentTest(ProgramFrameworkTest):
             self.assertEqual(furnishings[0].attribute_value, "Whiteboard")
             self.assertEqual(furnishings[0].event, room.event)
 
+    def test_add_or_edit_classroom_saves_and_loads_comments(self):
+        ts_ids = [str(ts.id) for ts in self.timeslots]
+        create_form = ClassroomForm(self.program, data={
+            "room_number": "Comment Room 202",
+            "times_available": ts_ids,
+            "num_students": 20,
+            "student_comments": "Enter via North stairwell.",
+            "teacher_comments": "Door code 4321",
+        })
+        self.assertTrue(create_form.is_valid(), create_form.errors)
+        self.controller.add_or_edit_classroom(create_form, furnishings=[])
+
+        rooms = list(self.program.getClassrooms().filter(name="Comment Room 202"))
+        self.assertEqual(len(rooms), len(self.timeslots))
+        for room in rooms:
+            self.assertEqual(room.res_group.student_comments, "Enter via North stairwell.")
+            self.assertEqual(room.res_group.teacher_comments, "Door code 4321")
+
+        # load_classroom pre-populates both comment fields
+        load_form = ClassroomForm(self.program)
+        load_form.load_classroom(self.program, rooms[0])
+        self.assertEqual(load_form.fields["student_comments"].initial, "Enter via North stairwell.")
+        self.assertEqual(load_form.fields["teacher_comments"].initial, "Door code 4321")
+
+        # Editing updates comments across all timeslot ResourceGroups
+        edit_form = ClassroomForm(self.program, data={
+            "id": rooms[0].id,
+            "orig_room_number": "Comment Room 202",
+            "room_number": "Comment Room 202",
+            "times_available": ts_ids,
+            "num_students": 20,
+            "student_comments": "Updated student note",
+            "teacher_comments": "",
+        })
+        self.assertTrue(edit_form.is_valid(), edit_form.errors)
+        self.controller.add_or_edit_classroom(edit_form, furnishings=[])
+
+        for room in self.program.getClassrooms().filter(name="Comment Room 202"):
+            self.assertEqual(room.res_group.student_comments, "Updated student note")
+            self.assertEqual(room.res_group.teacher_comments, "")
+
+    def test_load_classroom_without_res_group_falls_back_safely(self):
+        room_type = ResourceType.get_or_create("Classroom")
+        first_room = Resource.objects.create(
+            name="NoGroupRoom",
+            res_type=room_type,
+            event=self.timeslots[0],
+            num_students=15,
+        )
+        Resource.objects.filter(pk=first_room.pk).update(res_group=None)
+        first_room.refresh_from_db()
+        self.assertIsNone(first_room.res_group)
+
+        form = ClassroomForm(self.program)
+        form.load_classroom(self.program, first_room)
+        self.assertIsNone(form.fields["student_comments"].initial)
+        self.assertIsNone(form.fields["teacher_comments"].initial)
+
     def test_delete_equipment_removes_program_resources(self):
         equip_type = ResourceType.objects.create(
             name="TestEquipType", program=self.program, consumable=False

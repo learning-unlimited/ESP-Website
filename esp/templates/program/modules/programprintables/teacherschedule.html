@@ -74,7 +74,7 @@
 <tr>
   <td>{{ entry.day_time }}</td>
   <td>{% if scheditem.cls.classrooms|length == 0 %}N/A{% else %}
-      {{ scheditem.cls.prettyrooms|join:"<br />" }}{% endif %}</td>
+      {{ scheditem.cls.prettyrooms|join:"<br />" }}{% endif %}{% with scheditem.cls.teacher_room_comments as room_comments %}{% if room_comments %}{% autoescape on %}{% for comment in room_comments %}<br /><small>{{ comment|linebreaksbr }}</small>{% endfor %}{% endautoescape %}{% endif %}{% endwith %}</td>
   <td>{{ scheditem.cls.title }}</td>
     {% if moderators and teachers %}<td>{{ scheditem.role }}</td>{% endif %}
 </tr>
@@ -83,7 +83,7 @@
 <tr>
   <td>{{ scheditem.cls.friendly_times|join:"<br />" }}</td>
   <td>{% if scheditem.cls.classrooms|length == 0 %}N/A{% else %}
-      {{ scheditem.cls.prettyrooms|join:"<br />" }}{% endif %}</td>
+      {{ scheditem.cls.prettyrooms|join:"<br />" }}{% endif %}{% with scheditem.cls.teacher_room_comments as room_comments %}{% if room_comments %}{% autoescape on %}{% for comment in room_comments %}<br /><small>{{ comment|linebreaksbr }}</small>{% endfor %}{% endautoescape %}{% endif %}{% endwith %}</td>
   <td>{{ scheditem.cls.title }}</td>
     {% if moderators and teachers %}<td>{{ scheditem.role }}</td>{% endif %}
 </tr>

@@ -153,7 +153,9 @@ class ResourceRequest(models.Model):
         return f'Resource request of {self.res_type} for {self.target.emailcode()}: {self.desired_value}'
 
 class ResourceGroup(models.Model):
-    """ A hack to make the database handle resource group ID creation """
+    """ Groups related resources (such as a classroom and its built-in furnishings). """
+    student_comments = models.TextField(blank=True, default='')
+    teacher_comments = models.TextField(blank=True, default='')
 
     def __str__(self):
         return f'Resource group {self.id}'

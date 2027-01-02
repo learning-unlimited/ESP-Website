@@ -81,6 +81,9 @@
             
             {% if request.user.onsite_local %}
                 ({{ cls.section.prettyrooms|join:', ' }})
+                {% for comment in cls.section.student_room_comments %}
+                    <br /><small>{{ comment|linebreaksbr }}</small>
+                {% endfor %}
             {% endif %}
             {% if not forloop.last %}<br />{% endif %}
         {% endfor %}

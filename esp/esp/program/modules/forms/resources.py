@@ -195,6 +195,18 @@ class ClassroomForm(forms.Form):
     room_number = forms.CharField(widget=forms.TextInput(attrs={'size':'15'}))
     times_available = forms.MultipleChoiceField()
     num_students = forms.IntegerField(widget=forms.TextInput(attrs={'size':'6'}))
+    student_comments = forms.CharField(
+        required=False,
+        label='Student comments',
+        help_text='Directions, shown on student schedules.',
+        widget=forms.Textarea(attrs={'rows': 2, 'cols': 40}),
+    )
+    teacher_comments = forms.CharField(
+        required=False,
+        label='Teacher comments',
+        help_text='Access codes/notes, shown on teacher schedules.',
+        widget=forms.Textarea(attrs={'rows': 2, 'cols': 40}),
+    )
 
     def __init__(self, *args, **kwargs):
 
@@ -214,6 +226,27 @@ class ClassroomForm(forms.Form):
         self.fields['room_number'].initial = room.name
         self.fields['num_students'].initial = room.num_students
         self.fields['times_available'].initial = [mt.id for mt in room.matching_times()]
+        group = room.res_group
+        if group is None:
+            sibling = program.getClassrooms().filter(
+                name=room.name, res_group__isnull=False
+            ).select_related('res_group').first()
+            group = sibling.res_group if sibling is not None else None
+        if group is not None:
+            self.fields['student_comments'].initial = group.student_comments
+            self.fields['teacher_comments'].initial = group.teacher_comments
+
+    @staticmethod
+    def _save_group_comments(room, student_comments, teacher_comments, seen_group_ids):
+        if room.res_group_id is None or room.res_group_id in seen_group_ids:
+            return
+        seen_group_ids.add(room.res_group_id)
+        group = room.res_group
+        if (group.student_comments != student_comments
+                or group.teacher_comments != teacher_comments):
+            group.student_comments = student_comments
+            group.teacher_comments = teacher_comments
+            group.save()
 
     def save_classroom(self, program, furnishings):
         """ Steps for saving a classroom:
@@ -226,6 +259,10 @@ class ClassroomForm(forms.Form):
         orig_room_number = self.cleaned_data['orig_room_number']
         if orig_room_number == "":
             orig_room_number = self.cleaned_data['room_number']
+
+        student_comments = self.cleaned_data.get('student_comments', '')
+        teacher_comments = self.cleaned_data.get('teacher_comments', '')
+        seen_group_ids = set()
 
         initial_rooms = program.getClassrooms().filter(name=orig_room_number).distinct()
         initial_furnishings = {}
@@ -248,6 +285,7 @@ class ClassroomForm(forms.Form):
             new_room.res_type = ResourceType.get_or_create('Classroom')
             new_room.name = self.cleaned_data['room_number']
             new_room.save()
+            self._save_group_comments(new_room, student_comments, teacher_comments, seen_group_ids)
             t.new_room = new_room
 
             for f in furnishings:
@@ -281,6 +319,7 @@ class ClassroomForm(forms.Form):
             room.num_students = self.cleaned_data['num_students']
             room.name = self.cleaned_data['room_number']
             room.save()
+            self._save_group_comments(room, student_comments, teacher_comments, seen_group_ids)
 
             # Add furnishings that we didn't have before
             for f in furnishings:

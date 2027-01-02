@@ -4,7 +4,7 @@ from esp.cal.models import Event, EventType
 from esp.program.models import Program
 from esp.program.models.class_ import ClassSubject, ClassSection, ClassCategories
 from esp.middleware.esperrormiddleware import ESPError_Log
-from esp.resources.models import Resource, ResourceType, ResourceRequest, ResourceAssignment
+from esp.resources.models import Resource, ResourceType, ResourceRequest, ResourceAssignment, ResourceGroup
 from esp.tests.util import CacheFlushTestCase as TestCase
 
 class ResourceTypeTest(TestCase):
@@ -236,3 +236,19 @@ class FloatingResourceAvailabilityTest(TestCase):
         furn.name = 'wb-z-renamed'
         furn.save()
         self.assertFalse(furn.is_unique)
+
+
+class ResourceGroupCommentsTest(TestCase):
+
+    def test_defaults_and_persistence(self):
+        group = ResourceGroup.objects.create()
+        self.assertEqual(group.student_comments, '')
+        self.assertEqual(group.teacher_comments, '')
+
+        group.student_comments = 'Use the side entrance.'
+        group.teacher_comments = 'Keybox code: 1234'
+        group.save()
+
+        reloaded = ResourceGroup.objects.get(pk=group.pk)
+        self.assertEqual(reloaded.student_comments, 'Use the side entrance.')
+        self.assertEqual(reloaded.teacher_comments, 'Keybox code: 1234')
