@@ -266,3 +266,28 @@ class ClassSearchModuleTest(ProgramFrameworkTest):
         self.assertEqual(send.call_count, len(self.matching_ids()))
         self.assertFalse([m for m in get_messages(r.wsgi_request)
                           if m.level == messages.WARNING])
+
+    def test_bulk_add_flag_strips_comment_when_disallowed(self):
+        """bulk_add_flag strips comment and default rule text when allow_comments=False."""
+        self.flag_type = ClassFlagType.objects.create(
+            name='No Comment Bulk Flag', allow_comments=False)
+        self.program.flag_types.add(self.flag_type)
+        self.client.login(username='admin', password='password')
+        r = self.client.post(
+            '/manage/' + self.program.url + '/bulk_add_flag',
+            {
+                'query_data': json.dumps(self.BULK_FLAG_QUERY),
+                'flag_type_id': self.flag_type.id,
+                'comment': 'Should be stripped',
+                'apply_existing': '1',
+                'create_rule': '1',
+            })
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(self.bulk_flagged_ids(), self.matching_ids())
+        self.assertEqual(
+            set(ClassFlag.objects.filter(flag_type=self.flag_type)
+                .values_list('comment', flat=True)),
+            {''})
+        rule = AutoClassFlagRule.objects.get(flag_type=self.flag_type)
+        self.assertEqual(rule.comment, '')
+        self.assertEqual(rule.get_comment(), '')

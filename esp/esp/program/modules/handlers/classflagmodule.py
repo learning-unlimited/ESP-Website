@@ -116,10 +116,14 @@ class ClassFlagModule(ProgramModuleObj):
     @needs_admin
     def editflag(self, request, tl, one, two, module, extra, prog):
         '''Given a post request, take extra as the id of the flag, update its comment using the post data, and return its new detail display.'''
-        if not extra or request.method != 'POST' or 'comment' not in request.POST:
+        if not extra or request.method != 'POST':
             return HttpResponseBadRequest('')
         flag = filter_by_id(ClassFlag.objects, extra, subject__parent_program=prog).first()
         if flag is None:
+            return HttpResponseBadRequest('')
+        if not flag.flag_type.allow_comments:
+            return self._flag_json_response(request, flag)
+        if 'comment' not in request.POST:
             return HttpResponseBadRequest('')
         flag.comment = request.POST['comment']
         flag.save(update_fields=['comment', 'modified_by', 'modified_time'])

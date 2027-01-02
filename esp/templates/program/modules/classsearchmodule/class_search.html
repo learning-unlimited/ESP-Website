@@ -133,11 +133,13 @@ Your query returned {{queryset|length}} of {{program.classsubject_set.count}} cl
         <label for="flag_type_id">Flag Type:</label>
         <select name="flag_type_id" id="flag_type_id" required>
             {% for ft in flag_types %}
-                <option value="{{ ft.id }}">{{ ft.name }}</option>
+                <option value="{{ ft.id }}" data-allow-comments="{% if ft.allow_comments %}true{% else %}false{% endif %}">{{ ft.name }}</option>
             {% endfor %}
         </select>
-        <label for="bulkflag_comment">Comment (optional):</label>
-        <textarea name="comment" id="bulkflag_comment"></textarea>
+        <div id="bulkflag-comment-group">
+            <label for="bulkflag_comment">Comment (optional):</label>
+            <textarea name="comment" id="bulkflag_comment"></textarea>
+        </div>
         <label style="display:block; margin-top:10px;">
             <input type="checkbox" name="apply_existing" value="1" checked>
             Add this flag to the {{ queryset|length }} class{{ queryset|length|pluralize:"es" }} currently matching this search
@@ -158,9 +160,23 @@ Your query returned {{queryset|length}} of {{program.classsubject_set.count}} cl
 </div>
 
 <script type="text/javascript">
+function toggleBulkFlagComment() {
+    var allowComments = $j('#flag_type_id option:selected').data('allow-comments') !== false;
+    var $group = $j('#bulkflag-comment-group');
+    var $textarea = $j('#bulkflag_comment');
+    if (allowComments) {
+        $group.show();
+        $textarea.prop('disabled', false);
+    } else {
+        $group.hide();
+        $textarea.val('').prop('disabled', true);
+    }
+}
 function showBulkFlagModal() {
+    toggleBulkFlagComment();
     bootstrap.Modal.getOrCreateInstance(document.getElementById('bulkflag-modal')).show();
 }
+$j('#flag_type_id').on('change', toggleBulkFlagComment);
 // Require at least one option, and show the rule's default comment when creating a rule.
 $j('#bulkflag-form input[type=checkbox]').on('change', function () {
     var form = $j('#bulkflag-form');

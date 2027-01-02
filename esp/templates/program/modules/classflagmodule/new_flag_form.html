@@ -9,12 +9,12 @@
                         <select name="flag_type">
                             <option selected="selected" value=""></option>
                             {% for flag in flag_types %}
-                                <option value="{{flag.id}}">{{flag.name}}</option>
+                                <option value="{{flag.id}}" data-allow-comments="{% if flag.allow_comments %}true{% else %}false{% endif %}">{{flag.name}}</option>
                             {% endfor %}
                         </select>
                     </td>
                 </tr>
-                <tr>
+                <tr class="flag-comment-row">
                     <th> Comment: </th>
                     <td>
                         <textarea id="new-flag-comment-{{class.id}}" name="comment" rows="4" cols="60"></textarea>

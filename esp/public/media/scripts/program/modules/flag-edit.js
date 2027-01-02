@@ -62,5 +62,20 @@ function resolveFlag (url, id, btn, action) {
     });
 }
 
+function toggleFlagComment () {
+    var $select = $j(this);
+    var allowComments = $select.find('option:selected').data('allow-comments') !== false;
+    var $row = $select.closest('form').find('.flag-comment-row');
+    var $textarea = $row.find('textarea[name=comment]');
+    if (allowComments) {
+        $row.show();
+        $textarea.prop('disabled', false);
+    } else {
+        $row.hide();
+        $textarea.val('').prop('disabled', true);
+    }
+}
+
 $j(document).on("submit", "form.flag-form", submitFlagForm)
 $j(document).on("click", "button.add-flag", addFlag)
+$j(document).on("change", "form.flag-form select[name=flag_type]", toggleFlagComment)

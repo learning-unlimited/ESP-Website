@@ -242,3 +242,93 @@ class ClassFlagModuleTest(ProgramFrameworkTest):
         self.assertContains(response, self.subject.emailcode())
         # The resolved flag's subject must NOT be in results
         self.assertNotContains(response, subject2.emailcode())
+
+    def test_newflag_strips_comment_when_disallowed(self):
+        """newflag succeeds and strips comments when flag_type.allow_comments is False."""
+        no_comment_type = ClassFlagType.objects.create(
+            name='No Comment Flag', color='#333333', allow_comments=False)
+        self.program.flag_types.add(no_comment_type)
+
+        response = self.client.post(self.base_url + '/newflag/', {
+            'subject': self.subject.id,
+            'flag_type': no_comment_type.id,
+            'comment': 'Should not be saved',
+        })
+        self.assertEqual(response.status_code, 200)
+        created = ClassFlag.objects.get(subject=self.subject, flag_type=no_comment_type)
+        self.assertEqual(created.comment, '')
+
+    def test_editflag_ignores_comment_and_preserves_legacy_when_disallowed(self):
+        """editflag accepts omitted or non-empty comment and preserves legacy comment."""
+        no_comment_type = ClassFlagType.objects.create(
+            name='Legacy No Comment', color='#444444', allow_comments=False)
+        self.program.flag_types.add(no_comment_type)
+        legacy_flag = ClassFlag.objects.create(
+            subject=self.subject, flag_type=no_comment_type,
+            comment='Legacy note',
+            created_by=self.admin_user, modified_by=self.admin_user,
+        )
+
+        # Omitted comment returns 200 without modifying legacy comment
+        resp_omitted = self.client.post(self.base_url + '/editflag/%d/' % legacy_flag.id, {})
+        self.assertEqual(resp_omitted.status_code, 200)
+        legacy_flag.refresh_from_db()
+        self.assertEqual(legacy_flag.comment, 'Legacy note')
+
+        # Non-empty comment is ignored without overwriting legacy comment
+        resp_nonempty = self.client.post(
+            self.base_url + '/editflag/%d/' % legacy_flag.id,
+            {'comment': 'Attempted overwrite'})
+        self.assertEqual(resp_nonempty.status_code, 200)
+        legacy_flag.refresh_from_db()
+        self.assertEqual(legacy_flag.comment, 'Legacy note')
+
+        # Resolving/unresolving preserves legacy comment
+        resp_resolve = self.client.post(
+            self.base_url + '/resolveflag/%d/' % legacy_flag.id,
+            {'action': 'resolve'})
+        self.assertEqual(resp_resolve.status_code, 200)
+        legacy_flag.refresh_from_db()
+        self.assertTrue(legacy_flag.resolved)
+        self.assertEqual(legacy_flag.comment, 'Legacy note')
+
+    def test_templates_respect_allow_comments(self):
+        """flag_detail hides textarea/Update for allow_comments=False, preserves legacy text and buttons."""
+        from django.template.loader import render_to_string
+
+        no_comment_type = ClassFlagType.objects.create(
+            name='Flag Without Comments', color='#555555', allow_comments=False)
+        self.program.flag_types.add(no_comment_type)
+        legacy_flag = ClassFlag.objects.create(
+            subject=self.subject, flag_type=no_comment_type,
+            comment='Old comment text',
+            created_by=self.admin_user, modified_by=self.admin_user,
+        )
+
+        detail_disallowed = render_to_string(
+            'program/modules/classflagmodule/flag_detail.html',
+            {'flag': legacy_flag, 'program': self.program},
+        )
+        self.assertNotIn('<textarea', detail_disallowed)
+        self.assertNotIn('value="Update"', detail_disallowed)
+        self.assertIn('Resolve', detail_disallowed)
+        self.assertIn('Remove', detail_disallowed)
+        self.assertIn('Old comment text', detail_disallowed)
+
+        detail_allowed = render_to_string(
+            'program/modules/classflagmodule/flag_detail.html',
+            {'flag': self.flag, 'program': self.program},
+        )
+        self.assertIn('<textarea', detail_allowed)
+        self.assertIn('value="Update"', detail_allowed)
+
+        new_form_html = render_to_string(
+            'program/modules/classflagmodule/new_flag_form.html',
+            {
+                'program': self.program,
+                'class': self.subject,
+                'flag_types': [self.flag_type, no_comment_type],
+            },
+        )
+        self.assertIn(f'value="{self.flag_type.id}" data-allow-comments="true"', new_form_html)
+        self.assertIn(f'value="{no_comment_type.id}" data-allow-comments="false"', new_form_html)
