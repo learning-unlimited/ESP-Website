@@ -110,6 +110,23 @@ class UpdateScheduleJsonSanitizationTests(ProgramFrameworkTest):
         add_messages = [m for m in data['messages'] if m.startswith('Added') or m.startswith('Failed to add')]
         self.assertEqual(len(add_messages), 1)
 
+    def test_priority_registration_program_creates_onsite_enrollment(self):
+        """The onsite grid must enroll students even when priority registration is enabled (#1096)."""
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.use_priority = True
+        scrmi.save(update_fields=['use_priority'])
+        RegistrationType.objects.get_or_create(name='Priority/1', category='student')
+
+        resp = self._call(json.dumps([self.section.id]))
+        self.assertEqual(resp.status_code, 200)
+        data = json.loads(resp.content.decode())
+        self.assertEqual(data['sections'], [self.section.id])
+
+        registrations = StudentRegistration.valid_objects().filter(user=self.student, section=self.section)
+        self.assertTrue(registrations.filter(relationship__name='Enrolled').exists())
+        self.assertTrue(registrations.filter(relationship__name='Onsite/Webapp').exists())
+        self.assertFalse(registrations.filter(relationship__name='Priority/1').exists())
+
     def test_all_invalid_entries_rejected_without_wiping_schedule(self):
         self.section.preregister_student(self.student)
         resp = self._call(json.dumps(['junk']))
