@@ -1,0 +1,5 @@
+{% comment %}
+A form's non-field and hidden-field errors as a Bootstrap 5 alert.
+Takes: errors.
+{% endcomment %}
+{% if errors %}<div class="alert alert-danger" role="alert">{% for error in errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}

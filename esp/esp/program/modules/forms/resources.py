@@ -8,13 +8,16 @@ from datetime import timedelta
 from esp.resources.models import ResourceType, Resource, ResourceAssignment
 from esp.cal.models import EventType, Event
 from esp.program.models import Program
+from esp.utils.forms import BootstrapFormMixin
 from esp.utils.widgets import DateTimeWidget, DateWidget
 from esp.tagdict.models import Tag
 
-class TimeslotForm(forms.Form):
+class TimeslotForm(BootstrapFormMixin, forms.Form):
+    half_width_fields = ('hours', 'minutes', 'openclass', 'compulsory')
+
     id = forms.IntegerField(required=False, widget=forms.HiddenInput)
     name = forms.CharField(help_text='Approximate timeslot (e.g. "Sat 9 - 10 AM")')
-    description = forms.CharField(required=False, widget=forms.Textarea, help_text='Include the exact times here (e.g. "First class period: Sat 9:05 - 9:55 AM")')
+    description = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 3}), help_text='Include the exact times here (e.g. "First class period: Sat 9:05 - 9:55 AM")')
     start = forms.DateTimeField(label='Start Time', help_text=mark_safe('Format: MM/DD/YYYY HH:MM:SS <br />Example: 10/14/2007 14:00:00'), widget=DateTimeWidget)
     hours = forms.IntegerField(widget=forms.TextInput(attrs={'size':'6'}))
     minutes = forms.IntegerField(widget=forms.TextInput(attrs={'size':'6'}))
@@ -86,10 +89,12 @@ class TimeslotForm(forms.Form):
         slot.program = program
         slot.save()
 
-class ResourceTypeForm(forms.Form):
+class ResourceTypeForm(BootstrapFormMixin, forms.Form):
+    half_width_fields = ('only_one', 'is_global', 'hidden')
+
     id = forms.IntegerField(required=False, widget=forms.HiddenInput)
     name = forms.CharField()
-    description = forms.CharField(required=False, widget=forms.Textarea)
+    description = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 3}))
     priority = forms.IntegerField(required=False, help_text='Assign this a unique number in relation to the priority of other resource types')
     only_one = forms.BooleanField(label='Only one?', required=False, help_text='Limit teachers to selecting only one of the options?')
     is_global = forms.BooleanField(label='Global?', required=False, help_text='Should this resource be associated with all programs?')
@@ -137,7 +142,7 @@ class ResourceTypeForm(forms.Form):
 
         res_type.save()
 
-class ResourceChoiceForm(forms.Form):
+class ResourceChoiceForm(BootstrapFormMixin, forms.Form):
     choice = forms.CharField(required=False, max_length=50, widget=forms.TextInput)
 
 def setup_furnishings(restype_list):
@@ -147,7 +152,10 @@ def setup_furnishings(restype_list):
 def setup_timeslots(program):
     return ((str(e.id), e.short_description) for e in program.getTimeSlots())
 
-class EquipmentForm(forms.Form):
+class EquipmentForm(BootstrapFormMixin, forms.Form):
+    field_order = ['name', 'num_items', 'resource_type', 'choice', 'times_available']
+    half_width_fields = ('name', 'num_items', 'resource_type', 'choice')
+
     id = forms.IntegerField(required=False, widget=forms.HiddenInput)
     name = forms.CharField()
     times_available = forms.MultipleChoiceField()
@@ -189,7 +197,10 @@ class EquipmentForm(forms.Form):
         for r in initial_resources:
             r.delete()
 
-class ClassroomForm(forms.Form):
+class ClassroomForm(BootstrapFormMixin, forms.Form):
+    field_order = ['room_number', 'num_students', 'times_available']
+    half_width_fields = ('room_number', 'num_students')
+
     id = forms.IntegerField(required=False, widget=forms.HiddenInput)
     orig_room_number = forms.CharField(required=False, widget=forms.HiddenInput)
     room_number = forms.CharField(widget=forms.TextInput(attrs={'size':'15'}))
@@ -304,16 +315,18 @@ class ClassroomForm(forms.Form):
 # This would be easier in Django 1.9
 # https://docs.djangoproject.com/en/1.9/topics/forms/formsets/#passing-custom-parameters-to-formset-forms
 def FurnishingFormForProgram(prog):
-    class FurnishingForm(forms.Form):
+    class FurnishingForm(BootstrapFormMixin, forms.Form):
         furnishing = forms.ChoiceField()
-        choice = forms.CharField(required=False, max_length=200, widget=forms.TextInput(attrs={'placeholder': '(option)', 'style': 'margin-left: 8px'}))
+        choice = forms.CharField(required=False, max_length=200, widget=forms.TextInput(attrs={'placeholder': '(option)'}))
         def __init__(self, *args, **kwargs):
             furnishings = setup_furnishings(prog.getResourceTypes())
             self.base_fields['furnishing'].choices = tuple([('', '(furnishing)')] + list(furnishings))
             super().__init__(*args, **kwargs)
     return FurnishingForm
 
-class ClassroomImportForm(forms.Form):
+class ClassroomImportForm(BootstrapFormMixin, forms.Form):
+    half_width_fields = ('complete_availability', 'import_furnishings')
+
     program = forms.ModelChoiceField(queryset=None)
     complete_availability = forms.BooleanField(required=False, help_text='Check this box if you would like the new classrooms to be available at all times during the program, rather than attempting to replicate their availability from the previous program.')
     import_furnishings = forms.BooleanField(required=False, help_text='Check this box if you would like the new classrooms to have the same furnishings as they did for the previous program.')
@@ -327,7 +340,9 @@ class ClassroomImportForm(forms.Form):
             qs = qs.exclude(id=cur_prog.id)
         self.fields['program'].queryset = qs
 
-class TimeslotImportForm(forms.Form):
+class TimeslotImportForm(BootstrapFormMixin, forms.Form):
+    half_width_fields = ('program', 'start_date')
+
     program = forms.ModelChoiceField(queryset=None)
     start_date = forms.DateField(label='First Day of New Program', widget=DateWidget)
 
@@ -341,7 +356,7 @@ class TimeslotImportForm(forms.Form):
             qs = qs.exclude(id=cur_prog.id)
         self.fields['program'].queryset = qs
 
-class ResTypeImportForm(forms.Form):
+class ResTypeImportForm(BootstrapFormMixin, forms.Form):
     program = forms.ModelChoiceField(queryset=None)
 
     def __init__(self, *args, **kwargs):
@@ -352,7 +367,7 @@ class ResTypeImportForm(forms.Form):
             qs = qs.exclude(id=cur_prog.id)
         self.fields['program'].queryset = qs
 
-class EquipmentImportForm(forms.Form):
+class EquipmentImportForm(BootstrapFormMixin, forms.Form):
     program = forms.ModelChoiceField(queryset=None)
     complete_availability = forms.BooleanField(required=False, help_text='Check this box if you would like the new floating resources to be available at all times during the program, rather than attempting to replicate their availability from the previous program.')
 

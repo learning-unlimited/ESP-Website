@@ -2,11 +2,6 @@
 
 {% block title %}Recover your password{% endblock %}
 
-{% block stylesheets %}
-{{ block.super }}
-<link rel="stylesheet" type="text/css" href="/media/styles/forms.css" />
-{% endblock %}
-
 {% block content %}
 <h1>Reset your password</h1>
 
@@ -16,45 +11,30 @@ to reset your password. You will need to have access to the email address
 you entered when you signed up.
 </p>
 
-<style type="text/css">th { vertical-align: top; }</style>
 <form action="{{ request.path }}" method="post" name="passreset_form">
-<table>
-<thead>
-<tr>
-  <th colspan="2">
-    Password Reset Form <br/>
-    (Enter one of the following)
-  </th>
-</tr>
-</thead>
-<tbody>
+<div class="card mb-3">
+<div class="card-header">Password Reset Form</div>
+<div class="card-body">
 {% if form.errors %}
-<tr>
-<td colspan="2">
-<div class="errors">
-There 
+<div class="alert alert-danger" role="alert">
+There
 {% if form.errors|length == 1 %}is an error{% else %}
 are errors{% endif %} in the below form. Please fix and resubmit.<br />
 Note: If you are experiencing difficulties, please <a href="{% url 'contact' %}"
 title="Contact Form">contact us</a>.
 </div>
-</td>
-</tr>
 {% endif %}
 
-{% autoescape off %}{{ form }}{% endautoescape %}
-<tr>
-  <td colspan="2">
-   <em>Can't remember either? <a href="{% url 'contact' %}">Drop us a line</a> and we'll <br /> be sure to set your accounts straight.</em>
-  </td>
-</tr>
-<tr>
-  <th colspan="2" class="submit">
-    <input type="submit" value="Get recovery email" name="submit_btn" class="btn btn-primary" />
-  </th>
-</tr>
-</tbody>
-</table>
+<p>Enter one of the following:</p>
+{% include "django/forms/bootstrap_errors.html" with errors=form.non_field_errors %}
+{% include "django/forms/bootstrap_field.html" with field=form.email %}
+<div class="d-flex align-items-center gap-3 mb-3 text-body-secondary"><hr class="flex-grow-1 my-0" />or<hr class="flex-grow-1 my-0" /></div>
+{% include "django/forms/bootstrap_field.html" with field=form.username %}
+
+<input type="submit" value="Get recovery email" name="submit_btn" class="btn btn-primary" />
+</div>
+</div>
+<p><em>Can't remember either? <a href="{% url 'contact' %}">Drop us a line</a> and we'll be sure to set your accounts straight.</em></p>
 </form>
 
 <script type="text/javascript">

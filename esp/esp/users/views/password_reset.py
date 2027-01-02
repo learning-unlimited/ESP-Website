@@ -1,4 +1,4 @@
-from esp.users.forms.password_reset import PasswordResetForm
+from esp.users.forms.password_reset import BootstrapSetPasswordForm, PasswordResetForm
 from django.contrib.auth.views import PasswordResetConfirmView
 from django.http import HttpResponseRedirect
 from esp.users.models import ESPUser, PendingActivation
@@ -60,6 +60,7 @@ class ESPPasswordResetConfirmView(PasswordResetConfirmView):
     stored in the database, so a database leak cannot expose valid
     reset tokens.
     """
+    form_class = BootstrapSetPasswordForm
     template_name = 'users/recovery_email.html'
     success_url = '/myesp/resetpassword/done/'
 

@@ -11,40 +11,45 @@
 
 <p>Keep in mind that classes generally end early to allow for travel time between classes.  So, for example, a 9 - 10 AM timeslot might only be 50 minutes long with a 10 minute gap before the next class. You should put the approximate time in the 'name' field (e.g., 9 - 10 AM) and the exact times in the 'description' field (e.g., 9:00 - 9:50 AM).</p>
 
-<div id="program_form">
-<form method="post" action="/manage/{{ prog.url }}/resources/timeslot_import">
-<table align="center" cellpadding="0" cellspacing="0" width="100%">
-    <tr><th colspan="2" class="small">Import timeslots from a previous program</th></tr>
+<div class="card mb-3">
+<div class="card-header">Import timeslots from a previous program</div>
+<form method="post" action="/manage/{{ prog.url }}/resources/timeslot_import" class="card-body">
     {{ import_timeslot_form }}
-    <tr><td colspan="2" align="center"><input class="btn btn-primary" type="submit" value="Start" /></td></tr>
-</table>
+    <input class="btn btn-primary" type="submit" value="Start" />
 </form>
-<form method="post" action="/manage/{{ prog.url }}/resources/timeslot">
-<input type="hidden" name="command" value="addedit" />
-<table align="center" cellpadding="0" cellspacing="0" width="100%"> 
-    <tr><th colspan="2" class="small">Add/modify a timeslot</th></tr>
-    {{ timeslot_form }}
-    <tr><td colspan="2" align="center"><input class="btn btn-primary" type="submit" value="Submit Timeslot" /></td></tr>
-</table>
-</form>
+</div>
 
-<table align="center" cellpadding="0" cellspacing="0" width="100%">
-    <tr><th colspan="5">Timeslots for {{ prog.niceName }}</th></tr>
+<div class="card mb-3">
+<div class="card-header">Add/modify a timeslot</div>
+<form method="post" action="/manage/{{ prog.url }}/resources/timeslot" class="card-body">
+    <input type="hidden" name="command" value="addedit" />
+    {{ timeslot_form }}
+    <input class="btn btn-primary" type="submit" value="Submit Timeslot" />
+</form>
+</div>
+
+<div class="card">
+<div class="card-header">Timeslots for {{ prog.niceName }}</div>
+<div class="table-responsive">
+<table class="table table-hover align-middle mb-0">
+    <thead>
     <tr>
-        <td><b>Name</b></td>
-        <td><b>Type</b></td>
-        <td><b>Start Time</b></td>
-        <td><b>Duration</b></td>
-        <td><b>Options</b></td>
+        <th scope="col">Name</th>
+        <th scope="col">Type</th>
+        <th scope="col">Start Time</th>
+        <th scope="col">Duration</th>
+        <th scope="col">Options</th>
     </tr>
+    </thead>
+    <tbody>
     {% for h in timeslots %}
-    <tr>
-        <th colspan="5" align="center"><b>{% if h.selections.0.group %}Group {{ h.selections.0.group }}{% else %}Unnumbered Group{% endif %}</b></th>
+    <tr class="table-secondary">
+        <th colspan="5">{% if h.selections.0.group %}Group {{ h.selections.0.group }}{% else %}Unnumbered Group{% endif %}</th>
     </tr>
         {% for t in h.selections %}
         {% ifchanged t.start.date %}
-        <tr>
-            <th colspan="5" align="center">{{ t.pretty_date }}</th>
+        <tr class="table-light">
+            <th colspan="5">{{ t.pretty_date }}</th>
         </tr>
         {% endifchanged %}
         <tr>
@@ -53,13 +58,15 @@
             <td>{{ t.start.time }}</td>
             <td>{{ t.duration_str }}</td>
             <td>
-                <a href="/manage/{{ prog.url }}/resources/timeslot?op=edit&id={{ t.id }}">[Edit]</a>
-                <a href="/manage/{{ prog.url }}/resources/timeslot?op=delete&id={{ t.id }}">[Delete]</a>
+                <a class="btn btn-sm mb-1 btn-outline-primary" href="/manage/{{ prog.url }}/resources/timeslot?op=edit&id={{ t.id }}">Edit</a>
+                <a class="btn btn-sm mb-1 btn-outline-danger" href="/manage/{{ prog.url }}/resources/timeslot?op=delete&id={{ t.id }}">Delete</a>
             </td>
         </tr>
         {% endfor %}
     {% endfor %}
+    </tbody>
 </table>
+</div>
 </div>
     </div>
   </div>
