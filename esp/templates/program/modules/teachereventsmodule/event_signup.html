@@ -15,10 +15,16 @@
         border-radius: 8px;
         box-shadow: 0 4px 6px rgba(0,0,0,0.1);
     }
+    /* Events are drawn as links, so keep the theme's link underline off their text */
     .fc-event { cursor: pointer; }
+    #calendar .fc-event, #calendar .fc-event * { text-decoration: none !important; }
     .status-mine { background-color: #28a745 !important; border-color: #28a745 !important; }
-    .status-full { background-color: #dc3545 !important; border-color: #dc3545 !important; opacity: 0.6; pointer-events: none; }
-    .status-past { background-color: #6c757d !important; border-color: #6c757d !important; opacity: 0.5; pointer-events: none; }
+    .status-full { background-color: #dc3545 !important; border-color: #dc3545 !important; opacity: 0.6; }
+    .status-past { background-color: #6c757d !important; border-color: #6c757d !important; opacity: 0.5; }
+    .fc-event:focus-visible { outline: 3px solid #000; outline-offset: 2px; }
+    /* The calendar is sized to its hours, so an event ending at midnight mustn't add a scrollbar */
+    #calendar .fc-timegrid-body .fc-scroller, #calendar .fc-scroller:has(.fc-timegrid-body) { overflow-y: hidden !important; }
+    #my-signups li { margin-bottom: 4px; }
     .fc-event-title { font-weight: bold; }
 
     /* Prevent buttons from breaking into multiple lines */
@@ -52,6 +58,8 @@
         var calendar = new FullCalendar.Calendar(calendarEl, {
             // Switch to day view on narrow screens automatically
             initialView: isMobile ? 'timeGridDay' : 'timeGridWeek',
+            // Grow to fit the hours shown (set from the events below) instead of scrolling inside the calendar
+            height: 'auto',
             headerToolbar: isMobile ? {
                 left: 'prevEvent,nextEvent',
                 center: 'title',
@@ -93,6 +101,7 @@
             // After all events load, auto-jump to the nearest upcoming event.
             // Guard: skip empty-array calls that fire before the async fetch completes.
             eventsSet: function(events) {
+                fitHoursToEvents(events);
                 if (initialNavDone || events.length === 0) return;
                 initialNavDone = true;
 
@@ -113,33 +122,193 @@
                 if (!target && allEventDates.length) target = allEventDates[0];
                 if (target) setTimeout(function() { calendar.gotoDate(target); }, 0);
             },
+            eventDidMount: function(info) {
+                // Let keyboard users open an event's details
+                info.el.setAttribute('tabindex', '0');
+                info.el.setAttribute('role', 'button');
+                info.el.setAttribute('aria-label', info.event.title + ', ' + formatWhen(info.event));
+                info.el.dataset.eventId = info.event.id;
+                info.el.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openDetails(info.event, info.el);
+                    }
+                });
+                refocusOpener();
+            },
             eventClick: function(info) {
-                const event = info.event;
-                const props = event.extendedProps;
-
-                if (props.status === 'past' || props.status === 'full') {
-                    return;
-                }
-
-                // Logic to toggle selection in the (hidden) Django form
-                const selectEl = document.getElementById('id_event_type_' + props.event_type_id);
-
-                if (selectEl) {
-                    selectEl.value = event.id;
-                    document.getElementById('submit-btn').disabled = false;
-
-                    // Visual feedback: clear prior selection for this event type only
-                    const eventTypeId = String(props.event_type_id);
-                    calendar.getEvents().forEach(e => {
-                        if (String(e.extendedProps.event_type_id) === eventTypeId && e.extendedProps.status === 'mine') {
-                            e.setExtendedProp('status', 'available');
-                            e.setProp('color', '#3788d8');
-                        }
-                    });
-                    event.setExtendedProp('status', 'mine');
-                    event.setProp('color', '#28a745');
-                }
+                info.jsEvent.preventDefault();
+                openDetails(info.event, info.el);
             }
+        });
+
+        // Show every hour that has an event, with an hour either side, so no event is out of view
+        function fitHoursToEvents(events) {
+            if (!events.length) return;
+            var first = 24, last = 0;
+            events.forEach(function(e) {
+                var end = e.end || e.start;
+                var endHour = end.getHours() + (end.getMinutes() || end.getSeconds() ? 1 : 0);
+                // An event that ends on a later day runs from its start to midnight, then on from midnight
+                var nextMidnight = new Date(e.start.getFullYear(), e.start.getMonth(), e.start.getDate() + 1);
+                var overnight = end > nextMidnight;
+                first = Math.min(first, overnight ? 0 : e.start.getHours());
+                last = Math.max(last, end.toDateString() !== e.start.toDateString() ? 24 : endHour);
+            });
+            var pad = function(h) { return (h < 10 ? '0' : '') + h + ':00:00'; };
+            var min = pad(Math.max(0, first - 1)), max = pad(Math.min(24, last + 1));
+            if (calendar.getOption('slotMinTime') !== min) calendar.setOption('slotMinTime', min);
+            if (calendar.getOption('slotMaxTime') !== max) calendar.setOption('slotMaxTime', max);
+        }
+
+        var actionUrl = '/teach/{{ prog.getUrlBase }}/event_action';
+        var modalEl = document.getElementById('event-modal');
+        var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        var currentEventId = null;
+        // What opened the pop-up, so focus can go back to it when the pop-up closes
+        var opener = null;
+
+        function findOpener() {
+            // A refresh replaces the opener; use its replacement, or the event in the calendar
+            // if it has left the sign-ups list
+            if (opener.el.isConnected) return opener.el;
+            var selector = '[data-event-id="' + CSS.escape(opener.id) + '"]';
+            return (opener.inList && document.querySelector('#my-signups ' + selector)) ||
+                document.querySelector('#calendar ' + selector);
+        }
+        function refocusOpener() {
+            // Only take focus back if it was lost when the refresh removed the opener
+            if (opener && opener.closed && (!document.activeElement || document.activeElement === document.body)) {
+                var el = findOpener();
+                if (el) el.focus();
+            }
+        }
+        document.addEventListener('focusin', function(e) {
+            // Stop following the opener once the user moves on to something else
+            if (opener && opener.closed && e.target.dataset.eventId !== opener.id) opener = null;
+        });
+        modalEl.addEventListener('hidden.bs.modal', function() {
+            if (!opener) return;
+            opener.closed = true;
+            var el = findOpener();
+            if (el) el.focus();
+        });
+
+        function formatWhen(event) {
+            var date = {weekday: 'long', month: 'long', day: 'numeric'};
+            var time = {hour: 'numeric', minute: '2-digit'};
+            var when = event.start.toLocaleDateString(undefined, date) + ', ' + event.start.toLocaleTimeString(undefined, time);
+            if (event.end) {
+                // Name the ending day too when the event runs past the day it starts
+                var endDay = event.end.toDateString() === event.start.toDateString() ? '' : event.end.toLocaleDateString(undefined, date) + ', ';
+                when += ' to ' + endDay + event.end.toLocaleTimeString(undefined, time);
+            }
+            return when;
+        }
+
+        function upcomingSignupOfSameType(event) {
+            var now = new Date();
+            return calendar.getEvents().find(function(e) {
+                return e.id !== event.id && e.extendedProps.status === 'mine' && e.start >= now &&
+                    String(e.extendedProps.event_type_id) === String(event.extendedProps.event_type_id);
+            });
+        }
+
+        function openDetails(event, el) {
+            opener = {el: el, id: String(event.id), inList: !!el.closest('#my-signups'), closed: false};
+            var props = event.extendedProps;
+            var started = event.start < new Date();
+            // The page may have been open since before the event started
+            var open = props.status === 'available' && !started;
+            var status = {
+                mine: started ? 'You signed up for this.' : "You're signed up for this.",
+                full: 'Another teacher has already taken this time.',
+                past: 'This has already happened.',
+                available: started ? 'This has already started.' : props.category === 'interview' ? 'Only one teacher can take this time.' : ''
+            }[props.status] || '';
+            var other = open ? upcomingSignupOfSameType(event) : null;
+            if (other) status += ' Signing up will replace your sign-up for ' + other.title + ' (' + formatWhen(other) + ').';
+
+            currentEventId = event.id;
+            document.getElementById('event-modal-title').textContent = event.title;
+            document.getElementById('event-modal-when').textContent = formatWhen(event);
+            // The title already ends with the description in most cases
+            var description = props.description || '';
+            document.getElementById('event-modal-description').textContent = event.title.endsWith(description) ? '' : description;
+            document.getElementById('event-modal-status').textContent = status;
+            // Set display directly, since a theme's button styles can override the hidden attribute
+            document.getElementById('event-signup-btn').style.display = open ? '' : 'none';
+            document.getElementById('event-cancel-btn').style.display = props.status === 'mine' && !started ? '' : 'none';
+            modal.show();
+        }
+
+        function showStatus(message, ok) {
+            var el = document.getElementById('signup-status');
+            el.className = 'alert ' + (ok ? 'alert-success' : 'alert-danger');
+            el.textContent = message;
+            el.hidden = false;
+        }
+
+        function act(action) {
+            var buttons = [document.getElementById('event-signup-btn'), document.getElementById('event-cancel-btn')];
+            // Disable the buttons until the request finishes, so a double click sends one request
+            buttons.forEach(function(b) { b.disabled = true; });
+            var body = new URLSearchParams({event_id: currentEventId, action: action});
+            fetch(actionUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {'X-CSRFToken': csrf_token()},
+                body: body
+            }).then(function(response) {
+                // Login, teacher and deadline checks answer with a page instead of JSON
+                if ((response.headers.get('Content-Type') || '').indexOf('application/json') === -1) {
+                    if (response.status >= 500) {
+                        return {ok: false, message: "Something went wrong on the server, and your change wasn't saved. Please try again."};
+                    }
+                    if (response.redirected && response.url.indexOf('{{ settings.LOGIN_URL|escapejs }}') !== -1) {
+                        return {ok: false, message: "Your change wasn't saved because you have been logged out. Please log in again and reload this page."};
+                    }
+                    return {ok: false, message: "Your change wasn't saved. Sign-ups for these events may have closed, or you may have been logged out; reload this page to see why."};
+                }
+                return response.json();
+            }).then(function(data) {
+                showStatus(data.message, data.ok);
+            }).catch(function() {
+                showStatus('Something went wrong, and your change may not have been saved. Please reload the page and try again.', false);
+            }).finally(function() {
+                buttons.forEach(function(b) { b.disabled = false; });
+                modal.hide();
+                calendar.refetchEvents();
+            });
+        }
+
+        document.getElementById('event-signup-btn').addEventListener('click', function() { act('signup'); });
+        document.getElementById('event-cancel-btn').addEventListener('click', function() { act('cancel'); });
+
+        // List the teacher's saved sign-ups, which update whenever the calendar's events do
+        calendar.on('eventsSet', function(events) {
+            var list = document.getElementById('my-signups');
+            var mine = events.filter(function(e) { return e.extendedProps.status === 'mine'; })
+                .sort(function(a, b) { return a.start - b.start; });
+            list.innerHTML = '';
+            if (!mine.length) {
+                var none = document.createElement('li');
+                none.textContent = "You haven't signed up for anything yet.";
+                list.appendChild(none);
+            }
+            mine.forEach(function(e) {
+                var li = document.createElement('li');
+                var button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn btn-link p-0 align-baseline';
+                button.textContent = e.title;
+                button.dataset.eventId = e.id;
+                button.addEventListener('click', function() { openDetails(e, button); });
+                li.appendChild(button);
+                li.appendChild(document.createTextNode(' — ' + formatWhen(e)));
+                list.appendChild(li);
+            });
+            refocusOpener();
         });
         calendar.render();
     });
@@ -154,25 +323,54 @@
 
 <div id="program_form">
     {% render_inline_program_qsd prog "teach:eventsignupheader" %}
-    <p>Please select your preferred timeslots from the calendar below.</p>
+    <p>Click an event in the calendar to see its details and sign up. Your changes are saved right away.</p>
+    {% if form.errors %}
+    <div class="alert alert-danger" role="alert" id="signup-errors">
+        <p>Your selection wasn't saved:</p>
+        <ul>
+            {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+            {% for field in form %}{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}{% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+    <div id="signup-status" role="status" aria-live="polite" hidden></div>
+
+    <h2>Your sign-ups</h2>
+    <ul id="my-signups"><li>Loading...</li></ul>
 
     <div id='calendar'></div>
 
-    {% comment %} Only one form is rendered here. {{ form }} only provides fields, not a <form> tag. {% endcomment %}
-    <form method="post" id="signup-form" action="{{ request.path }}">
-        {% csrf_token %}
-        <table style="display: none;">
-            {{ form }}
-        </table>
-        <div align="center" style="margin-top: 20px;">
-            {% if form.initial %}
-            <input type="submit" id="submit-btn" class="btn btn-primary" value="Confirm Selection" />
-            {% else %}
-            <input type="submit" id="submit-btn" class="btn btn-primary" value="Confirm Selection" disabled />
-            {% endif %}
+    <div class="modal fade" id="event-modal" tabindex="-1" aria-labelledby="event-modal-title" aria-hidden="true">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h3 class="modal-title" id="event-modal-title"></h3>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p id="event-modal-when"></p>
+            <p id="event-modal-description"></p>
+            <p id="event-modal-status"></p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-danger" id="event-cancel-btn" style="display: none;">Cancel my sign-up</button>
+            <button type="button" class="btn btn-primary" id="event-signup-btn" style="display: none;">Sign up</button>
+          </div>
         </div>
-    </form>
+      </div>
+    </div>
 
+    <noscript>
+      <p>Without JavaScript, choose your times below and save them.</p>
+      <form method="post" id="signup-form" action="{{ request.path }}">
+        {% csrf_token %}
+        <table>
+          {{ form }}
+        </table>
+        <input type="submit" class="btn btn-primary" value="Save" />
+      </form>
+    </noscript>
     <br />
     {% include "program/modules/teacherregcore/returnlink.html" %}
 </div>

@@ -1,0 +1,12 @@
+{% autoescape off %}Hello {{ user.first_name }},
+
+{% if signed_up %}You are signed up for this {{ event.event_type.description|lower }} for {{ program.niceName }}:{% else %}You are no longer signed up for this {{ event.event_type.description|lower }} for {{ program.niceName }}:{% endif %}
+
+{{ event.description }}
+{{ event.start|date:"l, F j, Y, g:i A" }} to {% if event.end|date:"Ymd" != event.start|date:"Ymd" %}{{ event.end|date:"l, F j, Y, g:i A" }}{% else %}{{ event.end|date:"g:i A" }}{% endif %}
+
+You can see or change your sign-ups at:
+<https://{{ DEFAULT_HOST }}/teach/{{ program.getUrlBase }}/event_signup>
+{% if program.director_email %}
+If you have any questions, please contact the program directors at {{ program.director_email }}.
+{% endif %}{% endautoescape %}
