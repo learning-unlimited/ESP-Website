@@ -278,3 +278,167 @@ class TestUserSearchController(ProgramFrameworkTest):
             "teacher_only should be included via the all_Teacher base list")
         self.assertIn(teacher_submitted, results,
             "teacher_submitted should be included via both the base list and the OR condition")
+
+    def test_combo_all_teacher_or_all_volunteer_deduplicated(self):
+        """all_Teacher OR all_Volunteer includes both roles and deduplicates dual-role users."""
+        teacher_only = ESPUser.objects.create_user(
+            username='t_only_1796', email='t1796@example.com', password='password')
+        teacher_only.makeRole('Teacher')
+        volunteer_only = ESPUser.objects.create_user(
+            username='v_only_1796', email='v1796@example.com', password='password')
+        volunteer_only.makeRole('Volunteer')
+        both = ESPUser.objects.create_user(
+            username='tv_both_1796', email='tv1796@example.com', password='password')
+        both.makeRole('Teacher')
+        both.makeRole('Volunteer')
+
+        post_data = self._get_combination_post_data('Teacher', 'all_Teacher')
+        post_data['checkbox_or_all_Volunteer'] = '1'
+
+        query = self.controller.query_from_postdata(self.program, post_data)
+        results = list(ESPUser.objects.filter(query))
+        self.assertIn(teacher_only, results)
+        self.assertIn(volunteer_only, results)
+        self.assertEqual(results.count(both), 1)
+        self.assertEqual(len(results), len({u.pk for u in results}))
+
+    def test_combo_all_student_or_all_guardian(self):
+        """all_Student OR all_Guardian returns both students and guardians."""
+        student = ESPUser.objects.create_user(
+            username='s_1796', email='s1796@example.com', password='password')
+        student.makeRole('Student')
+        guardian = ESPUser.objects.create_user(
+            username='g_1796', email='g1796@example.com', password='password')
+        guardian.makeRole('Guardian')
+
+        post_data = self._get_combination_post_data('Student', 'all_Student')
+        post_data['checkbox_or_all_Guardian'] = '1'
+
+        query = self.controller.query_from_postdata(self.program, post_data)
+        results = list(ESPUser.objects.filter(query))
+        self.assertIn(student, results)
+        self.assertIn(guardian, results)
+
+    def test_combo_all_list_and_and_not(self):
+        """AND and NOT work with all_<Type> lists in Step 2."""
+        both = ESPUser.objects.create_user(
+            username='tv_and_1796', email='tvand1796@example.com', password='password')
+        both.makeRole('Teacher')
+        both.makeRole('Volunteer')
+        teacher_only = ESPUser.objects.create_user(
+            username='t_not_1796', email='tnot1796@example.com', password='password')
+        teacher_only.makeRole('Teacher')
+
+        # AND: Teacher AND Volunteer
+        and_data = self._get_combination_post_data('Teacher', 'all_Teacher')
+        and_data['checkbox_and_all_Volunteer'] = '1'
+        and_results = list(ESPUser.objects.filter(
+            self.controller.query_from_postdata(self.program, and_data)))
+        self.assertIn(both, and_results)
+        self.assertNotIn(teacher_only, and_results)
+
+        # AND + NOT: Teacher AND NOT Volunteer
+        not_data = self._get_combination_post_data('Teacher', 'all_Teacher')
+        not_data['checkbox_and_all_Volunteer'] = '1'
+        not_data['checkbox_not_all_Volunteer'] = '1'
+        not_results = list(ESPUser.objects.filter(
+            self.controller.query_from_postdata(self.program, not_data)))
+        self.assertIn(teacher_only, not_results)
+        self.assertNotIn(both, not_results)
+
+        # OR + NOT: Student OR NOT Volunteer includes students and excludes volunteer-only users
+        volunteer_only = ESPUser.objects.create_user(
+            username='v_only_not_1796', email='vonot1796@example.com', password='password')
+        volunteer_only.makeRole('Volunteer')
+        or_not_data = self._get_combination_post_data('Student', 'all_Student')
+        or_not_data['checkbox_or_all_Volunteer'] = '1'
+        or_not_data['checkbox_not_all_Volunteer'] = '1'
+        or_not_results = list(ESPUser.objects.filter(
+            self.controller.query_from_postdata(self.program, or_not_data)))
+        self.assertIn(teacher_only, or_not_results)
+        self.assertNotIn(volunteer_only, or_not_results)
+
+    def test_combo_all_emaillist_in_step2(self):
+        """all_emaillist resolves to Q(password='emailuser') when combined in Step 2."""
+        emaillist_user = ESPUser.objects.create_user(
+            username='ml_1796', email='ml1796@example.com', password='password')
+        ESPUser.objects.filter(pk=emaillist_user.pk).update(password='emailuser')
+        regular_teacher = ESPUser.objects.create_user(
+            username='rt_1796', email='rt1796@example.com', password='password')
+        regular_teacher.makeRole('Teacher')
+
+        post_data = self._get_combination_post_data('Teacher', 'all_Teacher')
+        post_data['checkbox_or_all_emaillist'] = '1'
+        results = list(ESPUser.objects.filter(
+            self.controller.query_from_postdata(self.program, post_data)))
+        self.assertIn(regular_teacher, results)
+        self.assertIn(emaillist_user, results)
+
+    def test_combo_all_emaillist_base_and_all_teacher(self):
+        """all_emaillist as Step 1 base list with AND all_Teacher excludes regular teachers."""
+        regular_teacher = ESPUser.objects.create_user(
+            username='rt_base_1796', email='rtbase1796@example.com', password='password')
+        regular_teacher.makeRole('Teacher')
+
+        post_data = self._get_combination_post_data('emaillist', 'all_emaillist')
+        post_data['checkbox_and_all_Teacher'] = '1'
+
+        results_empty = list(ESPUser.objects.filter(
+            self.controller.query_from_postdata(self.program, post_data)))
+        self.assertEqual(results_empty, [])
+
+        ml_teacher = ESPUser.objects.create_user(
+            username='mlt_base_1796', email='mltbase1796@example.com', password='password')
+        ml_teacher.makeRole('Teacher')
+        ESPUser.objects.filter(pk=ml_teacher.pk).update(password='emailuser')
+
+        results = list(ESPUser.objects.filter(
+            self.controller.query_from_postdata(self.program, post_data)))
+        self.assertEqual(results, [ml_teacher])
+        self.assertNotIn(regular_teacher, results)
+
+    def test_combo_pickle_does_not_evaluate_embedded_queryset(self):
+        """PersistentQueryFilter.create_from_Q pickles unevaluated queries and preserves deduplication."""
+        import pickle
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from esp.users.models import PersistentQueryFilter
+
+        teacher = ESPUser.objects.create_user(
+            username='pqf_t_1796', email='pqft1796@example.com', password='password')
+        teacher.makeRole('Teacher')
+        volunteer = ESPUser.objects.create_user(
+            username='pqf_v_1796', email='pqfv1796@example.com', password='password')
+        volunteer.makeRole('Volunteer')
+        both = ESPUser.objects.create_user(
+            username='pqf_tv_1796', email='pqftv1796@example.com', password='password')
+        both.makeRole('Teacher')
+        both.makeRole('Volunteer')
+
+        post_data = self._get_combination_post_data('Teacher', 'all_Teacher')
+        post_data['checkbox_or_all_Volunteer'] = '1'
+
+        query = self.controller.query_from_postdata(self.program, post_data)
+        with CaptureQueriesContext(connection) as pickle_queries:
+            pickle.dumps(query)
+        self.assertEqual(len(pickle_queries), 0)
+
+        pqf = PersistentQueryFilter.create_from_Q(ESPUser, query)
+        results = list(pqf.getList(ESPUser))
+        self.assertIn(teacher, results)
+        self.assertIn(volunteer, results)
+        self.assertEqual(results.count(both), 1)
+        self.assertEqual(len(results), len({u.pk for u in results}))
+
+    def test_list_selector_renders_all_combo_rows_and_separators(self):
+        """list_selector.html renders all_<Type> checkboxes in Step 2 with one separator per category."""
+        from django.template.loader import render_to_string
+
+        context = self.controller.prepare_context(self.program)
+        html = render_to_string('users/usersearch/list_selector.html', context)
+
+        self.assertIn('id="checkbox_or_all_Teacher"', html)
+        self.assertIn('id="checkbox_or_all_Guardian"', html)
+        self.assertIn('id="checkbox_and_all_emaillist"', html)
+        for category in context['lists']:
+            self.assertEqual(html.count(f'Category: {category}'), 1)

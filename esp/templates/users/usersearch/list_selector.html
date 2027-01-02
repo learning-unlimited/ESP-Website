@@ -162,7 +162,7 @@ $j(document).ready(function() {
             <div id="combo_list_form" class="recipient_list_options">
             <ul>
             {% for kv in lists.items %}
-            {% for item in kv.1 %}{% if not item.all_flag %}
+            {% for item in kv.1 %}
             {% ifchanged kv.0 %}<li><div class="combo_list_separator">Category: {{ kv.0 }}</div></li>{% endifchanged %}
             <li>
                 <span class="checkbox_wrapper" id="bool_options_{{ item.name }}">
@@ -172,7 +172,7 @@ $j(document).ready(function() {
                 </span>
                 <span class="checkbox_label">{{ item.description }}</span>
             </li>
-            {% endif %}{% endfor %}{% endfor %}
+            {% endfor %}{% endfor %}
             </ul>
             </div>
             <p>&nbsp;</p>
