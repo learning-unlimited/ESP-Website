@@ -67,8 +67,24 @@ def formBuilder(request):
     if not (request.user.isAdministrator() or request.user.is_morphed()):
         form_list = form_list.filter(created_by=request.user)
     context = {'prog_list': prog_list, 'form_list': form_list, 'only_fkey_models': list(cf_cache.only_fkey_models.keys())}
+    builder_config = {
+        'programs': [{'id': prog.id, 'name': prog.niceName()} for prog in prog_list.order_by('-id')],
+        'forms': [{'id': form.id, 'title': form.title} for form in form_list],
+        'edit': None,
+        'edit_error': '',
+    }
     if 'edit' in request.GET and request.GET.get('edit'):
         context['edit'] = request.GET.get('edit')
+        try:
+            edit_id = int(context['edit'])
+        except ValueError:
+            edit_id = None
+        #   The builder only offers forms from the user's own list
+        if edit_id is not None and form_list.filter(id=edit_id).exists():
+            builder_config['edit'] = edit_id
+        else:
+            builder_config['edit_error'] = f'Form {context["edit"]} was not found, or you do not have permission to edit it.'
+    context['builder_config'] = builder_config
     return render_to_response('customforms/index.html', request, context)
 
 @form_builder_required
@@ -235,7 +251,8 @@ def onModify(request):
             try:
                 metadata = json.loads(request.body)
                 try:
-                    form = Form.objects.get(id=int(metadata['form_id']))
+                    #   Locked until this save commits, so a metadata read for the same form waits for it
+                    form = Form.objects.select_for_update().get(id=int(metadata['form_id']))
 
                 except (Form.DoesNotExist, ValueError):
                     raise ESPError(f'Form {metadata["form_id"]} not found', log=False)
@@ -499,24 +516,27 @@ def getRebuildData(request):
     """
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         if request.method == 'GET':
-            # JSON errors: custom_form.js reads error.responseJSON.message.
+            # JSON errors: the form builder shows the response's message.
             try:
                 form_id = int(request.GET['form_id'])
             except (KeyError, ValueError):
                 return JsonResponse({'message': 'Missing or invalid form id.'}, status=400)
-            try:
-                form = Form.objects.get(pk=form_id)
-            except Form.DoesNotExist:
-                return JsonResponse({'message': 'No such form.'}, status=404)
-            if not form.can_be_managed_by(request.user, request):
-                return JsonResponse({'message': 'You do not have permission to view this form.'}, status=403)
-            fh = FormHandler(form=form, request=request)
-            try:
-                return JsonResponse(fh.rebuildData())
-            except Exception:
-                # Don't leak exception text to the client.
-                logger.exception('Could not rebuild metadata for form %s', form_id)
-                return JsonResponse({'message': 'Could not load this form.'}, status=400)
+            #   Waits for any save of this form still in progress and holds the lock while reading,
+            #   so the builder never reads it half-done or stale
+            with transaction.atomic():
+                try:
+                    form = Form.objects.select_for_update().get(pk=form_id)
+                except Form.DoesNotExist:
+                    return JsonResponse({'message': 'No such form.'}, status=404)
+                if not form.can_be_managed_by(request.user, request):
+                    return JsonResponse({'message': 'You do not have permission to view this form.'}, status=403)
+                fh = FormHandler(form=form, request=request)
+                try:
+                    return JsonResponse(fh.rebuildData())
+                except Exception:
+                    # Don't leak exception text to the client.
+                    logger.exception('Could not rebuild metadata for form %s', form_id)
+                    return JsonResponse({'message': 'Could not load this form.'}, status=400)
     return HttpResponse(status=400)
 
 @form_builder_required

@@ -124,6 +124,13 @@ the teacher class registration form (``teacher_profile_hide_fields``,
 hidden from the form. The settings themselves are unchanged, so any values you
 have set already carry over and keep working.
 
+Custom Form Builder
+===================
+
+The custom form builder at /customforms/ has been rebuilt. Question types are listed on the left and can be clicked or dragged onto the form, the form is shown as respondents will see it, and the settings for the selected question, section or form are on the right. It adds undo and redo, a preview that checks the main answer rules (required questions, lengths, ranges and correct answers), a list of problems that would stop the form from saving, and a warning before leaving with unsaved changes. Linking a form to a program and adding it to student or teacher registration (including the teacher logistics quiz) are now settings of the form. See ``docs/admin/custom_forms.rst``.
+
+Existing forms and their responses are unchanged: the builder saves forms in the same format as before. It also stops changes that used to break forms or lose answers. Choices can't contain ``|``, which used to split one choice into two. Character and number limits must be whole numbers in a valid range, and short answers can't exceed the 30 or 60 characters their answers are stored in. Saved questions can only change to types that keep their existing answers. Program group limits must name a group. Save errors, including an expired session, are now shown instead of leaving the Save button disabled.
+
 Profile Page Sections
 =====================
 
@@ -190,6 +197,7 @@ The class search page has a new "Add Flag to All" button. Its popup lets you add
 Bug Fixes
 =========
 
+- Editing a custom form no longer clears its thank-you message and redirect address.
 - Once a program has run its student lottery (phase zero), the class lottery ("Generate Student Schedules") now leaves out students the student lottery didn't select, or who didn't enter. Previously it assigned classes to everyone who had starred or ranked classes, including those students.
 - When Mailman is enabled, saving class lottery schedules now puts the students of every section of a class on that class's mailing list. Previously a class with more than one section ended up listing only its last section's students.
 - On the volunteer sign-up page, two shifts that start at the same time now each sign volunteers up for their own shift. Previously both grid cells pointed at the same shift, so picking either one signed the volunteer up for only one of them. When timeslots are grouped (``availability_group_timeslots``), a volunteer shift whose request was deleted no longer appears on the grid or breaks the page.
