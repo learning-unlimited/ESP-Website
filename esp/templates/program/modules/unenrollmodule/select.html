@@ -58,6 +58,37 @@
   </table>
 </form>
 
+<div id="auto-unenroll-controls" class="card mt-4 mb-3">
+  <div class="card-header"><strong>Auto-Unenroll (Autopilot)</strong></div>
+  <div class="card-body">
+    {% csrf_token %}
+    <p class="mb-2">
+      Automatically unenroll students who have not checked in within 60 minutes of their class starting from upcoming classes (starting after now).
+    </p>
+    <div class="row g-2 align-items-end mb-2">
+      <div class="col-auto">
+        <label for="autopilot-interval" class="form-label mb-1">Interval (minutes)</label>
+        <input type="number" id="autopilot-interval" class="form-control" min="1" step="1" value="5" />
+      </div>
+      <div class="col-auto">
+        <label for="autopilot-duration" class="form-label mb-1">Duration (minutes)</label>
+        <input type="number" id="autopilot-duration" class="form-control" min="1" step="1" value="60" />
+      </div>
+      <div class="col-auto">
+        <button type="button" id="autopilot-start" class="btn btn-primary">Start Autopilot</button>
+        <button type="button" id="autopilot-stop" class="btn btn-danger" disabled>Stop Autopilot</button>
+      </div>
+    </div>
+    <div id="autopilot-error" class="alert alert-danger py-1 px-2 mb-2" style="display: none;" role="alert"></div>
+    <div id="autopilot-status" class="small text-muted">
+      State: <strong id="autopilot-state">Idle</strong> |
+      Remaining: <span id="autopilot-remaining">--</span> |
+      Last run: <span id="autopilot-last-run">Never</span> |
+      Unenrolled: <span id="autopilot-count">0 registrations (0 students)</span>
+    </div>
+  </div>
+</div>
+
 {% include "program/modules/onsitecore/returnlink.html" %}
 
 {% endblock %}
