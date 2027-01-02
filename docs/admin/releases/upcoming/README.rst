@@ -388,6 +388,7 @@ Program Management
 
 - Fixed the "Open" button on the deadlines page for expired deadlines that have no start date
 - Opening a deadline for a particular group of users on the deadlines page no longer opens that step to everyone who is logged in
+- On the deadlines page, an administrator of one program can no longer open, close, change or delete another program's deadlines and permissions, or ones that apply to the whole site
 - On the Teacher Training and Interviews page, an administrator of one program can no longer view, edit, move or delete another program's events
 - Fixed an error when deleting a class, and the "Cancel" button on the delete section page now returns to the class management page
 - On the new class flag form, pressing Tab from the comment box now moves to the Save button
@@ -506,7 +507,7 @@ Teacher Registration
 - On the teacher application questions page, submitting questions for only some classes no longer creates blank questions for the others
 - Uploaded files now get lowercase file extensions (such as ``.jpg`` instead of ``.JPG``), fixing errors in the admin file browser; existing files are renamed during the upgrade
 - The "Classes Already Registered" section of teacher registration now says "No classes have been registered yet." when there are none
-- Fixed the application review pages for teachers and admins, which crashed in some cases, and students who are both enrolled and accepted are no longer listed twice on the admin page
+- Fixed the application review pages for teachers and admins, which crashed in some cases, and students with more than one registration for a class (such as applied and enrolled) are no longer listed twice
 - The "Not a Teacher!" page now puts a space between the organization name and "teacher"
 - Fixed the missing bottom border on the application question creation page
 - On the admissions dashboard, teachers can now only see and update approved applications for their own classes, and program administrators can no longer open or update another program's applications there. Saving also now finishes properly, and shows an error if some changes weren't saved. The dashboard also loads faster

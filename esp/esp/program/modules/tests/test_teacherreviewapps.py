@@ -105,6 +105,49 @@ class TeacherReviewAppsTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         self.assertContains(self.client.get(f'{roster_url}/{self.cls_a.id}'), 'Score: 10')
         self.assertContains(self.client.get(f'{roster_url}/{self.cls_b.id}'), 'Not Reviewed')
 
+    def _register(self, student, cls, name):
+        relationship, _ = RegistrationType.objects.get_or_create(
+            name=name, defaults={'category': 'student'}
+        )
+        StudentRegistration.objects.create(
+            user=student, section=cls.get_sections()[0], relationship=relationship
+        )
+
+    def test_roster_lists_a_student_with_two_registrations_once(self):
+        """A student who is both Enrolled and Applied appears once (#6425)."""
+        self._register(self.student, self.cls_a, 'Applied')
+
+        self.login_as('teacher')
+        roster_url = self.get_module_url('teach', 'review_students')
+        response = self.client.get(f'{roster_url}/{self.cls_a.id}')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([s.id for s in response.context['students']], [self.student.id])
+
+    def test_next_skips_the_second_registration_of_the_student_just_reviewed(self):
+        """"next" opens the following student, not the one just reviewed (#6425)."""
+        self._add_response(self.cls_a)
+        self._register(self.student, self.cls_a, 'Applied')
+
+        #   Registered after self.student, so listed after them.
+        other = self.students[1]
+        self._register(other, self.cls_a, 'Enrolled')
+        other_app = StudentApplication.objects.create(program=self.program, user=other)
+        other_app.questions.add(self.questions[self.cls_a.id])
+        other_app.responses.add(StudentAppResponse.objects.create(
+            question=self.questions[self.cls_a.id], response='Another answer.', complete=True
+        ))
+
+        self.login_as('teacher')
+        roster_url = self.get_module_url('teach', 'review_students')
+        response = self.client.get(f'{roster_url}/{self.cls_a.id}', {'prev': self.student.id})
+
+        self.assertRedirects(
+            response,
+            self.get_module_url('teach', 'review_student') + f'/{self.cls_a.id}/?student={other.id}',
+            fetch_redirect_response=False,
+        )
+
     def test_get_rank_in_class_uses_the_review_for_that_class(self):
         """getRankInClass() reads the score for the class asked about."""
         for cls, score in ((self.cls_a, 10), (self.cls_b, 1)):
@@ -126,3 +169,36 @@ class TeacherReviewAppsTest(ModuleHandlerTestMixin, ProgramFrameworkTest):
         self.app.reviews.add(review)
 
         self.assertEqual(ESPUser.getRankInClass(self.student, self.cls_a, default=7), 7)
+
+    def assert_esp_error(self, response, message):
+        self.assertEqual(response.status_code, 500)
+        self.assertTemplateUsed(response, 'error.html')
+        self.assertIn(message, str(response.context['error']))
+
+    def test_review_student_without_a_valid_student_shows_an_error(self):
+        """A missing, non-numeric or unknown student id is an error page, not a crash (#6426)."""
+        self.login_as('teacher')
+        url = self.get_module_url('teach', 'review_student') + f'/{self.cls_a.id}'
+        for params in ({}, {'student': ''}, {'student': 'abc'}, {'student': '999999'}):
+            with self.subTest(params=params):
+                self.assert_esp_error(self.client.get(url, params), 'Cannot find student')
+
+    def test_roster_ignores_a_non_numeric_prev(self):
+        """?prev=abc shows the roster instead of crashing (#6426)."""
+        self.login_as('teacher')
+        url = self.get_module_url('teach', 'review_students') + f'/{self.cls_a.id}'
+        response = self.client.get(url, {'prev': 'abc'})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([s.id for s in response.context['students']], [self.student.id])
+
+    def test_roster_with_prev_and_no_students_shows_the_empty_roster(self):
+        """?prev= on a class with no students shows the empty roster (#6426)."""
+        StudentRegistration.objects.filter(section__parent_class=self.cls_b).delete()
+
+        self.login_as('teacher')
+        url = self.get_module_url('teach', 'review_students') + f'/{self.cls_b.id}'
+        response = self.client.get(url, {'prev': self.student.id})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(list(response.context['students']), [])
