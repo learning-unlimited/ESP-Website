@@ -906,7 +906,8 @@ class JSONDataModule(ProgramModuleObj, CoreModule):
 
     @cache_function
     def mod_nums(prog):
-        teachers = prog.teachers()
+        mod_module = prog.getModule("TeacherModeratorModule")
+        teachers = mod_module.teachers() if mod_module is not None else {}
         moderator_list = []
         if 'will_moderate' in teachers:
             moderator_list.append(("Teachers who have offered to be a " + Tag.getProgramTag("moderator_title", prog).lower(), teachers['will_moderate'].count()))
@@ -968,7 +969,6 @@ class JSONDataModule(ProgramModuleObj, CoreModule):
 
     @cache_function
     def teacher_nums(prog):
-        teachers = prog.teachers()
         teachers_qobjects = prog.teachers(QObjects = True)
         list_labels = prog.teacherDesc()
         teacher_num_list = []
@@ -976,13 +976,11 @@ class JSONDataModule(ProgramModuleObj, CoreModule):
         ## Ew, queries in a for loop...
         ## Not much to be done about it, though;
         ## the loop is iterating over a list of independent queries and running each.
-        for key in teachers.keys():
+        for key, qobj in teachers_qobjects.items():
             # This is useful for AUL/comm panel, but doesn't need to be on program dashboard
             if key not in ['taught_before']:
-                if key in list_labels:
-                    teacher_num_list.append((list_labels[key], teachers[key].filter(is_active = True).distinct().count()))
-                else:
-                    teacher_num_list.append((key, teachers[key].filter(is_active = True).distinct().count()))
+                label = list_labels.get(key, key)
+                teacher_num_list.append((label, ESPUser.objects.filter(qobj, is_active = True).distinct().count()))
                 # Hack to insert this combined count in a logical position
                 if key == 'class_submitted':
                     teacher_num_list.append(("""Teachers who have submitted a class and have not taught for a previous program""", ESPUser.objects.filter(~teachers_qobjects['taught_before'] & teachers_qobjects['class_submitted'] & Q(is_active = True)).distinct().count()))
