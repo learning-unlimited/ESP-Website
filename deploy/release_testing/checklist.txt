@@ -1,0 +1,230 @@
+# The manual release checklist. screens.py's report follows this outline:
+# scenarios attach to lines with @scenario('Parent > Line'), and lines no
+# scenario covers are listed as still to check by hand.
+# "## " starts a group; "* " lines are items, indented 3 spaces per level.
+
+## Frequently used functionality
+* User account creation
+* Login: from anywhere on the site, should work on all Web browsers and operating systems. After logging in the "welcome box" should say the user's name and appropriately display/hide administrative links. After logging out this box should disappear with a username/password prompt in its place.
+   * Check that invalid username/password errors work from login page and random pages
+* Password recovery
+* Program initial setup
+   * Program creation
+      * Based on a previous program
+         * Importing from a previous program imports CRMI, SCRMI, and most tags
+         * Importing from a previous program imports all custom modules
+   * Timeslots
+      * Import
+   * Resource Types
+      * Import
+   * Classrooms
+      * Import
+   * Floating resources
+      * Import
+   * Deadlines
+   * Volunteer timeslot setup
+      * Import
+   * Program settings page (/manage/[one]/[two]/settings)
+   * Program tag settings (/manage/[one]/[two]/tags)
+   * Module management page (/manage/[one]/[two]/modules)
+   * Global tag settings (/manage/tags)
+   * Categories, flags, and record types management (/manage/catsflagsrecs/)
+* Program deletion
+   * Required deleting some "protected" resource request objects
+* Program management
+   * Modifying co-teachers from manage class page
+   * Teacher availability module (/manage/[program url]/edit_availability)
+      * All program timeslots should show order
+      * Timeslots should be color-coded as described on the page
+      * The section number and name of each of the teacher's scheduled classes should be shown when hovering over the corresponding timeslot
+      * The name and duration of each of the teacher's unscheduled classes should be shown in a list at the bottom of the page.
+   * Class cancellation: Test that you can cancel a class that has both lottery and enrolled students from the "manage class" page. You can choose whether to email all students, or just enrolled ones.
+      * When you cancel a class, it should be unscheduled and the timeslots should free up
+   * Ajax scheduling
+      * Class scheduling, moving, removing, and swapping
+      * Class filters
+      * Room filters
+      * Lunch constraint check
+      * Scheduling checks
+      * Status messages
+      * Co-teacher list (should be comma-separated)
+      * Cancelled/rejected classes should not be included
+      * Moderator scheduling
+      * Availability override
+   * Scheduling Checks Program Module
+   * Communications panel (WARNING: This is a "live" install; ensure that your e-mails are only sent to admins who will understand that this is testing. For other queries, just verify that the recipient counts and preview look good.)
+      * Include "personalized" content (names, schedules, etc.) with {{content}}
+      * Email status page (/manage/emails)
+      * Public email page
+      * (You may need to run python3.7 esp/dbmail_cron.py to process the email request)
+   * On the dashboard, you should be able to view class information and rapid-approve classes by clicking on the "Status" button
+   * User morphing
+   * User search/view
+      * When logged in as an administrator, the "user search" widget should be visible on the left side of every page on the main site.
+      * Should be able to search for users by username, name, email address, user ID number, and parent contact information (for students)
+      * All data should be selectable, copyable. If there is a list of results, the table should be sortable by any column heading.
+      * "Onsite registration" should allow you to access the onsite class changes portal for a student
+      * "Student schedule for [program]" allows you to view and print a student's schedule for the most recent program. There are several options: "print locally" pulls up the schedule in your browser; if you have set up printing through the website, you will also see a "print to [printer]" option for each printer available.
+      * For teacher users, "Teacher schedule for [program]" allows you to view a schedule showing all the classes a teacher is teaching.
+   * Printables - check the printables that you normally use, including a PDF catalog
+      * Student schedules
+         * Student schedule formatter form
+      * Teacher schedules
+      * Class catalog
+      * Room schedules
+      * Class rosters
+      * Checklists
+      * Completion certificate
+   * Nametags
+      * Pronouns
+   * Line item type frontend
+   * Extra costs module
+   * Surveys
+      * Create new teacher survey
+         * Questions of multiple types
+         * Try some invalid parameters
+      * Teacher can fill out the survey
+      * Create new student survey
+      * Student can fill out the survey
+      * Review all survey results
+      * Review all survey results (PDF format)
+      * Export all survey results (XLS format)
+      * List the favorite classes
+      * Import survey from previous program
+         * students see correct questions (one set of questions per class timeslot)
+         * results appear on survey review page for that program
+      * Teacher survey review
+   * Template overrides (use themes for most things) should take effect immediately everywhere (save for needing shift+refresh on static pages)
+   * Multi-program statistics page: /manage/statistics/
+   * Generic program links ([site].learningu.org/[tl]/[one]/current/[view])
+   * Custom forms
+      * Adding, editing, removing fields/instructions/pages/sections
+      * HTML in field labels/help texts
+      * Teacherinfo and contactinfo fields
+      * Student/teacher modules
+   * User list modules
+      * Spot-check "commonly used searches" for each category of user (it should autopopulate the selections/filters)
+      * For basic list, spot-check set (Step 2)
+      * For combination list, spot-check some boolean combinations
+      * Filters
+         * Filtered based on the selected user type
+         * Values are reset when switching user type
+      * Checklist (only on comm panel selector)
+      * After selecting which users, make sure the following work:
+         * Fields
+         * Split By
+         * Output Type
+* Themes
+   * Theme changer (/themes/select)
+   * Theme setup (/themes/setup)
+      * Nav structure
+      * Contact info
+   * logo/header/favicon upload/picker interface (/themes/logos)
+      * Old logos are saved
+   * Theme customization (/themes/customize)
+      * Advanced theme customization for fruitsalad/bigpicture
+* Onsite
+   * Grid-based class changes
+   * Attendance
+      * General stats
+      * Timeslot stats
+      * Section attendance
+   * Student checkin
+      * Rapid checkin
+      * Advanced checkin
+      * Barcode checkin
+   * Teacher checkin
+      * Resource checkout
+      * Custom teacher text (with template override)
+   * Checkout module
+* Teacher registration
+   * Availability
+   * Profile update
+   * Teacher acknowledgement
+   * Mod signup
+   * Class creation incl. resource selection
+      * Warning if selecting full grade range
+   * Class import from previous program
+   * Co-teachers (autocomplete)
+   * Teacher quiz
+      * Create a new custom form and link it to the module
+   * Teacher custom form
+      * Create a new custom form and link it to the module
+      * You should be able to fill out the form during registration as a teacher and view the responses from /customforms as an admin
+      * Verify that the form is only visible to teachers (it should ask you to log in if you aren't, and supply a helpful error message if you have a different account type)
+   * Teacher meetings/interviews
+   * Section attendance (/teacherreg → scroll down → "student list options" → section 1 → attendance)
+      * Teacher version
+      * Onsite version
+   * Teacher onsite webapp (/teach/…/teacheronsite)
+      * Schedule
+      * Map
+      * Section details/rosters
+      * Teacher survey/survey results
+   * Class creation e-mails: You should be able to approve a class by clicking a link provided in the e-mail.
+* Moderators (must enable TeacherModeratorModule)
+   * Moderator signup form
+   * Moderator scheduling
+   * /manageclass, /coteachers, /classavailability
+   * /editavailability
+   * /teacherreg, /teacheronsite
+   * Moderator check-in
+   * Printables
+   * Dashboard and big board stats
+* Change deadlines
+* Student registration
+   * Profile
+   * Catalog
+      * Class length, difficulty, and status filters
+   * Student lottery (phase zero)
+   * Class lottery signup
+   * Lunch constraints
+   * Credit cards and extra costs (see Stripe's test cards documentation)
+      * Credit card payments work with partial financial aid
+      * Extra cost selections can now be modified after paying
+      * Sibling discount
+   * Standard (first come, first served) class reg signup
+   * Separate deadlines (e.g., can be used to leave financial aid form open after class registration deadline has closed)
+   * Financial aid application
+      * Review aid requests at /admin/{one}/{two}/finaidapprove/.
+      * Check that the amount the student owes (e.g. on the student schedule) is consistent with the program costs, extra costs selected by the student, and the financial aid grant.
+   * Student custom form
+   * Student acknowledgment module
+   * Student onsite webapp
+      * Schedule
+      * Map
+      * Section details
+      * Catalog
+      * Class changes
+      * Student survey
+* Volunteer registration
+   * Signup form
+   * Management form
+   * Volunteer list CSV
+* Quasi Static Data (QSD)
+   * Editing inline, saving changes should immediately update the page and flush the cache for that page
+      * Edit the page inline, then refresh the page - is the new content displayed on reload?
+   * Editing the page from the Static Page Editor (if the page is *.html, go to *.edit.html) should immediately update the page and flush the cache for that page. After saving and clicking "Back to Page View" at the top, is the new content displayed?
+* Static file management
+   * Go to /admin/filebrowser/browse/. (There should be a link for this in your admin toolbar.)
+   * Ensure that you can upload a file (e.g. to /images) and that it then appears at the URL you uploaded to.
+   * Check that you can delete the file and it is no longer served.
+
+## New and recently added features
+* Program management
+   * Approving, cancelling, or rejecting a class (from that class' management page) redirects to /manageclass
+   * Deleting a class from the dashboard redirects to dashboard
+   * Enable/disable contact form ("contact_form_enabled" tag)
+* Student registration
+   * Empty categories are now hidden in the catalog
+   * Rapid checkin fixed
+* Scheduling
+   * Unassign moderators from already unscheduled sections
+   * Moderator availability scheduling check
+* Themes
+   * Button, text, and link color customization
+   * New logos, headers, and favicons are loaded immediately
+   * Reset and remove optional fruitsalad variables
+      * Can't add these more than once
+   * Reset colors for required variables
+* Contact info customization (/themes/setup)

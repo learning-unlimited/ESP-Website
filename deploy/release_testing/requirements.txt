@@ -1,0 +1,3 @@
+# Only for crawl.py and screens.py in deploy/release_testing; the site itself does not need these.
+# After installing, run `playwright install chromium` (or pass --chromium).
+playwright==1.65.2
