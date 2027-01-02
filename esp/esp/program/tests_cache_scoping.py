@@ -353,3 +353,336 @@ class WildcardScopingTest(TwoProgramCacheTest):
         self.assertIsNone(cf(ts_a, self.program, cache_only=True))
         self.assertIsNotNone(cf(ts_b, self.program_b, cache_only=True),
                              "program B's classes_timeslot should survive")
+
+
+class RenderClassCoreScopeTest(TwoProgramCacheTest):
+    """render_class_core (and the caches chained off it) depended globally on
+    Tag, StudentClassRegModuleInfo, and ClassRegModuleInfo, discarding every
+    program's rendered class fragments on any save."""
+
+    def _warm(self, cls_a, cls_b):
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+            render_class_row,
+        )
+        render_class_direct(cls_a)
+        render_class_direct(cls_b)
+        render_class_row.cached_function(cls_a)
+        render_class_row.cached_function(cls_b)
+        self.assertIsNotNone(render_class_core.cached_function(cls_a, cache_only=True))
+        self.assertIsNotNone(render_class_core.cached_function(cls_b, cache_only=True))
+        self.assertIsNotNone(render_class_direct(cls_a, cache_only=True))
+        self.assertIsNotNone(render_class_direct(cls_b, cache_only=True))
+        self.assertIsNotNone(render_class_row.cached_function(cls_a, cache_only=True))
+        self.assertIsNotNone(render_class_row.cached_function(cls_b, cache_only=True))
+
+    def test_program_tag_save_spares_the_other_program(self):
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+        )
+        from esp.tagdict.models import Tag
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+        self._warm(cls_a, cls_b)
+
+        Tag.objects.create(
+            key='collapse_full_classes',
+            value='false',
+            target=self.program,
+        )
+
+        self.assertIsNone(
+            render_class_core.cached_function(cls_a, cache_only=True),
+            "program A's render_class_core should be invalidated",
+        )
+        self.assertIsNotNone(
+            render_class_core.cached_function(cls_b, cache_only=True),
+            "program B's render_class_core should survive a program-A Tag save",
+        )
+        self.assertIsNone(
+            render_class_direct(cls_a, cache_only=True),
+            "program A's render_class_direct should be invalidated",
+        )
+        self.assertIsNotNone(
+            render_class_direct(cls_b, cache_only=True),
+            "program B's render_class_direct should survive a program-A Tag save",
+        )
+
+    def test_unrelated_tag_save_evicts_nothing(self):
+        """Tag saves for keys unrelated to class rendering should not evict any program."""
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+        )
+        from esp.tagdict.models import Tag
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+        self._warm(cls_a, cls_b)
+
+        Tag.objects.create(key='current_theme_version', value='42')
+        Tag.objects.create(
+            key='current_theme_version',
+            value='43',
+            target=self.program,
+        )
+
+        self.assertIsNotNone(
+            render_class_core.cached_function(cls_a, cache_only=True),
+            "program A's render_class_core should survive an unrelated Tag save",
+        )
+        self.assertIsNotNone(
+            render_class_core.cached_function(cls_b, cache_only=True),
+            "program B's render_class_core should survive an unrelated Tag save",
+        )
+        self.assertIsNotNone(
+            render_class_direct(cls_a, cache_only=True),
+            "program A's render_class_direct should survive an unrelated Tag save",
+        )
+        self.assertIsNotNone(
+            render_class_direct(cls_b, cache_only=True),
+            "program B's render_class_direct should survive an unrelated Tag save",
+        )
+
+    def test_template_transitive_program_tags_invalidate_only_target_program(self):
+        """Program-targeted tags read transitively by class_catalog_core.html
+        (friendly_times_with_date, increment_default_grade_levels) should
+        invalidate only the targeted program."""
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+        )
+        from esp.tagdict.models import Tag
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+
+        for key in ('friendly_times_with_date', 'increment_default_grade_levels'):
+            with self.subTest(key=key):
+                self._warm(cls_a, cls_b)
+                Tag.objects.create(key=key, value='true', target=self.program)
+
+                self.assertIsNone(
+                    render_class_core.cached_function(cls_a, cache_only=True),
+                    f"program A's render_class_core should be invalidated by {key}",
+                )
+                self.assertIsNotNone(
+                    render_class_core.cached_function(cls_b, cache_only=True),
+                    f"program B's render_class_core should survive program A's {key}",
+                )
+                self.assertIsNone(
+                    render_class_direct(cls_a, cache_only=True),
+                    f"program A's render_class_direct should be invalidated by {key}",
+                )
+                self.assertIsNotNone(
+                    render_class_direct(cls_b, cache_only=True),
+                    f"program B's render_class_direct should survive program A's {key}",
+                )
+
+    def test_global_tag_save_still_evicts_all_programs(self):
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+        )
+        from esp.tagdict.models import Tag
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+        self._warm(cls_a, cls_b)
+
+        Tag.objects.create(
+            key='teacherreg_difficulty_choices',
+            value='{}',
+        )
+
+        self.assertIsNone(render_class_core.cached_function(cls_a, cache_only=True))
+        self.assertIsNone(render_class_core.cached_function(cls_b, cache_only=True))
+        self.assertIsNone(render_class_direct(cls_a, cache_only=True))
+        self.assertIsNone(render_class_direct(cls_b, cache_only=True))
+
+    def test_studentclassregmoduleinfo_save_spares_the_other_program(self):
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+            render_class_row,
+        )
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+        self._warm(cls_a, cls_b)
+
+        scrmi = self.program.studentclassregmoduleinfo
+        scrmi.visible_enrollments = not scrmi.visible_enrollments
+        scrmi.save()
+
+        self.assertIsNone(render_class_core.cached_function(cls_a, cache_only=True))
+        self.assertIsNotNone(
+            render_class_core.cached_function(cls_b, cache_only=True),
+            "program B's render_class_core should survive program A's SCRMI save",
+        )
+        self.assertIsNone(render_class_direct(cls_a, cache_only=True))
+        self.assertIsNotNone(
+            render_class_direct(cls_b, cache_only=True),
+            "program B's render_class_direct should survive program A's SCRMI save",
+        )
+        self.assertIsNone(render_class_row.cached_function(cls_a, cache_only=True))
+        self.assertIsNotNone(
+            render_class_row.cached_function(cls_b, cache_only=True),
+            "program B's render_class_row should survive program A's SCRMI save",
+        )
+
+    def test_classregmoduleinfo_save_spares_the_other_program(self):
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+        )
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+        self._warm(cls_a, cls_b)
+
+        crmi = self.program.classregmoduleinfo
+        crmi.allow_coteach = not crmi.allow_coteach
+        crmi.save()
+
+        self.assertIsNone(render_class_core.cached_function(cls_a, cache_only=True))
+        self.assertIsNotNone(
+            render_class_core.cached_function(cls_b, cache_only=True),
+            "program B's render_class_core should survive program A's CRMI save",
+        )
+        self.assertIsNone(render_class_direct(cls_a, cache_only=True))
+        self.assertIsNotNone(
+            render_class_direct(cls_b, cache_only=True),
+            "program B's render_class_direct should survive program A's CRMI save",
+        )
+
+    def test_grade_increment_date_global_tag_evicts_all_programs(self):
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+        )
+        from esp.tagdict.models import Tag
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+        self._warm(cls_a, cls_b)
+
+        Tag.objects.create(key='grade_increment_date', value='2026-07-15')
+
+        self.assertIsNone(render_class_core.cached_function(cls_a, cache_only=True))
+        self.assertIsNone(render_class_core.cached_function(cls_b, cache_only=True))
+        self.assertIsNone(render_class_direct(cls_a, cache_only=True))
+        self.assertIsNone(render_class_direct(cls_b, cache_only=True))
+
+    def test_retargeting_program_tag_invalidates_both_old_and_new_program(self):
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+        )
+        from esp.tagdict.models import Tag
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+        tag = Tag.objects.create(
+            key='collapse_full_classes',
+            value='false',
+            target=self.program,
+        )
+        self._warm(cls_a, cls_b)
+
+        tag.target = self.program_b
+        tag.save()
+
+        self.assertIsNone(
+            render_class_core.cached_function(cls_a, cache_only=True),
+            "previous target program A's render_class_core should be invalidated",
+        )
+        self.assertIsNone(
+            render_class_core.cached_function(cls_b, cache_only=True),
+            "new target program B's render_class_core should be invalidated",
+        )
+        self.assertIsNone(render_class_direct(cls_a, cache_only=True))
+        self.assertIsNone(render_class_direct(cls_b, cache_only=True))
+
+    def test_retargeting_global_tag_to_program_invalidates_globally(self):
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+        )
+        from esp.tagdict.models import Tag
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+        tag = Tag.objects.create(
+            key='collapse_full_classes',
+            value='false',
+        )
+        self._warm(cls_a, cls_b)
+
+        tag.target = self.program_b
+        tag.save()
+
+        self.assertIsNone(
+            render_class_core.cached_function(cls_a, cache_only=True),
+            "program A should be invalidated when a global tag is retargeted to B",
+        )
+        self.assertIsNone(render_class_core.cached_function(cls_b, cache_only=True))
+        self.assertIsNone(render_class_direct(cls_a, cache_only=True))
+        self.assertIsNone(render_class_direct(cls_b, cache_only=True))
+
+    def test_renaming_render_tag_to_unrelated_key_invalidates_old_scope(self):
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+        )
+        from esp.tagdict.models import Tag
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+        tag = Tag.objects.create(
+            key='collapse_full_classes',
+            value='false',
+            target=self.program,
+        )
+        self._warm(cls_a, cls_b)
+
+        tag.key = 'current_theme_version'
+        tag.save()
+
+        self.assertIsNone(
+            render_class_core.cached_function(cls_a, cache_only=True),
+            "program A's render_class_core should be invalidated when its render tag is renamed",
+        )
+        self.assertIsNotNone(
+            render_class_core.cached_function(cls_b, cache_only=True),
+            "program B's render_class_core should survive renaming program A's tag",
+        )
+        self.assertIsNone(render_class_direct(cls_a, cache_only=True))
+        self.assertIsNotNone(render_class_direct(cls_b, cache_only=True))
+
+    def test_renaming_unrelated_tag_to_unrelated_key_evicts_nothing(self):
+        from esp.program.templatetags.class_render import (
+            render_class_core,
+            render_class_direct,
+        )
+        from esp.tagdict.models import Tag
+
+        cls_a = self.a_class_in(self.program)
+        cls_b = self.class_b
+        tag = Tag.objects.create(
+            key='current_theme_version',
+            value='1',
+            target=self.program,
+        )
+        self._warm(cls_a, cls_b)
+
+        tag.key = 'another_unrelated_tag'
+        tag.save()
+
+        self.assertIsNotNone(render_class_core.cached_function(cls_a, cache_only=True))
+        self.assertIsNotNone(render_class_core.cached_function(cls_b, cache_only=True))
+        self.assertIsNotNone(render_class_direct(cls_a, cache_only=True))
+        self.assertIsNotNone(render_class_direct(cls_b, cache_only=True))
