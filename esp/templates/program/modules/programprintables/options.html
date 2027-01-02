@@ -48,6 +48,13 @@
                 </option>
             </select>
         </div>
+        <div>
+            <label for="student_schedule_sort">Sort schedules by:</label>
+            <select id="student_schedule_sort">
+                <option value="name" selected>Student name</option>
+                <option value="first_class">First class start time</option>
+            </select>
+        </div>
         <div class="module_button" id="student_schedules">
             <a href="./studentschedules/pdf/?recipient_type=Student&base_list=enrolled"
                 title="Generate Student Schedules" class="module_link_large">

@@ -1263,12 +1263,17 @@ class ProgramPrintables(ProgramModuleObj):
         students = list(ESPUser.objects.filter(filterObj.get_Q(restrict_to_active=False)).distinct())
 
         students.sort()
+        sort_by = request.GET.get('sort_by', 'name')
         if len(students) > 1 and file_type == 'pdf':
             from django.http import HttpResponseRedirect
             from django.db import close_old_connections
 
+            # Reuse an active PDF only when it has the requested ordering.
+            job_type = 'student schedules'
+            if sort_by == 'first_class':
+                job_type = 'student schedules by first class'
             active_jobs = PrintableJob.objects.filter(
-                program=prog, user=request.user, job_type='student schedules',
+                program=prog, user=request.user, job_type=job_type,
                 status__in=['PENDING', 'PROCESSING']
             )
             if active_jobs.exists():
@@ -1277,9 +1282,9 @@ class ProgramPrintables(ProgramModuleObj):
             job = PrintableJob.objects.create(
                 program=prog,
                 user=request.user,
-                job_type='student schedules'
+                job_type=job_type
             )
-            def run_job(job_id, student_ids, prog_id, file_type):
+            def run_job(job_id, student_ids, prog_id, file_type, sort_by):
                 close_old_connections()
                 try:
                     job = PrintableJob.objects.get(id=job_id)
@@ -1293,7 +1298,7 @@ class ProgramPrintables(ProgramModuleObj):
                     class DummyRequest:
                         pass
                     dummy_req = DummyRequest()
-                    dummy_req.GET = {}
+                    dummy_req.GET = {'sort_by': sort_by}
                     dummy_req.session = {}
                     dummy_req.user = job.user
                     response = ProgramPrintables.get_student_schedules(dummy_req, students, prog, file_type, False)
@@ -1312,7 +1317,7 @@ class ProgramPrintables(ProgramModuleObj):
                     close_old_connections()
 
             student_ids = [s.id for s in students]
-            printable_job_executor.submit(run_job, job.id, student_ids, prog.id, file_type)
+            printable_job_executor.submit(run_job, job.id, student_ids, prog.id, file_type, sort_by)
             return HttpResponseRedirect('/manage/%s/printable_job_status/%s/' % (prog.url, job.id))
 
         return ProgramPrintables.get_student_schedules(request, students, prog, extra)
@@ -1378,6 +1383,16 @@ class ProgramPrintables(ProgramModuleObj):
             # not take advantage of our prefetching of meeting_times.
             classes_by_student[user_id].sort(
                 key=lambda cls: (cls.start_time_prefetchable(), cls.title()))
+
+        if request.GET.get('sort_by') == 'first_class':
+            # The same enrolled, scheduled classes used to render each schedule
+            # determine its first class. Empty schedules come last; ties use names.
+            def first_class_key(student):
+                classes = classes_by_student[student.id]
+                first_start = classes[0].start_time_prefetchable() if classes else None
+                return (first_start is None, first_start, student._get_sort_key(), student.id)
+
+            students = sorted(students, key=first_class_key)
 
         times_compulsory = Event.objects.filter(program=prog, event_type__description='Compulsory').order_by('start')
         for t in times_compulsory:

@@ -1,7 +1,7 @@
 $j(function () {
-    $j("#student_format").on("change", function (){
+    $j("#student_format, #student_schedule_sort").on("change", function (){
         // Get user-selected options
-        var url = "./studentschedules/" + $j("#student_format").val() + "/?recipient_type=Student&base_list=enrolled";
+        var url = "./studentschedules/" + $j("#student_format").val() + "/?recipient_type=Student&base_list=enrolled&sort_by=" + $j("#student_schedule_sort").val();
         
         // Update href
         $j("#student_schedules a").attr('href', url);
