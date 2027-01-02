@@ -333,7 +333,7 @@ Themes
 - In the fruitsalad theme, navigation tabs now show the right colour for the current page, and the default green has been darkened so white navigation text is easier to read
 - Login box fixes
 
-  - In the barebones and fruitsalad themes, the login box's login and logout buttons are easier to see, and the button on the login page now says "Login" instead of "- Login -"
+  - The button on the login page now says "Login" instead of "- Login -"
   - The login box no longer briefly flickers between its logged-in and logged-out versions when a page loads
   - The welcome message no longer says "undefined" for users without a first name
   - The login box now asks for a username and password before submitting, instead of submitting an empty form
@@ -376,7 +376,7 @@ Program Management
   - Program names containing ``<`` or ``>``, and program types or terms that would make the program's name or URL too long
   - End dates on or before the start date (also for deadlines and user permissions on the deadlines page)
 
-- Creating a program from a template program (``/manage/newprogram``) once again copies the template's module order and required settings, class registration settings, student class registration settings and program tags
+- Creating a program from a template program (``/manage/newprogram``) now copies the template's module order and required settings, class registration settings, student class registration settings and program tags
 - The new program form no longer asks about the program lottery module twice
 - Fixed cancelling a single section of a class sometimes cancelling other sections that weren't selected
 - Removing a lunch block on the Lunch Constraints page, or reducing a class's number of sections, now warns when a section can't be removed because students are enrolled in it
@@ -404,7 +404,6 @@ Admin Tools
   - Admins can edit a user's name and email address in place
   - Classes from programs other than the selected one are hidden behind a toggle, and classes a student has starred in two-phase registration are listed
   - Volunteers' program information is based on the programs they volunteered for
-  - Changing a student's grade, and approving or rejecting a grade change request, now requires a POST request
 
 - Added a search box to the tag settings pages; more settings with a fixed set of options are now chosen from a list, long text and JSON settings use larger text boxes, more settings are checked when saved, and the fruitsalad sounds setting is hidden unless the fruitsalad theme is in use
 - Template override improvements: a new "Load default template" button, and the comparison with the original template now highlights only the lines that changed
@@ -466,7 +465,7 @@ Student Registration
 - The Formstack medical form step now tells students when they have already completed the form
 - Fixed rare cases where several students registering at the same moment could overfill a class
 - Fixed an error when students subscribe to the waitlist for a program, and users without a recorded grade no longer see an empty class list
-- On the student profile, the "Use my parents as my emergency contact" button is now shown only when the parent/guardian section is on the page, and it copies only the fields that are shown
+- On the student profile, the "Use my parents as my emergency contact" button no longer clears emergency contact fields when the matching parent fields are hidden (``student_profile_hide_fields``)
 
 Lotteries and Two-Phase Registration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -510,12 +509,14 @@ Teacher Registration
 - Fixed the application review pages for teachers and admins, which crashed in some cases, and students who are both enrolled and accepted are no longer listed twice on the admin page
 - The "Not a Teacher!" page now puts a space between the organization name and "teacher"
 - Fixed the missing bottom border on the application question creation page
-- On the admissions dashboard, teachers can now only see and update approved applications for their own classes, and program administrators can no longer open or update another program's applications there. Saving also now finishes properly, and shows an error if some changes weren't saved
+- On the admissions dashboard, teachers can now only see and update approved applications for their own classes, and program administrators can no longer open or update another program's applications there. Saving also now finishes properly, and shows an error if some changes weren't saved. The dashboard also loads faster
+- On the application review page for a class, an administrator of one program can no longer accept or reject students for another program's classes
 
 Volunteers
 ~~~~~~~~~~
 - The volunteer sign-up page now looks clearly different from teacher registration
 - Signing up for, changing or cancelling volunteer shifts in one program no longer deletes the volunteer's shifts in other programs
+- On the Manage Volunteers page, an administrator of one program can no longer view or change another program's volunteer shifts
 - Deleting a volunteer shift now asks for confirmation first
 - Signing up to volunteer without an account no longer creates an invalid username when the name contains special characters
 - The ``/volunteer/`` link now goes to the volunteer page

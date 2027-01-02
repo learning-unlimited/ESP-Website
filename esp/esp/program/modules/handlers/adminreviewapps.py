@@ -117,7 +117,7 @@ class AdminReviewApps(ProgramModuleObj):
         """ Accept a student into a class. """
 
         try:
-            cls = ClassSubject.objects.get(id = request.GET.get('cls', ''))
+            cls = ClassSubject.objects.get(id = request.GET.get('cls', ''), parent_program = prog)
             student = ESPUser.objects.get(id = request.GET.get('student', ''))
         except (ValueError, TypeError, ClassSubject.DoesNotExist, ESPUser.DoesNotExist):
             raise ESPError('Student or class not found.', log=False)
@@ -135,7 +135,7 @@ class AdminReviewApps(ProgramModuleObj):
         registration). """
 
         try:
-            cls = ClassSubject.objects.get(id = request.GET.get('cls', ''))
+            cls = ClassSubject.objects.get(id = request.GET.get('cls', ''), parent_program = prog)
             student = ESPUser.objects.get(id = request.GET.get('student', ''))
         except (ValueError, TypeError, ClassSubject.DoesNotExist, ESPUser.DoesNotExist):
             raise ESPError('Student or class not found.', log=False)
