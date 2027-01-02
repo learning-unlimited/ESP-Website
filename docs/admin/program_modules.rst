@@ -680,6 +680,8 @@ Most Printables for a Program (ProgramPrintables)
 
 This module provides printable (HTML and PDF) tables for a wide variety of information relating to classes, students, and teachers.  This includes the PDF class catalog, as well as student schedules and room schedules.
 
+Student schedules are sorted by student name by default. If you check students in by class, set "Sort schedules by" to "First class" to sort them by the start time of each student's first class, then by class section, then by name. Students with no scheduled classes come last.
+
 Most of our chapters will combine the output of several "printables" to create an admin binder that serves as a reference book during the program.  Contact your mentors or advisors for advice on what information is useful to include.
 
 If you would like to customize the appearance of your student schedules, you can create a template override for program/modules/programprintables/studentschedule.tex.  Be sure to test this with a small subset of students before trying to generate the PDF for everyone.  Generating the schedules can take several minutes.

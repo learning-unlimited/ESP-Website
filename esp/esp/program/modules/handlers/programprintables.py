@@ -1386,11 +1386,15 @@ class ProgramPrintables(ProgramModuleObj):
 
         if request.GET.get('sort_by') == 'first_class':
             # The same enrolled, scheduled classes used to render each schedule
-            # determine its first class. Empty schedules come last; ties use names.
+            # determine its first class. Students are grouped by section within
+            # each start time, then ordered by name. Empty schedules come last.
             def first_class_key(student):
+                name_key = (student._get_sort_key(), student.id)
                 classes = classes_by_student[student.id]
-                first_start = classes[0].start_time_prefetchable() if classes else None
-                return (first_start is None, first_start, student._get_sort_key(), student.id)
+                if not classes:
+                    return (True, name_key)
+                first = classes[0]
+                return (False, first.start_time_prefetchable(), first.title(), first.id, name_key)
 
             students = sorted(students, key=first_class_key)
 

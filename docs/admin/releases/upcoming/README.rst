@@ -187,6 +187,11 @@ Bulk and Automatic Class Flagging
 
 The class search page has a new "Add Flag to All" button. Its popup lets you add a flag to all of the classes currently matching your search, create an auto-flag rule that adds the flag to any class matching your search whenever it is saved in the future, or both. Classes that already have the flag are skipped, and a message after saving reports how many classes were flagged. If the flag type is set to email teachers and an email can't be sent, a warning lists those classes so you can let their teachers know yourself.
 
+Student Schedule Sorting
+========================
+
+On the printables page, student schedules can now be sorted by first class instead of by student name, for programs that check students in by class. Schedules are sorted by the start time of each student's first class, then by class section, then by student name. Students with no scheduled classes come last. Sorting by student name is still the default.
+
 Bug Fixes
 =========
 

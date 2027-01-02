@@ -1,11 +1,14 @@
 $j(function () {
-    $j("#student_format, #student_schedule_sort").on("change", function (){
+    function updateStudentSchedulesLink() {
         // Get user-selected options
         var url = "./studentschedules/" + $j("#student_format").val() + "/?recipient_type=Student&base_list=enrolled&sort_by=" + $j("#student_schedule_sort").val();
         
         // Update href
         $j("#student_schedules a").attr('href', url);
-    });
+    }
+    $j("#student_format, #student_schedule_sort").on("change", updateStudentSchedulesLink);
+    // Browsers can restore the selects on back navigation without a change event
+    $j(window).on("pageshow", updateStudentSchedulesLink);
     
     $j("#schedule_user_type").on("change", function (){
         // Get user-selected options

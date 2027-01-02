@@ -162,7 +162,7 @@ class ProgramPrintablesModuleTest(ProgramFrameworkTest):
                     order = render.call_args.args[context_index]['students']
                     self.assertEqual(order, [students[2], students[0], students[1]])
 
-        # Equal start times are ordered by name, and empty schedules remain last.
+        # Students in the same section are ordered by name, and empty schedules remain last.
         early.preregister_student(students[0], prereg_verb='Enrolled', fast_force_create=True)
         with patch(handler + '.render_to_response', return_value=HttpResponse()) as render:
             ProgramPrintables.get_student_schedules(req, list(reversed(students)), self.program, 'html')
@@ -173,11 +173,43 @@ class ProgramPrintablesModuleTest(ProgramFrameworkTest):
             ProgramPrintables.get_student_schedules(req, students, self.program, 'html')
             self.assertEqual(render.call_args.args[2]['students'], students)
 
+    def test_student_schedule_sort_groups_by_section(self):
+        students = sorted(self.students)
+        StudentRegistration.objects.filter(
+            user__in=students, section__parent_class__parent_program=self.program
+        ).delete()
+        first, second = [cls.get_sections()[0] for cls in self.program.classes().order_by('id')[:2]]
+        slot = self.program.getTimeSlots().order_by('start')[0]
+        # Titles are in the opposite order to IDs, to check that titles take priority.
+        for section, title in ((first, 'B class'), (second, 'A class')):
+            section.parent_class.title = title
+            section.parent_class.save()
+            section.meeting_times.set([slot])
+            section.status = ClassStatus.ACCEPTED
+            section.save()
+        for student, section in zip(students, (first, second, first)):
+            section.preregister_student(student, prereg_verb='Enrolled', fast_force_create=True)
+
+        req = self.factory.get('/', {'sort_by': 'first_class'})
+        req.user = self.admins[0]
+        req.session = {}
+        with patch('esp.program.modules.handlers.programprintables.render_to_response',
+                   return_value=HttpResponse()) as render:
+            ProgramPrintables.get_student_schedules(req, students, self.program, 'html')
+        self.assertEqual(render.call_args.args[2]['students'], [students[1], students[0], students[2]])
+
     def test_student_schedule_pdf_job_keeps_sort_option(self):
-        with patch('esp.program.modules.handlers.programprintables.printable_job_executor.submit') as submit:
+        handler = 'esp.program.modules.handlers.programprintables.'
+        # The job must not close the test transaction's connection.
+        with patch('django.db.close_old_connections'), patch(handler + 'printable_job_executor.submit') as submit:
             self.get_response('studentschedules?sort_by=first_class', 'students', 'enrolled', allow_redirect=True)
         submit.assert_called_once()
-        self.assertEqual(submit.call_args.args[-1], 'first_class')
+        # Run the submitted job to check that the option reaches the schedule generator.
+        run_job, *args = submit.call_args.args
+        with patch(handler + 'ProgramPrintables.get_student_schedules', return_value=HttpResponse()) as generate:
+            run_job(*args)
+        generate.assert_called_once()
+        self.assertEqual(generate.call_args.args[0].GET.get('sort_by'), 'first_class')
 
     def test_active_schedule_jobs_are_separate_by_sort_order(self):
         with patch('esp.program.modules.handlers.programprintables.printable_job_executor.submit') as submit:
