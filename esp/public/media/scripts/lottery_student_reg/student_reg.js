@@ -298,9 +298,27 @@ function submit_preferences(){
 	     type: 'POST',
              url: submit_url,
 	     error: function(a, b, c) {
+                $j("#submit_button").text("Save my preferences!");
+                $j("#submit_button").removeAttr("disabled");
                 alert("There has been an error on the website. Please contact " + support + " to report this problem.");
              },
 	     success: function(a, b, c){
+                if (typeof a === 'string') {
+                    try {
+                        a = JSON.parse(a);
+                    } catch (e) {
+                        a = null;
+                    }
+                }
+                if (Array.isArray(a) && a.length > 0) {
+                    var messages = a.map(function(err) {
+                        return (err && err.text) ? err.text : String(err);
+                    });
+                    $j("#submit_button").text("Save my preferences!");
+                    $j("#submit_button").removeAttr("disabled");
+                    alert("Could not save preferences:\n" + messages.join("\n"));
+                    return;
+                }
 		alert("Your preferences have been successfully saved.");
 		window.location = "studentreg";
 	     },

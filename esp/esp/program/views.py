@@ -269,7 +269,7 @@ def lsr_submit(request, program=None):
     except (ValueError, TypeError):
         return HttpResponse(json.dumps([{"text": "Invalid JSON data"}]), status=400, content_type='application/json')
 
-    if priority_limit > 1:
+    if program.useHSSPLottery():
         return lsr_submit_HSSP(request, program, priority_limit, data) # temporary function. will merge the two later -jmoldow 05/31
 
     classes_interest = set()

@@ -107,10 +107,8 @@ class LotteryStudentRegModule(ProgramModuleObj):
 
         context = {'prog': prog, 'support': settings.DEFAULT_EMAIL_ADDRESSES['support'], 'open_class_registration': {False: 0, True: 1}[crmi.open_class_registration], 'open_class_category': open_class_category}
 
-        ProgInfo = prog.studentclassregmoduleinfo
-
         #HSSP-style lottery
-        if ProgInfo.use_priority == True and ProgInfo.priority_limit > 1:
+        if prog.useHSSPLottery():
             return render_to_response('program/modules/lotterystudentregmodule/student_reg_hssp.html', request, context)
         #Splark/Splash style lottery
         return render_to_response('program/modules/lotterystudentregmodule/student_reg_splash.html', request, context)
