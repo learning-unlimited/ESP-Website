@@ -55,7 +55,7 @@ from django.conf import settings
 import collections
 import json
 import phonenumbers
-from esp.utils.ids import get_by_id_or_404, parse_id
+from esp.utils.ids import filter_by_id, get_by_id_or_404, parse_id
 
 class TeacherCheckinModule(ProgramModuleObj):
     doc = """Check in teachers for a program."""
@@ -200,7 +200,10 @@ class TeacherCheckinModule(ProgramModuleObj):
         """
         if GroupTextModule.is_configured():
             if 'username' in request.POST and 'section' in request.POST:
-                sec = ClassSection.objects.get(id=request.POST['section'])
+                sec = filter_by_id(ClassSection.objects, request.POST['section'],
+                                   parent_class__parent_program=prog).first()
+                if sec is None:
+                    return {'message': "Section not found"}
                 teacher = PersistentQueryFilter.create_from_Q(ESPUser, Q(username=request.POST['username']))
                 template = get_template(self.baseDir() + 'teachertext.txt')
                 context = {'prog': prog, 'one': one, 'two': two, 'sec': sec, 'teacher': teacher}
