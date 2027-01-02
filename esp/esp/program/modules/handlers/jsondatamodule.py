@@ -39,7 +39,7 @@ from datetime import datetime
 import operator
 
 from django.utils.decorators import method_decorator
-from django.views.decorators.cache import cache_control
+from django.views.decorators.cache import cache_control, never_cache
 from django.db.models import Count, Sum
 from django.db.models.query import Q
 from django.http import Http404
@@ -766,9 +766,28 @@ class JSONDataModule(ProgramModuleObj, CoreModule):
 
         return {return_key: [return_dict]}
 
+    @aux_call
+    @method_decorator(never_cache)
+    @json_response()
+    @needs_admin
+    def dashboard_flags(self, request, tl, one, two, module, extra, prog):
+        # Keep private flag information out of the public class_subjects API.
+        # Query once for the entire dashboard, not once per class.
+        flags_by_subject = defaultdict(list)
+        flags = ClassFlag.objects.filter(
+            subject__in=prog.classes(), flag_type__show_in_dashboard=True,
+            resolved=False,
+        ).select_related('flag_type').order_by('flag_type__seq', 'id')
+        for flag in flags:
+            flags_by_subject[flag.subject_id].append(flag.flag_type.name)
+        return {'dashboard_flags': [
+            {'id': subject_id, 'flags': list(dict.fromkeys(names))}
+            for subject_id, names in flags_by_subject.items()
+        ]}
+
     # This is separate from class_info because students shouldn't see it
     @aux_call
-    @method_decorator(cache_control(public=True, max_age=30))
+    @method_decorator(never_cache)
     @json_response()
     @needs_admin
     def class_admin_info(self, request, tl, one, two, module, extra, prog):
@@ -782,9 +801,9 @@ class JSONDataModule(ProgramModuleObj, CoreModule):
             if section_id is None   :
                 raise Http404
             if return_key == 'sections':
-                section = get_by_id_or_404(ClassSection, section_id)
+                section = get_by_id_or_404(ClassSection.objects.filter(parent_class__parent_program=prog), section_id)
             else:
-                matching_classes = ClassSubject.objects.filter(sections=section_id)
+                matching_classes = ClassSubject.objects.filter(parent_program=prog, sections=section_id)
         elif 'class_id' in request.GET:
             if return_key is None: return_key = 'classes'
             if return_key == 'sections':
@@ -792,7 +811,7 @@ class JSONDataModule(ProgramModuleObj, CoreModule):
             class_id = parse_id(request.GET['class_id'])
             if class_id is None:
                 raise Http404
-            matching_classes = ClassSubject.objects.filter(id=class_id)
+            matching_classes = ClassSubject.objects.filter(parent_program=prog, id=class_id)
         else:
             raise ESPError('Need a section or subject ID to fetch catalog info', log=False)
 
@@ -827,6 +846,22 @@ class JSONDataModule(ProgramModuleObj, CoreModule):
                 'room': ' and '.join(sec.prettyrooms()),
             })
 
+        flag_details = []
+        for flag in cls.flags.select_related(
+            'flag_type', 'created_by', 'modified_by', 'resolved_by'
+        ).order_by('flag_type__seq', 'id'):
+            flag_details.append({
+                'name': flag.flag_type.name,
+                'comment': flag.comment,
+                'resolved': flag.resolved,
+                'created_by': flag.created_by.name() if flag.created_by else '',
+                'created_time': flag.created_time.isoformat(),
+                'modified_by': flag.modified_by.name() if flag.modified_by else '',
+                'modified_time': flag.modified_time.isoformat(),
+                'resolved_by': flag.resolved_by.name() if flag.resolved_by else '',
+                'resolved_time': flag.resolved_time.isoformat() if flag.resolved_time else '',
+            })
+
         return_dict = {
             'id': cls.id if return_key == 'classes' else section_id,
             'status': cls.status,
@@ -851,7 +886,8 @@ class JSONDataModule(ProgramModuleObj, CoreModule):
             'comments': cls.message_for_directors,
             'special_requests': cls.requested_special_resources,
             'purchases': cls.purchase_requests,
-            'flags': ', '.join(cls.flags.filter(resolved=False).values_list('flag_type__name', flat=True)),
+            'flags': ', '.join(flag['name'] for flag in flag_details if not flag['resolved']),
+            'flag_details': flag_details,
         }
 
         return {return_key: [return_dict]}
