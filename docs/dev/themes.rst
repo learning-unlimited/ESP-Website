@@ -225,7 +225,7 @@ has a field called 'sponsors' your template could say: "Thanks to our sponsors,
 
 Put ``{% include "elements/banners.html" %}`` directly above
 ``{% block content %}`` so your theme shows the standard status banners
-(testing mode, required page, permission info, admin tag notices and Django
+(testing mode, required page, permission info, the admin settings banner and Django
 messages).  Edit those banners in esp/templates/elements/banners.html rather
 than in individual themes.
 

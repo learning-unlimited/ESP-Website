@@ -7,6 +7,11 @@
     <link rel="stylesheet" href="/media/styles/forms.css" type="text/css" />
     <link rel="stylesheet" href="/media/styles/admin.css" type="text/css" />
     <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/spectrum-colorpicker2/dist/spectrum.min.css">
+    <style>
+        .setting-row:target > td {
+            background-color: var(--bs-warning-bg-subtle);
+        }
+    </style>
 {% endblock %}
 
 {% block xtrajs %}
@@ -61,7 +66,7 @@ Welcome to the program settings page for {{ program.niceName }}. This page lists
       <table class="contact fullwidth">
       {% for field in fieldset %}
   
-       <tr>
+       <tr id="setting-{{ section }}-{{ field.name }}" class="setting-row">
         {% if field.is_hidden %}
          <td> {{ field }} </td>
          {% else %}

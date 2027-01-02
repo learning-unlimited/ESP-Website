@@ -74,3 +74,4 @@ class ThreadLocals(MiddlewareMixin):
         _threading_local.request = request
         request._active_program_tag_keys = set()
         request._active_global_tag_keys = set()
+        request._active_registration_settings = set()
