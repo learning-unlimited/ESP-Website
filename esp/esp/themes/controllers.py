@@ -958,7 +958,11 @@ class ThemeController(object):
         current_palette = json.loads(Tag.getTag('current_theme_palette', default='[]'))
         current_bootswatch = Tag.getTag('bootswatch_theme', default='') if self.has_scss(theme_name) else ''
 
-        backup_info = self.clear_theme(keep_files=keep_files)
+        backup_info = self.clear_theme(
+            theme_name=theme_name,
+            keep_files=keep_files,
+            preserve_extra_images=True,
+        )
         self.load_theme(theme_name, backup_info=backup_info)
         self.update_template_settings()
 
@@ -985,25 +989,74 @@ class ThemeController(object):
         if palette:
             self.set_palette(palette)
 
-    def backup_files(self, dir, keep_files=None):
+    @staticmethod
+    def _file_sha256(path):
+        with open(path, 'rb') as f:
+            return hashlib.sha256(f.read()).hexdigest()
+
+    def _is_custom_theme_media(self, media_dir, filename):
+        """Return True if images/theme/<filename> exists and differs from the
+        bundled default (and, for logo.png, is not the placeholder image)."""
+        full_path = os.path.join(media_dir, 'images', 'theme', filename)
+        if not os.path.isfile(full_path):
+            return False
+        if filename == 'logo.png':
+            with open(full_path, 'rb') as f:
+                if hashlib.md5(f.read()).hexdigest() == PLACEHOLDER_LOGO_MD5:
+                    return False
+        default_path = os.path.join(media_dir, 'default_images', 'theme', filename)
+        if os.path.isfile(default_path) and self._file_sha256(full_path) == self._file_sha256(default_path):
+            return False
+        return True
+
+    def backup_files(self, dir, keep_files=None, theme_name=None, preserve_extra_images=False):
         """ Copy the files specified in keep_files (relative to directory dir)
-            to temporary locations and return a tuple of
+            to temporary locations and return a list of
             (filename, temporary_location) pairs.   """
 
         backup_info = []
 
         if keep_files is None:
+            if theme_name is None:
+                theme_name = self.get_current_theme()
             #   The default behavior, with keep_files = None, is to back up all
-            #   files that differ between the working copy and the current theme.
-            modifications = self.check_local_modifications(self.get_current_theme())
+            #   files that differ between the working copy and the current theme,
+            #   plus any customized site-wide logo/header regardless of whether
+            #   the theme package ships them.
+            modifications = self.check_local_modifications(theme_name) if theme_name in _ALL_THEMES else []
             keep_files = [item['filename'] for item in modifications]
+            keep_set = set(keep_files)
+
+            for media_name in ('logo.png', 'header.png'):
+                rel_path = os.path.join('images', 'theme', media_name)
+                if rel_path not in keep_set and self._is_custom_theme_media(dir, media_name):
+                    keep_files.append(rel_path)
+                    keep_set.add(rel_path)
+
+            if preserve_extra_images:
+                img_dest_dir = os.path.join(dir, 'images', 'theme')
+                img_src_dir = (
+                    os.path.join(self.base_dir(theme_name), 'images')
+                    if theme_name in _ALL_THEMES else None
+                )
+                if os.path.isdir(img_dest_dir):
+                    for dirpath, _dirnames, filenames in os.walk(img_dest_dir):
+                        for fname in filenames:
+                            rel_under_images = os.path.relpath(os.path.join(dirpath, fname), img_dest_dir)
+                            if img_src_dir and os.path.exists(os.path.join(img_src_dir, rel_under_images)):
+                                continue
+                            if rel_under_images in ('logo.png', 'header.png'):
+                                continue
+                            rel_path = os.path.join('images', 'theme', rel_under_images)
+                            if rel_path not in keep_set:
+                                keep_files.append(rel_path)
+                                keep_set.add(rel_path)
 
         for filename in keep_files:
             full_filename = os.path.join(dir, filename)
             (file_desc, file_path) = tempfile.mkstemp()
-            file_obj = os.fdopen(file_desc, 'wb')
-            file_obj.write(open(full_filename, 'rb').read())
-            file_obj.close()
+            with os.fdopen(file_desc, 'wb') as file_obj, open(full_filename, 'rb') as src_obj:
+                file_obj.write(src_obj.read())
             backup_info.append((filename, file_path))
         return backup_info
 
@@ -1012,10 +1065,12 @@ class ThemeController(object):
             backup_files() function above.  """
 
         for (filename, file_path) in backup_info:
-            shutil.copy(file_path, os.path.join(dir, filename))
+            dest = os.path.join(dir, filename)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            shutil.copy(file_path, dest)
             os.remove(file_path)
 
-    def clear_theme(self, theme_name=None, keep_files=None):
+    def clear_theme(self, theme_name=None, keep_files=None, preserve_extra_images=False):
 
         if theme_name is None:
             theme_name = self.get_current_theme()
@@ -1024,7 +1079,12 @@ class ThemeController(object):
         #   and return a record of those locations (backup_info).
         #   This is much easier than writing new functions for removing and
         #   copying directory trees.
-        backup_info = self.backup_files(settings.MEDIA_ROOT, keep_files)
+        backup_info = self.backup_files(
+            settings.MEDIA_ROOT,
+            keep_files,
+            theme_name=theme_name,
+            preserve_extra_images=preserve_extra_images,
+        )
         images_theme_dir = os.path.join(settings.MEDIA_ROOT, 'images', 'theme')
         scripts_theme_dir = os.path.join(settings.MEDIA_ROOT, 'scripts', 'theme')
         if os.path.exists(images_theme_dir):
