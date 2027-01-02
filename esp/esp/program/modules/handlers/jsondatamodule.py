@@ -43,6 +43,7 @@ from django.views.decorators.cache import cache_control, never_cache
 from django.db.models import Count, Sum
 from django.db.models.query import Q
 from django.http import Http404
+from django.utils.formats import date_format
 
 from argcache import cache_function
 
@@ -773,16 +774,20 @@ class JSONDataModule(ProgramModuleObj, CoreModule):
     def dashboard_flags(self, request, tl, one, two, module, extra, prog):
         # Keep private flag information out of the public class_subjects API.
         # Query once for the entire dashboard, not once per class.
-        flags_by_subject = defaultdict(list)
+        flags_by_subject = defaultdict(dict)
         flags = ClassFlag.objects.filter(
             subject__in=prog.classes(), flag_type__show_in_dashboard=True,
             resolved=False,
         ).select_related('flag_type').order_by('flag_type__seq', 'id')
         for flag in flags:
-            flags_by_subject[flag.subject_id].append(flag.flag_type.name)
+            # Key by flag type so that repeated flags show only one badge
+            flags_by_subject[flag.subject_id][flag.flag_type_id] = {
+                'name': flag.flag_type.name,
+                'color': flag.flag_type.color,
+            }
         return {'dashboard_flags': [
-            {'id': subject_id, 'flags': list(dict.fromkeys(names))}
-            for subject_id, names in flags_by_subject.items()
+            {'id': subject_id, 'flags': list(flag_types.values())}
+            for subject_id, flag_types in flags_by_subject.items()
         ]}
 
     # This is separate from class_info because students shouldn't see it
@@ -846,20 +851,22 @@ class JSONDataModule(ProgramModuleObj, CoreModule):
                 'room': ' and '.join(sec.prettyrooms()),
             })
 
+        def flag_event(user, time):
+            return '%s on %s' % (user.name() if user else 'Deleted User',
+                                 date_format(time, 'DATETIME_FORMAT'))
+
         flag_details = []
         for flag in cls.flags.select_related(
             'flag_type', 'created_by', 'modified_by', 'resolved_by'
-        ).order_by('flag_type__seq', 'id'):
+        ).order_by('resolved', 'flag_type__seq', 'id'):
             flag_details.append({
                 'name': flag.flag_type.name,
+                'color': flag.flag_type.color,
                 'comment': flag.comment,
                 'resolved': flag.resolved,
-                'created_by': flag.created_by.name() if flag.created_by else '',
-                'created_time': flag.created_time.isoformat(),
-                'modified_by': flag.modified_by.name() if flag.modified_by else '',
-                'modified_time': flag.modified_time.isoformat(),
-                'resolved_by': flag.resolved_by.name() if flag.resolved_by else '',
-                'resolved_time': flag.resolved_time.isoformat() if flag.resolved_time else '',
+                'created': flag_event(flag.created_by, flag.created_time),
+                'modified': flag_event(flag.modified_by, flag.modified_time),
+                'resolved_info': flag_event(flag.resolved_by, flag.resolved_time) if flag.resolved_time else '',
             })
 
         return_dict = {

@@ -42,7 +42,7 @@ from datetime import datetime
 from esp.cal.models import Event, EventType
 from esp.program.tests import ProgramFrameworkTest
 from esp.program.modules.base import ProgramModule, ProgramModuleObj
-from esp.program.models import ClassSubject, ClassFlag, ClassFlagType
+from esp.program.models import ClassSubject, ClassFlag, ClassFlagType, Program
 from esp.resources.models import ResourceType
 
 class JSONDataModuleTest(ProgramFrameworkTest):
@@ -341,12 +341,15 @@ class JSONDataModuleTest(ProgramFrameworkTest):
     def test_dashboard_flags_are_private_and_up_to_date(self):
         cls = self.program.classes().first()
         other = self.program.classes().exclude(id=cls.id).first()
-        shown = ClassFlagType.objects.create(name='Dashboard flag', show_in_dashboard=True)
+        shown = ClassFlagType.objects.create(name='Dashboard flag', show_in_dashboard=True, color='orange')
         hidden = ClassFlagType.objects.create(name='Private flag', show_in_dashboard=False)
         admin = self.admins[0]
         self.program.flag_types.add(shown, hidden)
         flag = ClassFlag.objects.create(subject=cls, flag_type=shown, comment='Check room',
                                         created_by=admin, modified_by=admin)
+        # A second flag of the same type should not add a second badge
+        ClassFlag.objects.create(subject=cls, flag_type=shown, comment='Check room',
+                                 created_by=admin, modified_by=admin)
         ClassFlag.objects.create(subject=cls, flag_type=hidden, comment='Private detail',
                                  created_by=admin, modified_by=admin)
         ClassFlag.objects.create(subject=other, flag_type=shown, resolved=True,
@@ -357,7 +360,8 @@ class JSONDataModuleTest(ProgramFrameworkTest):
 
         response = self.client.get(list_url)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['dashboard_flags'], [{'id': cls.id, 'flags': [shown.name]}])
+        self.assertEqual(response.json()['dashboard_flags'], [
+            {'id': cls.id, 'flags': [{'name': shown.name, 'color': 'orange'}]}])
         details = self.client.get(detail_url).json()['classes'][0]['flag_details']
         self.assertEqual({f['name']: f['comment'] for f in details},
                          {shown.name: 'Check room', hidden.name: 'Private detail'})
@@ -378,11 +382,44 @@ class JSONDataModuleTest(ProgramFrameworkTest):
             {'action': 'resolve'},
         )
         self.assertEqual(response.status_code, 200)
+        ClassFlag.objects.filter(subject=cls, flag_type=shown).exclude(id=flag.id).delete()
         flag.refresh_from_db()
         self.assertEqual(flag.resolved_by, admin)
         self.assertEqual(self.client.get(list_url).json()['dashboard_flags'], [])
         details = self.client.get(detail_url).json()['classes'][0]['flag_details']
-        self.assertTrue(next(f for f in details if f['name'] == shown.name)['resolved'])
+        # Resolved flags are listed last
+        self.assertEqual([(f['name'], f['resolved']) for f in details],
+                         [(hidden.name, False), (shown.name, True)])
+        self.assertEqual(details[0]['resolved_info'], '')
+        self.assertIn(admin.name(), details[1]['resolved_info'])
+
+    def test_flag_details_with_deleted_user(self):
+        cls = self.program.classes().first()
+        flag_type = ClassFlagType.objects.create(name='Orphaned flag')
+        flag = ClassFlag.objects.create(subject=cls, flag_type=flag_type)
+        ClassFlag.objects.filter(id=flag.id).update(
+            created_by=None, created_time=datetime(2027, 1, 2, 15, 4))
+        url = '/json/%s/class_admin_info?class_id=%d' % (self.program.getUrlBase(), cls.id)
+        detail = self.client.get(url).json()['classes'][0]['flag_details'][0]
+        self.assertEqual(detail['created'], 'Deleted User on Jan. 2, 2027, 3:04 p.m.')
+
+    def test_flags_of_another_program_are_hidden(self):
+        other_prog = Program.objects.create(
+            url='TestProgram/OtherJSONData', name='TestProgram Other JSONData',
+            grade_min=7, grade_max=12, director_email='info@test.learningu.org',
+            program_size_max=3000)
+        other_cls = ClassSubject.objects.create(
+            title='Other Program Class', category=self.program.class_categories.first(),
+            grade_min=7, grade_max=12, parent_program=other_prog, class_size_max=30)
+        section = other_cls.add_section(duration=50 / 60.0)
+        flag_type = ClassFlagType.objects.create(name='Other flag', show_in_dashboard=True)
+        ClassFlag.objects.create(subject=other_cls, flag_type=flag_type)
+        base = '/json/%s/' % self.program.getUrlBase()
+        self.assertEqual(self.client.get(base + 'dashboard_flags').json()['dashboard_flags'], [])
+        for query in ('class_id=%d' % other_cls.id, 'section_id=%d' % section.id,
+                      'section_id=%d&return_key=classes' % section.id):
+            response = self.client.get(base + 'class_admin_info?' + query)
+            self.assertEqual(response.status_code, 404, query)
 
     def testClassInfoExcludesRoomAndLocation(self):
         """class_info endpoint must NOT expose per-section room or top-level location."""

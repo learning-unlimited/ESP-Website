@@ -572,6 +572,10 @@ program in /admin/program/program/ and scrolling to the bottom of the page.
 (There is also a place to add them at program creation.) Now you can add and
 view class flags from the edit class or manage class pages.
 
+Unresolved flags whose type has "show in dashboard" checked also appear as
+badges next to class titles on the admin dashboard. The "Status" button there
+lists all of a class's flags, including resolved ones, with their details.
+
 Class Search (ClassSearchModule)
 --------------------------------
 

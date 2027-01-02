@@ -266,6 +266,7 @@ Bug Fixes
 - On the application review page for a class, program administrators can no longer accept students into, or reject students from, another program's classes by changing the class ID in the Accept or Reject link.
 - On the teacher's application review roster for a class, a student with more than one registration for the class (for example Applied and Enrolled) is now listed once, and "next" after reviewing them no longer opens the same student again.
 - On the deadlines page, program administrators can no longer open, close, delete or change the dates of another program's deadlines and permissions, or of site-wide permissions, by changing the permission ID in a link or form.
+- The admin dashboard now shows a badge next to each class title for every unresolved flag whose type has "show in dashboard" checked. The "Status" button lists all of the class's flags, including resolved ones, with their comments and who created, modified and resolved them.
 
 Developer Notes
 ===============

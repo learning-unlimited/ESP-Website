@@ -43,6 +43,14 @@ function make_attrib_para(field, content) {
         .append($j("<div/>").text(content));
 }
 
+function createFlagBadge(flag) {
+    var badge = $j("<span/>").addClass("badge").text(flag.name);
+    // Flag types without a color get a neutral badge
+    return flag.color
+        ? badge.addClass("text-dark border").css("background-color", flag.color)
+        : badge.addClass("text-bg-secondary");
+}
+
 function getShortTitle(clsObj) {
     var shortTitle = clsObj.title;
     if (shortTitle.length > 60) {
@@ -185,14 +193,14 @@ function fill_status_row(clsid, classes_data) {
       status_wrapper.append(comments_div);
   }
   if (class_info.flag_details && class_info.flag_details.length) {
-      var flags_div = $j("<div/>").addClass("mt-3").append($j("<strong/>").text("Class flags"));
+      var flags_div = $j("<div/>").addClass("mt-3 px-2").append($j("<strong/>").addClass("w-100").text("Class flags"));
       class_info.flag_details.forEach(function(flag) {
-          var detail = $j("<div/>").addClass("border rounded p-2 mt-2");
-          detail.append($j("<strong/>").text(flag.name + (flag.resolved ? " (Resolved)" : " (Open)")));
+          var detail = $j("<div/>").addClass("border rounded p-2");
+          detail.append(createFlagBadge(flag), flag.resolved ? " (Resolved)" : " (Open)");
           if (flag.comment) detail.append($j("<div/>").css("white-space", "pre-wrap").text(flag.comment));
-          detail.append(make_attrib_para("Created", [flag.created_by, flag.created_time].filter(Boolean).join(" — ")));
-          detail.append(make_attrib_para("Last modified", [flag.modified_by, flag.modified_time].filter(Boolean).join(" — ")));
-          if (flag.resolved) detail.append(make_attrib_para("Resolved", [flag.resolved_by, flag.resolved_time].filter(Boolean).join(" — ")));
+          detail.append(make_attrib_para("Created", flag.created));
+          detail.append(make_attrib_para("Last modified", flag.modified));
+          if (flag.resolved_info) detail.append(make_attrib_para("Resolved", flag.resolved_info));
           flags_div.append(detail);
       });
       status_wrapper.append(flags_div);
@@ -266,7 +274,7 @@ function update_class(clsid, statusId) {
       classes_global[clsid].status = statusId;
 
       // Set the appropriate styling and tag text
-      var el = $j("#" + clsid).find("td.classname > span");
+      var el = $j("#" + clsid).find("td.classname > span:not(.badge)");
       el.removeClass("unapproved").removeClass("approved").removeClass("dashboard_blue").removeClass("dashboard_red").removeClass("dashboard_gray");
 
       for(var i = 0; i < status_details['classes'].length; ++i)
@@ -323,8 +331,8 @@ function createClassTitleTd(clsObj) {
         $j('<span/>', {'class': title_css_class})
             .text(clsObj.title)
     ).attr("data-st-key", clsObj.title);
-    (clsObj.dashboard_flags || []).forEach(function(name) {
-        td.append(' ', $j('<span/>').addClass('badge bg-secondary').text(name));
+    (clsObj.dashboard_flags || []).forEach(function(flag) {
+        td.append(' ', createFlagBadge(flag));
     });
     return td;
 }
