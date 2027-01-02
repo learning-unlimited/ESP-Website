@@ -61,7 +61,7 @@ class Survey(models.Model):
                                 blank=True, null=True,
                                 help_text="Blank if not associated to a program", on_delete=models.CASCADE)
 
-    survey_choices = [("learn", "learn"), ("teach", "teach")]
+    survey_choices = [("learn", "learn"), ("teach", "teach"), ("generic", "generic")]
     category = models.CharField(max_length = 10, choices = survey_choices)
 
     def __str__(self):
@@ -115,6 +115,8 @@ class SurveyResponse(models.Model):
             new_answer.survey_response = self
 
             if len(str_list) > 2:
+                if self.survey.category == 'generic':
+                    raise ESPError(f'Section answers are not allowed for generic surveys: {key}')
                 try:
                     qid = int(str_list[1])
                     cid = int(str_list[2])
@@ -122,8 +124,8 @@ class SurveyResponse(models.Model):
                         cid = attendances[cid]
                     if not cid:
                         continue
-                    question = Question.objects.get(id=qid)
-                    sec = ClassSection.objects.get(id=cid)
+                    question = self.survey.questions.get(id=qid)
+                    sec = ClassSection.objects.get(id=cid, parent_class__parent_program=self.survey.program)
                 except ClassSection.DoesNotExist:
                     raise ESPError(f'Error finding class from {key}')
                 except Question.DoesNotExist:
@@ -136,7 +138,7 @@ class SurveyResponse(models.Model):
             elif len(str_list) == 2:
                 try:
                     qid = int(str_list[1])
-                    question = Question.objects.get(id=qid)
+                    question = self.survey.questions.get(id=qid)
                 except Question.DoesNotExist:
                     raise ESPError(f'Error finding question from {key}')
                 except ValueError:
@@ -155,6 +157,20 @@ class SurveyResponse(models.Model):
 
     def __str__(self):
         return f"Survey for {self.survey.program} filled out at {self.time_filled}"
+
+class SurveyCompletion(models.Model):
+    """ Tracks that a user has completed a specific generic survey. """
+    user = models.ForeignKey('users.ESPUser', on_delete=models.CASCADE, related_name='survey_completions')
+    survey = models.ForeignKey(Survey, on_delete=models.CASCADE, related_name='completions')
+    time = models.DateTimeField(default=datetime.datetime.now)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=('user', 'survey'), name='unique_user_survey_completion'),
+        ]
+
+    def __str__(self):
+        return f"{self.user} completed {self.survey}"
 
 class QuestionType(models.Model):
     """ A type of question.
