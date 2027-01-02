@@ -71,6 +71,17 @@ class ExtractThemeTest(TestCase):
         """URL matching a link in another category returns correct tabcolor."""
         self.assertEqual(self._call('/teach/teacher_reg/'), 'tabcolor1')
 
+    def test_link_in_several_categories_uses_the_shown_category(self):
+        """Only the links of the category whose tabs are shown are numbered."""
+        nav = {'nav_structure': [
+            {'header_link': '/learn/', 'links': [{'link': '/learn/index.html'}, {'link': '/faq.html'}]},
+            {'header_link': '/teach/', 'links': [{'link': '/faq.html'}, {'link': '/aid.html'}]},
+        ]}
+        with patch('esp.web.templatetags.main.ThemeController') as mock_tc:
+            mock_tc.return_value.get_template_settings.return_value = nav
+            self.assertEqual(extract_theme('/faq.html'), 'tabcolor2')
+            self.assertEqual(extract_theme('/aid.html'), 'tabcolor0')
+
     def test_unmatched_url_returns_tabcolor0(self):
         """URL with no matching navigation entry falls back to tabcolor0."""
         self.assertEqual(self._call('/nomatch/'), 'tabcolor0')

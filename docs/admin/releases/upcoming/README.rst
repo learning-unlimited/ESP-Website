@@ -191,6 +191,7 @@ The optional "Bubbles" front page is now drawn with your site's own logo, name a
 
 - If your site has template overrides for the fruitsalad theme's ``main.html`` or ``bubblesfront.html``, compare them with the new versions after upgrading, because the old ones won't work with the new styles.
 - The button that opens an admin's navbar editing links no longer shows for other users.
+- When a page is linked from more than one section of the nav structure, its tab in the section being shown is now the one highlighted. Previously a different tab could be.
 
 Bulk and Automatic Class Flagging
 =================================

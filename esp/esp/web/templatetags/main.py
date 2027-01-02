@@ -97,7 +97,9 @@ def extract_theme(url):
     settings = tc.get_template_settings()
     max_chars_matched = 0
     nav_structure = settings.get('nav_structure') or []
-    for category in nav_structure:
+    #   Another category's tab numbers would point at the wrong tabs
+    shown_category = get_nav_category(url)
+    for category in [shown_category] if shown_category else nav_structure:
         if 'header_link' not in category:
             continue
         num_chars_matched = count_matching_chars(url, category['header_link'])
