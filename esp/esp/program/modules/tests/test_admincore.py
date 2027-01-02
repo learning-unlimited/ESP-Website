@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -156,6 +157,109 @@ class AdminCoreDeadlineManagementTest(ProgramFrameworkTest):
         self.assertEqual(response.status_code, 200)
 
         self.assertFalse(Permission.objects.filter(id=perm_id).exists())
+
+
+class AdminCoreDeadlineProgramScopingTest(ProgramFrameworkTest):
+    """An admin of one program can't change another program's deadlines
+    or permissions, or site-wide ones, from the deadlines page (#6459)."""
+
+    def setUp(self):
+        modules = [ProgramModule.objects.get(handler='AdminCore')]
+        super().setUp(modules=modules)
+
+        self.progAdmin, created = ESPUser.objects.get_or_create(username='deadline_prog_admin')
+        self.progAdmin.set_password('password')
+        self.progAdmin.save()
+        Permission.objects.create(user=self.progAdmin, permission_type='Administer', program=self.program)
+        self.other = Program.objects.create(url='Other/2099_Spring', name='Other Program',
+                                            grade_min=7, grade_max=12)
+        self.assertTrue(self.progAdmin.isAdmin(self.program))
+        self.assertFalse(self.progAdmin.isAdmin(self.other))
+        self.assertTrue(self.client.login(username='deadline_prog_admin', password='password'))
+
+        self.group, created = Group.objects.get_or_create(name='Student')
+        self.url = f"/manage/{self.program.url}/deadline_management"
+
+    def _deadline(self, program, **kwargs):
+        return Permission.objects.create(role=self.group, permission_type='Student/Classes', program=program,
+                                         start_date=timezone.now() - timedelta(days=1), **kwargs)
+
+    def _save(self, action, prefix, perm):
+        return self.client.post(self.url, {
+            'action': action,
+            f'{prefix}-TOTAL_FORMS': '1',
+            f'{prefix}-INITIAL_FORMS': '0',
+            f'{prefix}-0-id': perm.id,
+            f'{prefix}-0-start_date': '2030-01-01 10:00:00',
+            f'{prefix}-0-end_date': '2030-01-02 10:00:00',
+        })
+
+    def test_delete_refuses_other_program_deadline(self):
+        perm = self._deadline(self.other)
+        response = self.client.get(self.url + '/delete', {'perm_id': perm.id, 'deadline': ''})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(Permission.objects.filter(id=perm.id).exists())
+        self.assertIn('Error while deleting deadline', response.context['message_bad'])
+
+    def test_delete_refuses_site_wide_permission(self):
+        someone = ESPUser.objects.create(username='deadline_site_wide_user')
+        perm = Permission.objects.create(user=someone, permission_type='Administer', program=None)
+        self.client.get(self.url + '/delete', {'perm_id': perm.id})
+        self.assertTrue(Permission.objects.filter(id=perm.id).exists())
+
+    def test_close_refuses_other_program_deadline(self):
+        perm = self._deadline(self.other)
+        response = self.client.get(self.url + '/close', {'perm_id': perm.id})
+        perm.refresh_from_db()
+        self.assertIsNone(perm.end_date)
+        self.assertIn(f'No permission with ID {perm.id}', response.context['message_bad'])
+
+    def test_open_refuses_other_program_deadline(self):
+        end_date = timezone.now() - timedelta(hours=1)
+        perm = self._deadline(self.other, end_date=end_date)
+        response = self.client.get(self.url + '/open', {'perm_id': perm.id})
+        perm.refresh_from_db()
+        self.assertEqual(perm.end_date, end_date)
+        self.assertIn(f'No permission with ID {perm.id}', response.context['message_bad'])
+
+    def test_save_deadlines_refuses_other_program_deadline(self):
+        perm = self._deadline(self.other)
+        self._save('save_deadlines', 'edit', perm)
+        perm.refresh_from_db()
+        self.assertIsNone(perm.end_date)
+
+    def test_save_permissions_refuses_other_program_permission(self):
+        someone = ESPUser.objects.create(username='deadline_other_program_user')
+        perm = Permission.objects.create(user=someone, permission_type='Student/Classes', program=self.other)
+        self._save('save_permissions', 'edit_perms', perm)
+        perm.refresh_from_db()
+        self.assertIsNone(perm.end_date)
+
+    def test_own_program_deadline_can_still_be_changed(self):
+        perm = self._deadline(self.program)
+        self.client.get(self.url + '/close', {'perm_id': perm.id})
+        perm.refresh_from_db()
+        self.assertIsNotNone(perm.end_date)
+
+        self.client.get(self.url + '/open', {'perm_id': perm.id})
+        perm.refresh_from_db()
+        self.assertIsNone(perm.end_date)
+
+        response = self._save('save_deadlines', 'edit', perm)
+        self.assertEqual(response.context['message_good'], 'Deadlines saved.')
+        perm.refresh_from_db()
+        self.assertIsNotNone(perm.end_date)
+
+        self.client.get(self.url + '/delete', {'perm_id': perm.id, 'deadline': ''})
+        self.assertFalse(Permission.objects.filter(id=perm.id).exists())
+
+    def test_own_program_permission_can_still_be_saved(self):
+        someone = ESPUser.objects.create(username='deadline_own_program_user')
+        perm = Permission.objects.create(user=someone, permission_type='Student/Classes', program=self.program)
+        response = self._save('save_permissions', 'edit_perms', perm)
+        self.assertEqual(response.context['message_good'], 'Permissions saved.')
+        perm.refresh_from_db()
+        self.assertIsNotNone(perm.end_date)
 
 
 class AdminCoreWipeTestDataTest(ProgramFrameworkTest):

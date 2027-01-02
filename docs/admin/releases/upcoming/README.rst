@@ -264,6 +264,7 @@ Bug Fixes
 - Saving lottery schedules on the Lottery Frontend page now refuses schedules that name class sections outside the program or students outside its lottery, so a program administrator can no longer change enrollments or class mailing lists in another program with a hand-made request. When a save is refused, the page now says so instead of reporting that the schedules were saved.
 - On the application review page for a class, program administrators can no longer accept students into, or reject students from, another program's classes by changing the class ID in the Accept or Reject link.
 - On the teacher's application review roster for a class, a student with more than one registration for the class (for example Applied and Enrolled) is now listed once, and "next" after reviewing them no longer opens the same student again.
+- On the deadlines page, program administrators can no longer open, close, delete or change the dates of another program's deadlines and permissions, or of site-wide permissions, by changing the permission ID in a link or form.
 
 Developer Notes
 ===============

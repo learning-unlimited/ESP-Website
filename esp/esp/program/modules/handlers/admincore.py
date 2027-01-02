@@ -416,7 +416,7 @@ class AdminCore(ProgramModuleObj, CoreModule):
                     Permission.objects.create(role = group, permission_type = request.GET['perm'], start_date = datetime.now(), program = prog)
                 message_good = f'Deadline opened for {group}s: {Permission.nice_name_lookup(request.GET["perm"])}.'
             elif 'perm_id' in request.GET:
-                perms = filter_by_id(Permission.objects, request.GET['perm_id'])
+                perms = filter_by_id(Permission.objects, request.GET['perm_id'], program=prog)
                 if perms.count() == 1:
                     perm = perms[0]
                     perm.unexpire()
@@ -433,7 +433,7 @@ class AdminCore(ProgramModuleObj, CoreModule):
                 perms.update(end_date = datetime.now())
                 message_good = f'Deadline closed for {group}s: {Permission.nice_name_lookup(request.GET["perm"])}.'
             if 'perm_id' in request.GET:
-                perms = filter_by_id(Permission.objects, request.GET['perm_id'])
+                perms = filter_by_id(Permission.objects, request.GET['perm_id'], program=prog)
                 if perms.count() == 1:
                     perm = perms[0]
                     perm.expire()
@@ -444,7 +444,7 @@ class AdminCore(ProgramModuleObj, CoreModule):
 
         elif extra == 'delete' and 'perm_id' in request.GET:
             #   Delete the specified permission if it exists
-            perms = filter_by_id(Permission.objects, request.GET['perm_id'])
+            perms = filter_by_id(Permission.objects, request.GET['perm_id'], program=prog)
             if perms.count() == 1:
                 perm = perms[0]
                 if 'deadline' in request.GET:
@@ -486,9 +486,9 @@ class AdminCore(ProgramModuleObj, CoreModule):
                     num_forms = 0
                     for form in edit_formset.forms:
                         #   Check if the permission with the specified ID exists.
-                        if 'id' in form.cleaned_data and not form.cleaned_data['skip'] and Permission.objects.filter(id=form.cleaned_data['id']).exists():
+                        if 'id' in form.cleaned_data and not form.cleaned_data['skip'] and Permission.objects.filter(id=form.cleaned_data['id'], program=prog).exists():
                             num_forms += 1
-                            perm = Permission.objects.get(id=form.cleaned_data['id'])
+                            perm = Permission.objects.get(id=form.cleaned_data['id'], program=prog)
                             perm.start_date = form.cleaned_data['start_date']
                             perm.end_date = form.cleaned_data['end_date']
                             perm.save()
@@ -506,9 +506,9 @@ class AdminCore(ProgramModuleObj, CoreModule):
                     num_forms = 0
                     for form in edit_formset.forms:
                         #   Check if the permission with the specified ID exists.
-                        if 'id' in form.cleaned_data and not form.cleaned_data['skip'] and Permission.objects.filter(id=form.cleaned_data['id']).exists():
+                        if 'id' in form.cleaned_data and not form.cleaned_data['skip'] and Permission.objects.filter(id=form.cleaned_data['id'], program=prog).exists():
                             num_forms += 1
-                            perm = Permission.objects.get(id=form.cleaned_data['id'])
+                            perm = Permission.objects.get(id=form.cleaned_data['id'], program=prog)
                             perm.start_date = form.cleaned_data['start_date']
                             perm.end_date = form.cleaned_data['end_date']
                             perm.save()
